@@ -124,11 +124,11 @@ throughout, and keeps its domain core free of I/O.
   open specs and files with an Overview / Flow / JSON switch (the JSON view in sync with the canvas),
   inspector tabs, a bottom panel with RUN, EVENTS, PROBLEMS and TOOLS, a status bar (validity, tool
   policy, lockfile, model backend reachable, the run) and a command palette (Ctrl+K) fed by one
-  command registry. The studio is also an MCP editor: a coding agent such as Claude Code connects to
+  command registry. A guided **deployment setup** (kubeconfig, git repository, registry and builder image, OpenBao token, cluster check, agents and preparing the agents with `agent add`; saved as the workspace configuration) opens for a new workspace and on every open until it is complete ([ADR-0131](docs/adr/0131-deployment-setup-in-the-studio.md)). The studio is also an MCP editor: a coding agent such as Claude Code connects to
   `/mcp` (Streamable HTTP, a token per start, a ready `claude mcp add` command in the studio) and reads,
   draws, saves and runs specs with tools of its own while you watch – both edit one working copy in the
   backend with invertible operations and live sync, the agent's changes light up on the canvas and
-  in EVENTS. GitHub workspaces follow in part 2b.
+  in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace. GitHub workspaces follow in part 2b.
 * **Serving:** CLI, chat, HTTP service with streaming and per-user tokens (opt-in chat API
   `/api/chat` and `/api/signature` with `--chat-api`, used e.g. by AgentWeaver), Agent2Agent (A2A)
   server, and MCP server – an agent becomes a tool for Claude Desktop or your IDE.
@@ -144,10 +144,12 @@ throughout, and keeps its domain core free of I/O.
   `build/<name>/` – several harnesses, several projects – and `grauwolf-k8-ops agent deploy
   --harness` takes its image, port and environment from the same file; grauwolf studio frames a harness on the
   overview of its root spec, edits it in the inspector and lists all of them, with generating their projects, in its **Harnesses** side bar view, and the **Workspace** tab draws every harness as a frame around its root spec's overview on one canvas ([ADR-0128](docs/adr/0128-harness.md));
+  `cluster_name`, `namespace` and `[harness] name_prefix` give an agent its own name in the cluster, and `agent add`/`agent deploy` and the studio's Deploy mark its namespace with the owner (`grauwolf.io/owner`, the project repository and the harness path), refusing an agent of another owner unless `--adopt` or *Take over* ([ADR-0128](docs/adr/0128-harness.md) H12);
   `grauwolf-k8-ops agent build --harness` builds the committed and pushed project into its image in
   the cluster with Kaniko, no Docker needed ([ADR-0129](docs/adr/0129-building-harness-images-in-the-cluster.md)).
   The studio pushes each harness's project to a GitHub **project repository** on every save, one folder per
   harness, with the publish state shown per harness ([ADR-0130](docs/adr/0130-project-repository.md)).
+  After a build the studio's **Deploy** button applies the harness's Kubernetes objects with the pushed image and follows the rollout in a KUBERNETES tab (Enterprise, [ADR-0128](docs/adr/0128-harness.md) H11).
 
 </details>
 
@@ -317,7 +319,7 @@ only what differs.
 
 | Commands | What they do |
 |---|---|
-| 🩺 `doctor` | checks prerequisites and setup, with the next step for every failed check |
+| 🩺 `doctor` | checks prerequisites and setup, with the next step for every failed check; `doctor --live` also measures whether the cluster enforces NetworkPolicies (a probe pod, removed again) |
 | 🔑 `oidc install`, `openbao setup`, `openbao token` | the SPIRE OIDC discovery provider, OpenBao's JWT auth and KV mount, and a least-privilege token instead of the root token |
 | 🐺 `agent add · list · remove · check` | one namespace, SPIFFE ID, OpenBao role and policy per agent; `check` resolves every mapped variable |
 | 🚀 `agent deploy · status · logs · undeploy` | runs the agent: Deployment, Service, optional Ingress, spec from a ConfigMap; `--otel`, `--events`, `--egress` for a derived NetworkPolicy ([ADR-0121](docs/adr/0121-grauwolf-k8-ops-agent-deploy.md)) |
@@ -448,9 +450,42 @@ service (RKEV) are already done.
 
 ## Versioning
 
-grauwolf is a 1.0 pre-release (crate version 0.1.0): APIs may change between commits until the first
+grauwolf is a 1.0 pre-release (crate version 0.1.1): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.1.1 (security update and deployment)
+
+Contains a dependency update for published advisories and everything since 0.1.0. The spec format is
+unchanged; the harness file, `grauwolf.toml` and `grauwolf-k8-ops` have new options.
+
+Security:
+
+- `wasmtime` 50.0.2 is outside the affected ranges of RUSTSEC-2026-0566 to RUSTSEC-2026-0573. grauwolf's earlier
+  build (without the `threads` and `gc` features) is in the affected ranges of RUSTSEC-2026-0567 and
+  RUSTSEC-2026-0570.
+- `url` 2.5.9 (RUSTSEC-2026-0592).
+- Rebuild what embeds these libraries: pull or build the 0.1.1 images (`grauwolf`, `grauwolf-tools`,
+  `grauwolf-builder`), then regenerate and rebuild your agents with them. A generated `Dockerfile`
+  accepts only the builder of the version that generated it, so use the 0.1.1 CLI together with
+  the 0.1.1 builder image (and set `builder_image` in `grauwolf.toml` accordingly). Agents built with
+  the 0.1.0 builder keep the old libraries until they are rebuilt.
+
+Deployment:
+
+- Harness fields `replicas`, `resources`, `data_size`, `ingress`, `egress`, `cluster_name` and `namespace`;
+  `[harness] builder_image` and `name_prefix` in `grauwolf.toml`. An image or registry with a URL scheme
+  (`https://…`) is refused.
+- `grauwolf-k8-ops`: `agent deploy --render`, `--tls-issuer`, `--ingress-class` and `--adopt`; `agent add` takes
+  `--harness`, `--owner` and `--adopt` and makes the server token; `doctor --live` measures NetworkPolicy
+  enforcement with a probe pod. Connection errors name their cause.
+
+Changed behaviour when you upgrade:
+
+- An agent without `resources` now gets requests of 50m CPU and 64Mi memory and a memory limit of 256Mi;
+  the next deploy restarts it.
+- Deploying a harness from a project repository marks the agent's namespace with its owner; a deploy from
+  another project is refused without `--adopt`.
 
 ## Contributing
 

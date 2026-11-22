@@ -7,7 +7,7 @@ talks to OpenBao with the token you give it.
 
 | File | What it is |
 |---|---|
-| `env.sh` | All settings in one place. `TRUST_DOMAIN` (default `agentswork.de`) must equal `trust_domain` in the SPIRE server and agent configuration. |
+| `env.sh` | All settings in one place. `TRUST_DOMAIN` (default `agentswork.de`) must equal `trust_domain` in the SPIRE server and agent configuration. `TRUST_DOMAIN` and `GRAUWOLF_IMAGE` come from the environment, else from `.env` at the repository root (template: `.env.example`; only these lines are read, as text; source `env.sh` from bash or zsh). |
 | `manifests/10-oidc-discovery-provider.yaml` | SPIRE OIDC discovery provider (serves the JWKS that OpenBao verifies JWT-SVIDs with) and its `ClusterSPIFFEID`, in a namespace of its own (`OIDC_NAMESPACE`, default `spire-oidc`): spire-controller-manager gives no SPIFFE ID to pods in its `ignoreNamespaces`, which usually include spire-system. |
 | `manifests/20-grauwolf-clusterspiffeid.yaml` | The `ClusterSPIFFEID` for pods labelled `app.kubernetes.io/name: grauwolf`; its template uses `{{ .TrustDomain }}`. |
 | `manifests/30-grauwolf-job.yaml` | Service account, `[credentials]` configuration and a Job that runs `grauwolf credentials check` and prints only `resolved <VAR> from openbao (N bytes)`. |
@@ -36,15 +36,15 @@ kubectl -n "$NAMESPACE" logs job/grauwolf-credentials-check
 
 ## The image
 
-The grauwolf image comes from a **private registry**. Set `GRAUWOLF_IMAGE` in `env.sh` (the default
-is a placeholder that does not resolve) and create the pull secret the Job refers to:
+The grauwolf image comes from a **private registry**. Set `GRAUWOLF_IMAGE` (environment or `.env`; there is no
+default, `render.sh` stops without it) and create the pull secret the Job refers to:
 
 ```sh
-kubectl -n "$NAMESPACE" create secret docker-registry registry-agentswork \
+kubectl -n "$NAMESPACE" create secret docker-registry registry-credentials \
   --docker-server=<registry> --docker-username=<user> --docker-password=<token>
 ```
 
-The Job names it in `imagePullSecrets` as `registry-agentswork`.
+The Job names it in `imagePullSecrets` as `registry-credentials`.
 
 ## Trust domain
 

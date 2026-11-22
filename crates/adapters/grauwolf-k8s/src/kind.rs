@@ -67,6 +67,7 @@ pub mod kinds {
     pub const CONFIG_MAP: Kind = kind("", "v1", "ConfigMap", "configmaps", true);
     pub const SECRET: Kind = kind("", "v1", "Secret", "secrets", true);
     pub const SERVICE: Kind = kind("", "v1", "Service", "services", true);
+    pub const EVENT: Kind = kind("", "v1", "Event", "events", true);
     pub const POD: Kind = kind("", "v1", "Pod", "pods", true);
     pub const PERSISTENT_VOLUME_CLAIM: Kind = kind(
         "",

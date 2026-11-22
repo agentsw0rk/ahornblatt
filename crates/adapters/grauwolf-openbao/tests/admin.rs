@@ -284,6 +284,21 @@ async fn the_policies_of_the_token_in_use_are_looked_up() {
 }
 
 #[tokio::test]
+async fn the_lifetime_of_the_token_in_use_is_looked_up_with_its_policies() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/auth/token/lookup-self"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"data": {"policies": ["grauwolf-k8-ops"], "ttl": 28800, "id": "never-printed"}}),
+        ))
+        .mount(&server)
+        .await;
+    let info = bao(&server).token_info().await.unwrap();
+    assert_eq!(info.policies, ["grauwolf-k8-ops"]);
+    assert_eq!(info.ttl_seconds, Some(28800));
+}
+
+#[tokio::test]
 async fn a_transit_key_is_created_once_and_one_of_another_type_is_refused() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

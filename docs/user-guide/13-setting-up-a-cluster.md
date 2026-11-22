@@ -116,7 +116,10 @@ agent reviewer: resolved ATLASSIAN_API_TOKEN from openbao (32 bytes)
    `grauwolf-k8-ops` (see [Working without the root token](#working-without-the-root-token)).
 3. **`agent add <name>`** creates what the model above lists. `--pull-secret <namespace>/<name>`
    copies an existing image pull secret into the agent's namespace and attaches it to the service
-   account. `agent list [--json]` shows the agents and their SPIFFE IDs.
+   account. It also makes the agent's server token in OpenBao if there is none (kept if present, never
+   printed) and maps `GRAUWOLF_SERVER_TOKEN` to it in the agent's `grauwolf.toml`, which the studio's
+   Deploy needs; running it again changes nothing, and on an agent added earlier it adds the
+   mapping. `agent list [--json]` shows the agents and their SPIFFE IDs.
 4. **`secret set <agent> <key>`** stores a value at `kv/agents/<agent>/<key>` (field `value`). The
    value is read from **stdin** (`printf %s "$TOKEN" | grauwolf-k8-ops secret set ...`) or, on a
    terminal, from a hidden prompt – never from an argument or the environment, and never printed.
@@ -221,7 +224,10 @@ What it makes, in the agent's namespace:
   mounts the SPIFFE CSI volume (`SPIFFE_ENDPOINT_SOCKET`, `SPIFFE_FETCH_TIMEOUT=2m` for the start-up
   race) and the ConfigMap `grauwolf-config` as `grauwolf.toml` (`GRAUWOLF_CREDENTIALS` points at it),
   and has a startup, readiness and liveness probe on `/health`. `--cpu` and `--memory` set request
-  and limit; without them nothing is set.
+  and limit. Without them the pod gets defaults measured on an idle agent (about 0.2 millicores, 4 MiB):
+  requests `cpu: 50m`, `memory: 64Mi` and the limit `memory: 256Mi`, no CPU limit. Giving only `--cpu` keeps the
+  memory defaults; giving only `--memory` keeps the CPU request and has no CPU limit (the memory limit is the
+  value). The init container that makes the writable folders gets the same resources.
 - **What runs.** With `--spec <file>` the image is the grauwolf CLI and the pod runs `grauwolf spec
   serve` on the spec and its whole agent tree (prompts, skills, sub-agents, knowledge and other
   files), which `deploy` stores in the ConfigMap `grauwolf-agent` and mounts read-only under
@@ -313,12 +319,103 @@ $ grauwolf harness generate harnesses/reviewer.harness.json      # build/reviewe
 $ grauwolf-k8-ops agent deploy --harness harnesses/reviewer.harness.json
 ```
 
-The agent is the harness's `name` (give no name next to `--harness`). `image`, `port` and `env`
+The agent is the harness's name in the cluster (give no name next to `--harness`; see [the name in the cluster](#the-agents-name-in-the-cluster-and-its-owner): `cluster_name`, `[harness] name_prefix`; the harness `name` without them). `replicas` (default 1) is the
+number of pods (strategy `Recreate` for one, `RollingUpdate` for more; more than one is refused with writable
+folders of the spec tree). `resources` (`cpu`, `memory`) and `data_size` take the place of `--cpu`, `--memory` and
+`--data-size`; `ingress` (`host`, `tls_issuer`, `class`) takes the place of `--host`, `--tls-issuer` and
+`--ingress-class`; `egress` (`true`, default `false`) takes the place of `--egress` (the flag next to it is refused; with the
+field `--egress-strict` and the other `--egress-*` options still apply; `--spec` is still needed). `image`, `port` and `env`
 take the place of `--image`, `--port` and `--env` (without `image`: `<registry>/<name>:<version>`
-with `[harness] registry` of the nearest `grauwolf.toml`; without `port`: 8080); the values of `env` go through the same checks.
+with `[harness] registry` of the nearest `grauwolf.toml`; without `port`: 8080; `image` is an image reference such as `registry.example.com/reviewer:1.0`, without a URL scheme: a value starting with `https://` is refused at `/image`); the values of `env` go through the same checks.
 A flag for a setting the harness file sets is refused (`--image: the harness file sets `image`
-already; …`), so every value has one source. All other flags (`--host`, `--otel`, `--egress`, …)
+already; …`), so every value has one source. All other flags (`--otel`, `--egress`, …)
 work as before. The agent needs its identity first (`agent add reviewer`), as without a harness.
+
+### The agent's name in the cluster and its owner
+
+Two workspaces or two projects may both have a harness called `agent`. In the cluster the agent's name is its
+identity (label `grauwolf.io/agent`, service account, SPIFFE ID, OpenBao path `agents/<name>` and role
+`agent-<name>`, callers), so by default they would be the same agent
+([ADR-0128](../adr/0128-harness.md), addendum H12). Two settings keep them apart:
+
+- **The name.** The harness field `cluster_name` sets it. Without it the name is `name_prefix` followed by the
+  harness `name`, where `name_prefix` is `[harness] name_prefix = "acme-"` in the nearest `grauwolf.toml` (written
+  with its dash: `acme-` + `agent` is `acme-agent`; no prefix: the harness name, as before). The prefix is not applied to
+  an explicit `cluster_name`. The optional harness field `namespace` sets the namespace (default: the cluster name, as
+  `agent add --namespace` does). The result must be a DNS label of at most 63 characters, and the prefix must be `a-z`,
+  `0-9` and `-`, starting with a letter. Only the name *in the cluster* changes: the project folder `build/<name>/`,
+  the image (`<registry>/<name>:<version>`) and the Dockerfile keep the harness `name`. `agent add`, `agent deploy`,
+  the studio's Deploy, the `k8s/` folder and its README all use the same name.
+- **The owner.** `agent add` and every deploy write the annotation `grauwolf.io/owner` on the agent's namespace:
+  the project repository (normalized, `github.com/<owner>/<repo>`) and the harness file's path, e.g.
+  `github.com/acme/agents#harnesses/agent.harness.json`. From the command line the repository is the `origin` of the
+  project folder `build/<name>`, else of the git checkout that holds the harness file, and the path is relative to the
+  folder of the nearest `grauwolf.toml` (else the top of the checkout); without a known repository the caller has no
+  owner. In the studio the owner is the workspace's project repository and the path relative to the workspace.
+
+```console
+$ grauwolf-k8-ops agent add --harness harnesses/agent.harness.json    # name, namespace and owner from the harness
+$ grauwolf-k8-ops agent add reviewer --owner github.com/acme/agents#harnesses/reviewer.harness.json
+```
+
+What `agent add`, `agent deploy` and the studio's Deploy do, before they write anything:
+
+| The namespace | The caller | Result |
+|---|---|---|
+| has no owner | has one | marked with it (this is how agents made before H12 get their mark) |
+| has no owner | has none | nothing to write |
+| has the same owner | – | fine |
+| has another owner | – | refused: `agent agent belongs to github.com/other/x#h.json (annotation grauwolf.io/owner on namespace agent); this is github.com/acme/agents#harnesses/agent.harness.json: pass --adopt to take agent agent over` |
+| has an owner | has none | refused as well, and `--adopt` cannot help: give the caller an owner (a harness in a project with a repository, or `agent add --owner`) |
+
+`--adopt` (`agent add`, `agent deploy`) replaces the owner of an agent you take over; its identity, secrets and callers
+stay. The studio shows the same refusal in the KUBERNETES tab (code `owned_elsewhere`) with the owner and a **Take over**
+button that asks for confirmation and deploys again with `adopt`. Applying `build/<name>/k8s/` with `kubectl apply`
+bypasses the check; the namespace is made by `agent add`, which checks. Renaming an agent in the cluster makes a new agent
+(new identity, OpenBao path and callers); remove the old one with `agent remove`. `agent deploy --harness` refuses a harness whose
+`namespace` is not where the agent lives.
+
+### Render the objects without deploying (`--render`)
+
+`agent deploy … --render` (with or without `--harness`) makes every check and every read of a deploy and
+then prints the objects it would apply as YAML documents separated by `---` to stdout. It writes nothing:
+not to the cluster and not to OpenBao. The report goes to stderr; if the server token does not exist yet,
+a note says that `agent deploy` or `agent add` creates it.
+
+```console
+$ grauwolf-k8-ops agent deploy --harness harnesses/reviewer.harness.json --render > reviewer.yaml
+$ kubectl apply -f reviewer.yaml
+```
+
+The objects are the ones a deploy applies, in its order: the ConfigMaps `grauwolf-config` (with the
+server token only *referenced* in `grauwolf.toml`), `grauwolf-callers` and, with `--spec`,
+`grauwolf-agent`, the PVC with `--data-size`, the Deployment, the Service, the Ingress with a host and the
+NetworkPolicies `grauwolf-mtls-callers` and, with `--egress`, `grauwolf-egress`. No Secret is ever rendered.
+`grauwolf-callers` appears only if the ConfigMap does not exist yet: `agent allow` owns it, so a deploy
+(and `kubectl apply` of the output) never replaces existing callers. The namespace, the OpenBao role and
+the SPIFFE registration are made once by `agent add`, which `--render` does not replace. The order of
+keys is fixed, so the output can be committed and compared.
+
+### The folder grauwolf studio writes after a build
+
+After a successful *Build & push* grauwolf studio ([chapter 16](16-grauwolf-studio.md)) writes the same objects
+as `--render` into the project as `build/<name>/k8s/`, with the image pinned by its digest (`repository@sha256:…`),
+and publishes the folder with the project. Apply it from the project folder, by hand or with a GitOps tool:
+
+```console
+$ grauwolf-k8-ops agent add reviewer     # once: namespace, service account, OpenBao role, server token
+$ kubectl apply -f k8s/
+```
+
+`agent add` comes first because the folder contains no Namespace and no secret. A new build of the same tag has
+a new digest, so applying the folder again rolls the Deployment out. If the agent was not prepared when the studio
+wrote the folder, the README says it used defaults (namespace = the name, the default configuration): build again
+after `agent add`. `grauwolf-callers` is left out of the folder when it already existed in the cluster.
+
+Instead of `kubectl apply` the studio's **Deploy** button applies the same objects itself and follows the rollout in
+its KUBERNETES tab (chapter 16). It applies exactly what `agent deploy` applies (the callers ConfigMap only if
+missing, a hand-edited NetworkPolicy put back) and refuses an agent that `agent add` has not prepared, naming that
+command.
 
 ### Building a harness image: `agent build --harness`
 
@@ -346,6 +443,21 @@ runs in the namespace `grauwolf-builds` (`--namespace`), which the command creat
 Pod Security level: Kaniko runs as root), with the Kaniko image of `--kaniko-image`; it is deleted when it
 ends and gives up after `--timeout` seconds (default 1800). Exit code 0 when the image is pushed, 1 when
 Kaniko failed or the time was up.
+
+The builder image that the generated `Dockerfile` starts `FROM` is
+`ghcr.io/agentsw0rk/grauwolf-builder:<version>` unless `grauwolf.toml` names another one, for example
+one you built into your own registry:
+
+```toml
+[harness]
+registry = "registry.example.com"
+builder_image = "registry.example.com/grauwolf-builder:0.1.1"
+```
+
+`grauwolf harness generate` and the studio's generate both read it. `registry` and `builder_image` are
+image references without a URL scheme: `registry = "https://registry.example.com"` is refused with
+`<file>: [harness] registry has no scheme: write registry.example.com without https://`.
+`[harness] name_prefix = "acme-"` is the third key of the section: it goes in front of every harness name to give the agent's name in the cluster ([above](#the-agents-name-in-the-cluster-and-its-owner)); it is not an image reference and has no effect on the image.
 
 Credentials are Secrets of the build namespace, made by `build secret` and named with `--registry-secret`
 and `--git-secret` (a Secret that does not exist is an error naming it):
@@ -457,6 +569,9 @@ reach from one to the other:
 without `--otel` neither sends nor continues a trace; its callees then start traces of their own.
 
 ## Limiting what an agent may reach (egress)
+
+A harness switches the policy on with `egress: true`: `agent deploy --harness` then behaves as with `--egress` (the flag next to the
+field is refused), and the studio's Deploy and `build/<name>/k8s/` include the policy. Without the field nothing changes.
 
 Everything an agent may reach follows from its spec: the model hosts, the MCP servers and remote
 agents, the `fetch` hosts, Jira, git, OpenBao. `grauwolf spec egress` lists these destinations, and
@@ -681,7 +796,24 @@ NetworkPolicies**: the API accepts them either way, and a network plugin that ig
 reach the mTLS port (the service itself still answers `403` to a caller it does not know, and refuses a pod
 without a certificate). So it ends with the warning `NetworkPolicy enforcement`; to be sure, start a pod
 in a namespace that no agent allows and try the port, `nc -zv -w 3 <agent>.<namespace>.svc 8443` must time out,
-or run the live check.
+or run the live check: `grauwolf-k8-ops doctor --live`.
+
+**The live check (`doctor --live`).** Unlike every other `doctor` check it writes to the cluster, so it
+only runs when you ask for it. It measures what the API cannot say: for every deployed agent that has
+the `grauwolf-mtls-callers` policy it starts a short-lived pod that is not an allowed caller and tries the
+agent's mTLS port and its http port. The pod runs in the namespace `grauwolf-netpol-check` (labels
+`app.kubernetes.io/managed-by=grauwolf-k8-ops` and `grauwolf.io/component=netpol-check`, restricted Pod
+Security, never an agent's namespace); one Job runs `nc -z -w 3` from `busybox:1.36` (`--probe-image`
+chooses another image that has `sh` and `nc`), with a pod that passes the restricted standard (numeric
+non-root user, seccomp `RuntimeDefault`, no capabilities, no service account token) and a deadline of
+60 seconds. The Job and the namespace are deleted again, also when the probe fails or times out
+(`--keep` leaves them so you can read the pod's log). A namespace of that name without the two labels is
+not ours and is never touched. The result replaces the warning `NetworkPolicy enforcement`, with one
+line per agent: the mTLS port closed and the http port open is `enforced` (`ok`); the mTLS port open is
+`NOT enforced` (`fail`, exit code 1: any pod can reach the port); neither port answering is
+`inconclusive` (`warn`: the probe pod may have no network or DNS). With no deployed agent there is
+nothing to check and nothing is created. The kubeconfig needs the rights to create and delete
+namespaces and to create Jobs and read pods and their logs.
 
 **How fast `allow` and `deny` take effect.** Kubernetes copies a changed ConfigMap into a running
 pod with a delay, usually 30–90 seconds, and the service picks the file up within 2 seconds after

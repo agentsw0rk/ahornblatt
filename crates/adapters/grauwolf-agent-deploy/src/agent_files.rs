@@ -16,7 +16,7 @@ use grauwolf_agent_tree::{AgentNode, AgentTree, ReadOptions};
 use grauwolf_spec::AgentSpecExt;
 use serde_json::{Value, json};
 
-use crate::agent::{MANAGED_BY, MANAGER};
+use crate::names::{MANAGED_BY, MANAGER};
 
 /// The ConfigMap with the agent's files.
 pub const AGENT_MAP: &str = "grauwolf-agent";
@@ -43,7 +43,22 @@ pub struct AgentFiles {
     pub warnings: Vec<String>,
 }
 
+/// The agent tree as `render` takes it: the ConfigMap `grauwolf-agent` with its files, the
+/// `subPath` mounts, where the root spec is in the container and the writable folders.
+#[derive(Debug, Clone)]
+pub struct TreeMap {
+    pub object: Value,
+    pub mounts: Vec<Value>,
+    /// What the ConfigMap stores, in bytes.
+    pub size: usize,
+    /// How many files it has.
+    pub files: usize,
+    pub root_path: String,
+    pub writable: Vec<Writable>,
+}
+
 /// A writable folder of the tree.
+#[derive(Debug, Clone)]
 pub struct Writable {
     pub path: String,
     /// `builtin_tools.root of team/helper.json`, comma separated if several ask for it.
@@ -109,6 +124,20 @@ impl AgentFiles {
     /// Where the root spec is in the container.
     pub fn root_path(&self) -> String {
         format!("{SPEC_DIR}/{}", self.root)
+    }
+
+    /// [`Self::config_map`] with what `render` needs of the tree: the pod's command and mounts,
+    /// the writable folders and the ConfigMap object.
+    pub fn tree_map(&self, namespace: &str) -> Result<TreeMap, String> {
+        let (object, mounts, size) = self.config_map(namespace)?;
+        Ok(TreeMap {
+            object,
+            mounts,
+            size,
+            files: self.files.len(),
+            root_path: self.root_path(),
+            writable: self.writable.clone(),
+        })
     }
 
     /// The ConfigMap, the `subPath` mounts and the size of what is stored; refuses a tree that

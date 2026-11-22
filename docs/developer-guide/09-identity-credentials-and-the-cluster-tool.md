@@ -28,6 +28,7 @@ live checks. You should know [chapter 1](01-architecture.md) (layers, ports and 
 | [`grauwolf-identity`](../../crates/adapters/grauwolf-identity/AGENTS.md) | adapters | Delegation (ADR-0111): Txn-Tokens, people's tokens from Entra and the signing key behind ports, the identity service's decisions and the agent's client ([9.9](#99-delegation-grauwolf-identity)) |
 | [`grauwolf-k8s`](../../crates/adapters/grauwolf-k8s/AGENTS.md) | adapters | `Cluster`, a small JSON API over kube-rs, and (feature `testing`) `FakeCluster` |
 | [`grauwolf-egress`](../../crates/adapters/grauwolf-egress/AGENTS.md) | adapters | The destinations of an agent tree derived from its specs (`derive_tree`), the one table of the model providers' default addresses and `resolve_all` for `from_env` |
+| [`grauwolf-agent-deploy`](../../crates/adapters/grauwolf-agent-deploy/AGENTS.md) | adapters | The objects of `agent deploy`: a pure `render(&DeployInput)` plus the reads that make the input (agent tree files, callers, egress policy); shared by the operator program and later the studio (ADR-0128 H11) |
 | [`grauwolf-k8-ops-app`](../../crates/apps/grauwolf-k8-ops-app/AGENTS.md) | apps | The operator program: library `grauwolf_k8_ops_app`, binary `grauwolf-k8-ops` |
 
 ```mermaid
@@ -40,10 +41,12 @@ flowchart LR
   tree[grauwolf-agent-tree]
   host[grauwolf-host<br/>feature credentials]
   ops[grauwolf-k8-ops-app]
+  deployobjs[grauwolf-agent-deploy]
+  deployobjs --> k8s & tree
   spiffe --> cfg
   creds --> cfg & spiffe & bao
   host --> creds & spiffe
-  ops --> cfg & k8s & bao & tree
+  ops --> cfg & k8s & bao & tree & deployobjs
 ```
 
 Three things to notice:
@@ -473,8 +476,8 @@ The commands are functions over `Services` and `Io`, so tests run them without a
 | `agent` | Names (`role_name`, `kv_prefix`), labels, the desired objects (`namespace_object`, `service_account_object`, `cluster_spiffe_id_object`, `config_map_object`, `render_config`), `add`, `list`, `remove` |
 | `secret` | `secret set/get/list/delete` at `<kv>/agents/<agent>/<key>`, field `value` |
 | `check` | `agent check`: the Job that runs `grauwolf credentials check` |
-| `harness` | `agent deploy --harness` (ADR-0128 decision 6): reads the harness file through `Harness::parse_named`; `agent.rs` merges its `image`, `port` and `env` with the flags (`one_source` refuses both) |
-| `deploy`, `agent_files` | `agent deploy/status/logs/undeploy`; the agent's tree as a ConfigMap with one `subPath` mount per file (`AGENT_MAP`, `SPEC_DIR`, `MAX_BYTES`) |
+| `harness` | `agent deploy --harness` (ADR-0128 decision 6): reads the harness file through `Harness::parse_named`; `agent.rs` merges its `image`, `port`, `env`, `replicas`, `resources`, `data_size` and `ingress` with the flags (`one_source` refuses both) |
+| `deploy` | `agent deploy/status/logs/undeploy`: `prepare` (every check and read before the first write), then the apply, which calls `grauwolf_agent_deploy::render` and writes the objects it picked from the result by kind and name; the objects themselves, the agent's tree as a ConfigMap (`agent_files`), the callers' pure part and the egress policy live in `grauwolf-agent-deploy` (re-exported by `callers`, `egress`, `agent`) |
 | `callers`, `caller_spec` | `agent allow/deny/callers`: the ConfigMap `grauwolf-callers` (`Callers`, `read_callers`, `callers_object`), the NetworkPolicy `grauwolf-mtls-callers` (`policy_object`, `sync_policy`, `policy_state`), `ports_of`, the clean-up for `agent remove` (`allowing`, `forget`); the check of a spec's calls to other agents (`spec_documents`, `check` → `Findings`), used by `deploy` and `doctor` |
 | `egress` | `agent deploy --egress` (ADR-0110 stage 6): `derive` (the tree's destinations through `grauwolf-egress`, resolved with `--env`, the OpenBao address and the `--otel` endpoint), `plan` (the NetworkPolicy `grauwolf-egress` and what to warn about), `sync`, `remove`, `summary_of` (read back from annotations by `status` and `doctor`) |
 | `identity` | `identity install/status/uninstall/allow/deny` (ADR-0111 Q3, Q4): the identity service in namespace `identity` (`ClusterSPIFFEID`, Deployment, Service, the policy ConfigMap `grauwolf-identity-policy` with `parse_policy`/`policy_text`, the NetworkPolicy `grauwolf-identity-ingress`, its egress through `egress::plan`) and the OpenBao side (Transit mount and key through `Bao::ensure_transit`/`ensure_transit_key`, `openbao_policy`, the JWT role); `for_agents`, `url_of`, `destination_of` and `hint_for` serve `agent deploy --identity`, `status`, `check` and `doctor`. The pod carries an agent pod's labels (`grauwolf.io/agent=grauwolf-identity`) so that `deploy::wait_ready` and `egress::plan` apply; the namespace has no agent label |
@@ -569,7 +572,7 @@ Stage 6 of ADR-0110 (addendum B) derives the network rules from the spec instead
 ### How `agent deploy` builds a pod
 
 `deploy.rs` is the largest module of the program and the one that carries most of the traps below,
-so the shape is worth knowing. One Deployment (one replica, strategy `Recreate` because a PVC can be
+so the shape is worth knowing. The objects are made by the pure `grauwolf_agent_deploy::render` (ADR-0128 H11) from what `prepare` read; `deploy.rs` only applies them. `agent deploy --render` runs `prepare`, computes the configuration with the server token mapping (`token_mapping`, without touching OpenBao except one read), calls `render` and prints `grauwolf_agent_deploy::yaml::to_yaml` to stdout, the report to stderr. One Deployment (one replica, strategy `Recreate` because a PVC can be
 used by one pod), a ClusterIP Service, optionally an Ingress (`--host`) and a PVC (`--data-size`).
 The pod is clean under the restricted Pod Security Standard (numeric user 65532, seccomp
 `RuntimeDefault`, all capabilities dropped, no privilege escalation, no service account token,

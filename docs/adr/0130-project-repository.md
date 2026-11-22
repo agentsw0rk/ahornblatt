@@ -76,6 +76,16 @@ own on GitHub, kept current with every change.
   `idle|queued|publishing|published|unchanged|failed` with the last commit and the error (token
   masked). The state is kept in memory only: after a restart every harness is `idle` until its
   next save.
+- **Quiet time (owner's decision 2026-11-21, with the studio's autosave, ADR-0126 decision 21).** The
+  studio saves a harness form about 1 s after the last edit, so a save is no longer a deliberate
+  act. A queued publication therefore waits until its harness has been left alone for
+  `PUBLISH_QUIET` (5 s; `StudioConfig::with_publish_quiet`): every further save of the harness
+  (its file, its root spec or a spec of its tree) moves the due time on, so the latest state is
+  published once – a pause in typing makes one commit about 1 s + 5 s after the last keystroke,
+  not one per save. Only queued `Publish` tasks wait; `k8s/` writes and removals do not. A harness
+  queued twice is still one job. `POST …/harnesses/{path}:generate` (the pipeline's *Generate
+  project*) makes the publication due at once (`Publisher::publish_now`), because a build needs
+  the committed and pushed project; the `queued` state in the status covers the waiting time.
 - Open: a push refused because the remote moved on is a `failed` state with the server's message
   (no rebase); the queue does not retry.
 

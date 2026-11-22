@@ -276,6 +276,23 @@ the specs – the spec says what the agent does, the harness how it is shipped:
   registry = "ghcr.io/agentsw0rk"
   ```
 
+- `replicas` (optional, at least 1, default 1): how many pods run the agent. More than one
+  pod cannot share a writable data volume (it is ReadWriteOnce), so `agent deploy` refuses
+  `replicas` above 1 together with writable folders of the spec tree; one pod is rolled out with
+  strategy `Recreate`, more with `RollingUpdate`.
+- `resources` (optional): `{ "cpu": "500m", "memory": "512Mi" }`, both optional; request and limit
+  of the container (as `--cpu` and `--memory`). A value that is no Kubernetes quantity is refused
+  at `/resources/cpu` or `/resources/memory`.
+- `data_size` (optional, e.g. `"1Gi"`): keep the data on a PersistentVolumeClaim of this size
+  (as `--data-size`). The volume is ReadWriteOnce, so `replicas` above 1 is refused at
+  `/replicas` together with it.
+- `ingress` (optional): `{ "host": "agent.example.com", "tls_issuer": "letsencrypt",
+  "class": "traefik" }` – an Ingress for the HTTP port (which needs the server token). `host`
+  is required in the object (as `--host`); `tls_issuer` (as `--tls-issuer`) adds the annotation
+  `cert-manager.io/cluster-issuer` and a TLS block for the host with the Secret `<name>-tls`;
+  `class` (as `--ingress-class`) sets `ingressClassName`, else the cluster's default class
+  applies. Secrets have no field: they come from OpenBao.
+
   Build and push the project under that name (`docker build build/bot -t
   ghcr.io/agentsw0rk/bot:<version>`). A rebuilt image of the same grauwolf version keeps its name, so
   `agent deploy` does not restart the pod; give a new build an `image` with a tag of its own.

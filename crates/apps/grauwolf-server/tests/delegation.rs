@@ -27,7 +27,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const DOMAIN: &str = "agentswork.de";
-const ISSUER: &str = "https://identity.agentswork.de";
+const ISSUER: &str = "https://identity.example.com";
 const IDENTITY: &str = "spiffe://agentswork.de/ns/identity/sa/identity";
 const REVIEWER: &str = "spiffe://agentswork.de/ns/reviewer/sa/reviewer";
 const COORDINATOR: &str = "spiffe://agentswork.de/ns/coordinator/sa/coordinator";

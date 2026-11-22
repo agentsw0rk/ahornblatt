@@ -148,6 +148,7 @@ pub async fn generate_harness(
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let harness = Harness::parse_named(&file.display().to_string(), &json)?;
     let spec_file = file.parent().unwrap_or(Path::new(".")).join(&harness.spec);
+    let harness_config = grauwolf_agent_tree::harness_config(file)?;
     let project = out_dir.join(&harness.name);
     // The folder is output only (ADR-0128 decision 3): a file the generator no longer writes must
     // not survive.
@@ -180,7 +181,9 @@ pub async fn generate_harness(
             full_facade: true,
             tool_sources: None,
             dockerfile: Some(grauwolf_generator::DockerfileOptions {
-                builder_image: grauwolf_generator::default_builder_image(version),
+                builder_image: harness_config
+                    .builder_image
+                    .unwrap_or_else(|| grauwolf_generator::default_builder_image(version)),
                 expected_builder_version: Some(version.to_owned()),
             }),
         },

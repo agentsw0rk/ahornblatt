@@ -138,7 +138,11 @@ async fn deploy_with_a_spec_makes_the_deployment_service_and_files_and_waits_for
     assert_eq!(container["ports"][0]["containerPort"], 8080);
     assert_eq!(container["readinessProbe"]["httpGet"]["path"], "/health");
     assert_eq!(container["livenessProbe"]["httpGet"]["path"], "/health");
-    assert!(container.get("resources").is_none());
+    // No --cpu/--memory: the default resources of an idle agent.
+    assert_eq!(
+        container["resources"],
+        json!({"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "256Mi"}})
+    );
     // The identity, the configuration and the environment.
     assert!(pod["volumes"].as_array().unwrap().contains(&json!({
         "name": "spiffe-workload-api", "csi": {"driver": "csi.spiffe.io", "readOnly": true}})));
@@ -421,6 +425,8 @@ async fn an_unknown_environment_variable_is_a_warning_and_a_known_one_is_not() {
 #[tokio::test]
 async fn the_server_token_is_made_once_mapped_and_kept_on_every_redeploy() {
     let env = added().await;
+    // `agent add` made the token already; a deploy makes it again if it is gone.
+    env.bao.lock().unwrap().kv.clear();
     let first = deploy(&env, &[]).await;
     assert!(
         first
@@ -503,7 +509,7 @@ async fn a_host_gives_an_ingress_without_tls_and_class_and_dropping_it_removes_t
 }
 
 #[tokio::test]
-async fn a_data_size_gives_a_claim_for_the_data_and_resources_are_only_set_when_asked() {
+async fn a_data_size_gives_a_claim_for_the_data_and_resources_follow_the_flags() {
     let env = added().await;
     let run = deploy(
         &env,
@@ -2018,4 +2024,396 @@ async fn deploy_with_a_harness_without_an_image_takes_the_default_image_of_the_w
         deployment["spec"]["template"]["spec"]["containers"][0]["image"],
         format!("ghcr.io/agentsw0rk/reviewer:{}", env!("CARGO_PKG_VERSION"))
     );
+}
+
+#[tokio::test]
+async fn deploy_with_a_harness_takes_the_replicas_from_it_and_rolls_them_out() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-replicas");
+    let harness = write_harness(&dir, json!({"image": IMAGE, "replicas": 3}));
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    let deployment = env.fake.object(DEPLOYMENT).expect("deployment");
+    assert_eq!(deployment["spec"]["replicas"], 3);
+    assert_eq!(deployment["spec"]["strategy"]["type"], "RollingUpdate");
+}
+
+#[tokio::test]
+async fn deploy_without_replicas_runs_one_pod_with_the_recreate_strategy() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-one-replica");
+    let harness = write_harness(&dir, json!({"image": IMAGE}));
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    let deployment = env.fake.object(DEPLOYMENT).expect("deployment");
+    assert_eq!(deployment["spec"]["replicas"], 1);
+    assert_eq!(deployment["spec"]["strategy"]["type"], "Recreate");
+}
+
+#[tokio::test]
+async fn deploy_switches_the_strategy_between_recreate_and_rolling_update_both_ways() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-strategy-switch");
+
+    for (replicas, strategy) in [(3, "RollingUpdate"), (1, "Recreate"), (2, "RollingUpdate")] {
+        let harness = write_harness(&dir, json!({"image": IMAGE, "replicas": replicas}));
+        let run = env
+            .run(&["agent", "deploy", "--harness", &harness], "")
+            .await;
+
+        assert_eq!(run.code, 0, "replicas {replicas}: {}", run.all());
+        let deployment = env.fake.object(DEPLOYMENT).expect("deployment");
+        assert_eq!(deployment["spec"]["strategy"]["type"], strategy);
+        // The API server defaults `rollingUpdate` for RollingUpdate and refuses it for Recreate.
+        assert_eq!(
+            deployment["spec"]["strategy"]
+                .get("rollingUpdate")
+                .is_some(),
+            strategy == "RollingUpdate"
+        );
+    }
+}
+
+#[tokio::test]
+async fn render_prints_the_objects_as_yaml_and_writes_nothing_not_even_the_token() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-render");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "replicas": 2, "ingress": {"host": "agent.example.com"}}),
+    );
+    env.bao.lock().unwrap().kv.clear();
+    let writes = env.fake.writes().len();
+    let bao = env.bao_writes();
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness, "--render"], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.out
+            .starts_with("---\napiVersion: v1\nkind: ConfigMap\n"),
+        "{}",
+        run.out
+    );
+    for kind in ["Deployment", "Service", "Ingress", "NetworkPolicy"] {
+        assert!(
+            run.out.contains(&format!("kind: {kind}\n")),
+            "{kind}: {}",
+            run.out
+        );
+    }
+    assert!(run.out.contains("GRAUWOLF_SERVER_TOKEN"), "{}", run.out);
+    assert_eq!(
+        env.fake.writes().len(),
+        writes,
+        "nothing is written to the cluster"
+    );
+    assert_eq!(env.bao_writes(), bao, "nothing is written to OpenBao");
+    assert!(env.fake.object(DEPLOYMENT).is_none());
+    assert!(run.err.contains("server token"), "{}", run.err);
+    assert!(
+        run.err.contains("agent add") || run.err.contains("agent deploy"),
+        "{}",
+        run.err
+    );
+}
+
+#[tokio::test]
+async fn render_and_deploy_map_the_server_token_the_way_the_shared_library_does() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-render-token");
+    let harness = write_harness(&dir, json!({"image": IMAGE}));
+    let source = grauwolf_agent_deploy::config::token_mapping(
+        &grauwolf_agent_deploy::config::OpenBaoSettings::default(),
+        "reviewer",
+        "",
+    )
+    .source;
+
+    let rendered = env
+        .run(&["agent", "deploy", "--harness", &harness, "--render"], "")
+        .await;
+    deploy(&env, &[]).await;
+
+    assert!(rendered.out.contains(&source), "{}", rendered.out);
+    let config = env
+        .fake
+        .object(&format!("{NS}/configmaps/grauwolf-config"))
+        .unwrap();
+    assert!(
+        config["data"]["grauwolf.toml"]
+            .as_str()
+            .unwrap()
+            .contains(&source)
+    );
+}
+
+#[tokio::test]
+async fn render_checks_like_deploy_and_refuses_before_printing() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-render-refused");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "replicas": 2, "data_size": "1Gi"}),
+    );
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness, "--render"], "")
+        .await;
+
+    assert_eq!(run.code, 1, "{}", run.all());
+    assert!(run.out.is_empty(), "{}", run.out);
+}
+
+#[tokio::test]
+async fn deploy_refuses_replicas_with_a_writable_folder_before_it_writes() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-replicas-writable");
+    let spec = write_spec(&dir, "reviewer.json", files_root("work"));
+    let harness = write_harness(&dir, json!({"image": IMAGE, "replicas": 2}));
+
+    let run = env
+        .run(
+            &[
+                "agent",
+                "deploy",
+                "--harness",
+                &harness,
+                "--spec",
+                &spec_arg(&spec),
+            ],
+            "",
+        )
+        .await;
+
+    assert_ne!(run.code, 0);
+    assert!(
+        run.err.contains(
+            "replicas: 2 replicas cannot share the writable folders of the spec tree \
+             (/app/spec/work, one ReadWriteOnce volume): set `replicas` to 1"
+        ),
+        "{}",
+        run.all()
+    );
+    assert!(env.fake.object(DEPLOYMENT).is_none());
+}
+
+#[tokio::test]
+async fn deploy_with_a_harness_takes_resources_and_the_data_size_from_it() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-resources");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "data_size": "2Gi",
+            "resources": {"cpu": "500m", "memory": "512Mi"}}),
+    );
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    let claim = env
+        .fake
+        .object(&format!("{NS}/persistentvolumeclaims/reviewer-data"))
+        .unwrap();
+    assert_eq!(claim["spec"]["resources"]["requests"]["storage"], "2Gi");
+    let resources = &pod_spec(&env)["containers"][0]["resources"];
+    assert_eq!(
+        resources["requests"],
+        json!({"cpu": "500m", "memory": "512Mi"})
+    );
+    assert_eq!(
+        resources["limits"],
+        json!({"cpu": "500m", "memory": "512Mi"})
+    );
+}
+
+#[tokio::test]
+async fn deploy_refuses_a_flag_for_a_value_the_harness_sets() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-two-sources");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "data_size": "2Gi",
+            "resources": {"cpu": "500m", "memory": "512Mi"}}),
+    );
+
+    for (flag, value, field) in [
+        ("--cpu", "1", "resources.cpu"),
+        ("--memory", "1Gi", "resources.memory"),
+        ("--data-size", "5Gi", "data_size"),
+    ] {
+        let run = env
+            .run(&["agent", "deploy", "--harness", &harness, flag, value], "")
+            .await;
+        assert_ne!(run.code, 0);
+        assert!(
+            run.err.contains(&format!(
+                "{flag}: the harness file sets `{field}` already; change it there or leave the flag out"
+            )),
+            "{}",
+            run.all()
+        );
+    }
+    assert!(env.fake.object(DEPLOYMENT).is_none());
+}
+
+#[tokio::test]
+async fn deploy_refuses_more_replicas_with_a_data_size_given_as_a_flag() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-replicas-flag-size");
+    let harness = write_harness(&dir, json!({"image": IMAGE, "replicas": 2}));
+
+    let run = env
+        .run(
+            &[
+                "agent",
+                "deploy",
+                "--harness",
+                &harness,
+                "--data-size",
+                "1Gi",
+            ],
+            "",
+        )
+        .await;
+
+    assert_ne!(run.code, 0);
+    assert!(
+        run.err.contains(
+            "replicas: 2 replicas cannot share the volume of `--data-size` (ReadWriteOnce): set `replicas` to 1"
+        ),
+        "{}",
+        run.all()
+    );
+    assert!(env.fake.object(DEPLOYMENT).is_none());
+}
+
+const INGRESS: &str = "/apis/networking.k8s.io/v1/namespaces/reviewer/ingresses/reviewer";
+
+#[tokio::test]
+async fn deploy_with_a_harness_renders_the_ingress_with_tls_and_class() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-ingress");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "ingress": {"host": "agent.example.com",
+            "tls_issuer": "letsencrypt", "class": "traefik"}}),
+    );
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    let ingress = env.fake.object(INGRESS).unwrap();
+    assert_eq!(
+        ingress["metadata"]["annotations"]["cert-manager.io/cluster-issuer"],
+        "letsencrypt"
+    );
+    assert_eq!(ingress["spec"]["ingressClassName"], "traefik");
+    assert_eq!(
+        ingress["spec"]["tls"],
+        json!([{"hosts": ["agent.example.com"], "secretName": "reviewer-tls"}])
+    );
+    assert_eq!(ingress["spec"]["rules"][0]["host"], "agent.example.com");
+}
+
+#[tokio::test]
+async fn an_ingress_host_alone_in_the_harness_gives_no_tls_and_no_class() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-ingress-host");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "ingress": {"host": "agent.example.com"}}),
+    );
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    let ingress = env.fake.object(INGRESS).unwrap();
+    assert!(ingress["spec"].get("tls").is_none());
+    assert!(ingress["spec"].get("ingressClassName").is_none());
+    assert!(
+        ingress["metadata"]["annotations"]
+            .get("cert-manager.io/cluster-issuer")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn the_flags_tls_issuer_and_ingress_class_do_the_same_as_the_harness() {
+    let env = added().await;
+    let run = deploy(
+        &env,
+        &[
+            "--host",
+            "agent.example.com",
+            "--tls-issuer",
+            "le",
+            "--ingress-class",
+            "nginx",
+        ],
+    )
+    .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    let ingress = env.fake.object(INGRESS).unwrap();
+    assert_eq!(
+        ingress["metadata"]["annotations"]["cert-manager.io/cluster-issuer"],
+        "le"
+    );
+    assert_eq!(ingress["spec"]["ingressClassName"], "nginx");
+    assert_eq!(ingress["spec"]["tls"][0]["secretName"], "reviewer-tls");
+}
+
+#[tokio::test]
+async fn deploy_refuses_ingress_flags_the_harness_sets_and_tls_without_a_host() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-ingress-flags");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "ingress": {"host": "a.example.com",
+            "tls_issuer": "le", "class": "traefik"}}),
+    );
+    for (flag, value, field) in [
+        ("--host", "b.example.com", "ingress.host"),
+        ("--tls-issuer", "other", "ingress.tls_issuer"),
+        ("--ingress-class", "nginx", "ingress.class"),
+    ] {
+        let run = env
+            .run(&["agent", "deploy", "--harness", &harness, flag, value], "")
+            .await;
+        assert_ne!(run.code, 0);
+        assert!(
+            run.err.contains(&format!(
+                "{flag}: the harness file sets `{field}` already; change it there or leave the flag out"
+            )),
+            "{}",
+            run.all()
+        );
+    }
+
+    let run = deploy(&env, &["--tls-issuer", "le"]).await;
+    assert_ne!(run.code, 0);
+    assert!(
+        run.err
+            .contains("--tls-issuer needs a host: give --host or `ingress` in the harness file"),
+        "{}",
+        run.all()
+    );
+    assert!(env.fake.object(DEPLOYMENT).is_none());
 }

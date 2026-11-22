@@ -21,7 +21,7 @@ by every tool call of the agent and readable by anything in the process.
 This ADR records where workload identity fits and where it does not, two patterns that let agents
 use services without SPIFFE support without holding long-lived tokens (credential sources through a
 secret broker, and a credential gateway in front of the service), and tools for scion, a version
-control system with SPIFFE workload identity (github.com/ArekCzarnik/scion).
+control system with SPIFFE workload identity.
 
 ## 1. Communication between agents (summary of ADR-0109)
 - Agent ↔ agent (A2A) and agent → MCP over HTTP: mTLS with X.509-SVIDs by default, JWT-SVIDs for
@@ -109,7 +109,7 @@ control system with SPIFFE workload identity (github.com/ArekCzarnik/scion).
   otherwise credential sources (section 3) are the smaller step.
 
 ## 5. Tools for scion
-scion (github.com/ArekCzarnik/scion) is a version control system for always-online clients, coding
+scion is a version control system for always-online clients, coding
 agents and CI: history and expensive operations on the server, objects fetched on demand, sparse
 checkouts, commits stored on the server at once, a per-node daemon cache, `land` with a versioned
 compare-and-swap. Workloads log in with a JWT-SVID (`scion login --spiffe`): the client fetches a

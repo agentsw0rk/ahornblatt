@@ -13,12 +13,12 @@ What you need:
 - a cluster set up as in [chapter 13](../../docs/user-guide/13-setting-up-a-cluster.md): SPIRE,
   OpenBao, `grauwolf-k8-ops oidc install` and `openbao setup` (run `openbao setup` again after an
   update of `grauwolf-k8-ops`: its policy now also covers the identity service);
-- Entra Local (an emulator of a slice of Entra ID) at `https://entra.agentswork.de` with the tenant
+- Entra Local (an emulator of a slice of Entra ID) at `https://entra.example.com` with the tenant
   `11111111-1111-1111-1111-111111111111` and its seed users (`alice@entralocal.dev`);
 - the grauwolf CLI image (it runs `grauwolf identity serve` and `grauwolf spec serve`) and the CLI
   on your machine; an image pull secret if the registry needs credentials (`--pull-secret`);
 - **the issuer's host reachable from inside the cluster**: a pod must get the JWKS of
-  `https://entra.agentswork.de`. If the name resolves to a public IP the pods cannot reach (no
+  `https://entra.example.com`. If the name resolves to a public IP the pods cannot reach (no
   hairpin NAT), or Entra Local is served by the cluster's own ingress, set up split DNS and an egress
   rule for the identity service first – see the pitfall
   [503 "the identity service is not available"](../../docs/user-guide/14-acting-on-behalf-of-people.md#503-the-identity-service-is-not-available);
@@ -33,9 +33,15 @@ ingress expose `/admin`.
 ## 1. Register the applications
 
 ```sh
+export ENTRA_URL=https://entra.example.com            # your Entra Local (required; or put it in .env)
 export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=...   # optional: stores the service's secret
 ./entra-local-apps.sh
 ```
+
+`ENTRA_URL` is read from the environment, else from the file `.env` at the repository root (copy
+[`.env.example`](../../.env.example); git and docker ignore `.env`); without either, the script stops with a
+message. Only that one line of the file is read, as text – never the rest of it, so keep secrets out of it
+anyway. `GRAUWOLF_ENV_FILE` names another file.
 
 The script creates, by display name and only if missing:
 
@@ -91,7 +97,7 @@ entry agent needs `identity allow`: `reviewer` only verifies and renews.
 ## 4. Sign in as Alice and call
 
 ```sh
-grauwolf login --authority https://entra.agentswork.de \
+grauwolf login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
   --client-id <application ID of "grauwolf CLI"> --scope api://grauwolf-identity/access_as_user
 ```

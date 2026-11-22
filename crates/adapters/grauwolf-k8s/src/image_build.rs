@@ -227,7 +227,7 @@ async fn wait<F: FnMut(&str)>(
 }
 
 /// The non-empty lines of the log of the Job's pod (empty when there is no pod or log).
-async fn job_log(cluster: &Cluster, namespace: &str, job: &str) -> Vec<String> {
+pub async fn job_log(cluster: &Cluster, namespace: &str, job: &str) -> Vec<String> {
     let Ok(pods) = cluster
         .list(
             &kinds::POD,

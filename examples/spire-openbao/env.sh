@@ -4,15 +4,47 @@
 # TRUST_DOMAIN must be the `trust_domain` of the SPIRE server and agent configuration. It shows
 # up in every SPIFFE ID (spiffe://<trust domain>/ns/<namespace>/sa/<service account>), in the
 # `bound_subject` of the OpenBao role and in the configuration of the OIDC discovery provider.
-export TRUST_DOMAIN="${TRUST_DOMAIN:-agentswork.de}"
+# Works sourced from bash and zsh. A TRUST_DOMAIN that is set (or in .env) is never
+# overwritten; the default applies only when it is not found. On an error (message on stderr) the
+# script stops with return and leaves all variables of the caller untouched.
+_gw_here=
+if [ -n "${BASH_VERSION:-}" ]; then
+  eval '_gw_here=${BASH_SOURCE[0]}'
+elif [ -n "${ZSH_VERSION:-}" ]; then
+  eval '_gw_here=${(%):-%x}'
+else
+  _gw_here=$0
+fi
+# shellcheck source=../lib/env-value.sh
+. "$(dirname -- "$_gw_here")/../lib/env-value.sh" || { unset _gw_here; return 2; }
+unset _gw_here
+_gw_trust=$(setting TRUST_DOMAIN); _gw_rc=$?
+case $_gw_rc in
+  0) ;;
+  1) _gw_trust=agentswork.de ;;
+  *) unset _gw_trust _gw_rc; return 2 ;;
+esac
+# The grauwolf image comes from a private registry: from the environment, else from .env at the
+# repository root (see .env.example); there is no default, render.sh refuses to fill the Job
+# manifest without it.
+_gw_image=$(setting GRAUWOLF_IMAGE); _gw_rc=$?
+case $_gw_rc in
+  0|1) ;;
+  *) unset _gw_trust _gw_image _gw_rc; return 2 ;;
+esac
+export TRUST_DOMAIN="$_gw_trust"
+if [ "$_gw_rc" -eq 0 ]; then export GRAUWOLF_IMAGE="$_gw_image"; else unset GRAUWOLF_IMAGE; fi
+unset _gw_trust _gw_image _gw_rc
 
 # Where grauwolf runs.
 export NAMESPACE="${NAMESPACE:-agents}"
 export SERVICE_ACCOUNT="${SERVICE_ACCOUNT:-grauwolf}"
 
 # The grauwolf image comes from a private registry: set it, and create the pull secret
-# `registry-agentswork` in $NAMESPACE (see README.md).
-export GRAUWOLF_IMAGE="${GRAUWOLF_IMAGE:-registry.example.invalid/grauwolf:latest}"
+# `registry-credentials` in $NAMESPACE (see README.md).
+# From the environment, else from .env at the repository root (see .env.example); there is no default,
+# render.sh refuses to fill the Job manifest without it.
+if GRAUWOLF_IMAGE="$(setting GRAUWOLF_IMAGE)"; then export GRAUWOLF_IMAGE; else unset GRAUWOLF_IMAGE; fi
 
 # The OIDC discovery provider. It needs a SPIFFE ID of its own, so its namespace must not be in
 # `ignoreNamespaces` of spire-controller-manager – that list usually contains spire-system, hence

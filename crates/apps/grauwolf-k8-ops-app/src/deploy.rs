@@ -6,72 +6,36 @@
 //! `grauwolf.toml`. A hash of everything the pod reads is an annotation of the pod template, so a
 //! repeated deploy without changes writes nothing and restarts nothing.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use grauwolf_k8s::{Cluster, hash_of, kinds};
+use grauwolf_k8s::{Cluster, kinds};
 use serde_json::{Value, json};
 
-use crate::agent::{
-    self, AGENT_LABEL, CONFIG_KEY, CONFIG_MAP, MANAGED_BY, MANAGER, config_map_object,
-    current_config, render_config, variables_of,
-};
-use crate::agent_files::{AGENT_MAP, AgentFiles, DATA_DIR, Writable};
+use grauwolf_agent_deploy::agent_files::{AGENT_MAP, AgentFiles, TreeMap, Writable};
+use grauwolf_agent_deploy::apply::{Applied, ApplyOutcome, apply};
+use grauwolf_agent_deploy::callers::CALLERS_MAP;
+use grauwolf_agent_deploy::names::*;
+use grauwolf_agent_deploy::owner::{OwnerAction, check_owner};
+use grauwolf_agent_deploy::rollout;
+use grauwolf_agent_deploy::{DeployInput, DeploySettings, OtelSettings, render};
+use grauwolf_cluster_setup::overview;
+
+use crate::agent::{self, CONFIG_MAP, current_config, ensure_token, token_mapping, variables_of};
 use crate::caller_spec;
-use crate::callers::{self, CALLERS_DIR, CALLERS_KEY, CALLERS_MAP};
+use crate::callers;
 use crate::egress;
 use crate::identity;
 use crate::io::Io;
 use crate::report;
 use crate::services::Services;
+use grauwolf_agent_deploy::config::TOKEN_KEY;
+pub use grauwolf_cluster_setup::workload::{events_of, readiness, tracing_of};
 
-/// The variable the service reads its token from; `deploy` maps it to the server token.
-const TOKEN_VARIABLE: &str = "GRAUWOLF_SERVER_TOKEN";
-/// The server token at `<kv>/agents/<agent>/server-token`.
-const TOKEN_KEY: &str = "server-token";
-const TOKEN_FIELD: &str = "value";
-/// Set by `deploy` itself: `--env` may not set them.
-const RESERVED: &[&str] = &[
-    "SPIFFE_ENDPOINT_SOCKET",
-    "SPIFFE_FETCH_TIMEOUT",
-    "GRAUWOLF_CREDENTIALS",
-    "GRAUWOLF_DATA_DIR",
-    "GRAUWOLF_CONVERSATIONS_DIR",
-    "SERVER_PORT",
-    "GRAUWOLF_SPIFFE",
-    "GRAUWOLF_SPIFFE_PORT",
-    "GRAUWOLF_SPIFFE_USERS",
-    "GRAUWOLF_SPIFFE_PUBLIC_URL",
-    TOKEN_VARIABLE,
-];
-/// Set by `deploy` itself with `--otel`: then `--env` may not set them.
-const RESERVED_OTEL: &[&str] = &[
-    OTEL_ENDPOINT,
-    OTEL_SERVICE_NAME,
-    OTEL_SWITCH,
-    OTEL_CONTENT_SWITCH,
-];
-/// The switches of a generated service (ADR-0123); `spec serve` has the flags instead.
-const OTEL_SWITCH: &str = "GRAUWOLF_OTEL";
-const OTEL_CONTENT_SWITCH: &str = "GRAUWOLF_OTEL_CONTENT";
-const OTEL_ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
-const OTEL_SERVICE_NAME: &str = "OTEL_SERVICE_NAME";
-/// The switch of a generated service for `--events` (`spec serve` has the flag).
-const EVENTS_SWITCH: &str = "GRAUWOLF_EVENTS";
 /// The endpoint of `--otel` without `--otel-endpoint`: the OTLP/HTTP port of a Grafana LGTM
 /// stack (Service `lgtm` in namespace `lgtm`). It is shown in `--help`.
 pub const DEFAULT_OTEL_ENDPOINT: &str = "http://lgtm.lgtm.svc:4318";
-/// The waiting reasons that will not go away by waiting.
-const FATAL: &[&str] = &[
-    "CrashLoopBackOff",
-    "ImagePullBackOff",
-    "ErrImagePull",
-    "InvalidImageName",
-    "CreateContainerConfigError",
-    "CreateContainerError",
-];
-const POLL: Duration = Duration::from_millis(250);
+
 const LOG_LINES: u32 = 20;
 
 /// The arguments of `agent deploy`.
@@ -81,6 +45,12 @@ pub struct DeployOptions {
     pub spec: Option<PathBuf>,
     pub env: Vec<String>,
     pub host: Option<String>,
+    /// `--tls-issuer`: a cert-manager ClusterIssuer for the Ingress's host.
+    pub tls_issuer: Option<String>,
+    /// `--ingress-class`: `spec.ingressClassName` of the Ingress.
+    pub ingress_class: Option<String>,
+    /// Pods that run the agent (the harness's `replicas`; 1 without a harness).
+    pub replicas: u32,
     pub port: u16,
     pub mtls_port: u16,
     pub data_size: Option<String>,
@@ -96,10 +66,19 @@ pub struct DeployOptions {
     /// `--egress` and its settings.
     pub egress: Option<crate::egress::EgressOptions>,
     pub timeout: u64,
+    /// `--render`: print the objects as YAML, write nothing.
+    pub render: bool,
+    /// Who deploys: `<project repository>#<harness path>` (ADR-0128 H12); `None` without a harness
+    /// or a known project repository.
+    pub owner: Option<String>,
+    /// `--adopt`: take the agent over from another owner.
+    pub adopt: bool,
+    /// The namespace the harness names (`namespace`, else the cluster name); the agent must live there.
+    pub namespace: Option<String>,
 }
 
 /// The service's port without `--port` (`SERVER_PORT` of a generated service, ADR-0093).
-pub const DEFAULT_PORT: u16 = 8080;
+pub use grauwolf_agent_deploy::harness::DEFAULT_PORT;
 
 /// `--otel`, `--otel-endpoint` and `--otel-content`.
 pub struct OtelOptions {
@@ -121,99 +100,10 @@ fn validate_endpoint(endpoint: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// What a deployed agent exports: the endpoint and whether contents are recorded.
-pub struct Tracing {
-    pub endpoint: String,
-    pub content: bool,
-}
-
-/// The tracing settings in the pod template of `deployment`; `None` when it is off.
-pub fn tracing_of(deployment: &Value) -> Option<Tracing> {
-    let container = &deployment["spec"]["template"]["spec"]["containers"][0];
-    let has_flag = |flag: &str| {
-        container["command"]
-            .as_array()
-            .is_some_and(|command| command.iter().any(|part| part == flag))
-    };
-    // `spec serve` takes flags, the service of an image takes the switches (ADR-0123).
-    let switched = |name: &str| {
-        container["env"].as_array().is_some_and(|env| {
-            env.iter()
-                .any(|entry| entry["name"] == name && entry["value"] == "1")
-        })
-    };
-    if !has_flag("--otel") && !switched(OTEL_SWITCH) {
-        return None;
-    }
-    let endpoint = container["env"]
-        .as_array()?
-        .iter()
-        .find(|entry| entry["name"] == OTEL_ENDPOINT)?["value"]
-        .as_str()?
-        .to_owned();
-    Some(Tracing {
-        endpoint,
-        content: has_flag("--otel-content") || switched(OTEL_CONTENT_SWITCH),
-    })
-}
-
-/// Whether the pod template of `deployment` has the events switched on: `--events` of
-/// `spec serve`, or `GRAUWOLF_EVENTS=1` of a generated service.
-pub fn events_of(deployment: &Value) -> bool {
-    let container = &deployment["spec"]["template"]["spec"]["containers"][0];
-    container["command"]
-        .as_array()
-        .is_some_and(|command| command.iter().any(|part| part == "--events"))
-        || container["env"].as_array().is_some_and(|env| {
-            env.iter()
-                .any(|entry| entry["name"] == EVENTS_SWITCH && entry["value"] == "1")
-        })
-}
-
-/// `(service, namespace)` of an endpoint `http://<service>.<namespace>.svc[.…][:port][/…]`.
-pub fn collector_service(endpoint: &str) -> Option<(String, String)> {
-    let rest = endpoint
-        .strip_prefix("http://")
-        .or_else(|| endpoint.strip_prefix("https://"))?;
-    let authority = rest.split('/').next()?;
-    let host = authority.split(':').next()?;
-    let mut parts = host.split('.');
-    let (service, namespace, svc) = (parts.next()?, parts.next()?, parts.next()?);
-    (svc == "svc" && !service.is_empty() && !namespace.is_empty())
-        .then(|| (service.to_owned(), namespace.to_owned()))
-}
-
-fn pod_labels(agent: &str) -> Value {
-    json!({"app.kubernetes.io/name": "grauwolf", AGENT_LABEL: agent})
-}
-
-fn selector(agent: &str) -> String {
-    format!("app.kubernetes.io/name=grauwolf,{AGENT_LABEL}={agent}")
-}
-
-fn object_labels(agent: &str) -> Value {
-    json!({"app.kubernetes.io/name": "grauwolf", AGENT_LABEL: agent, MANAGED_BY: MANAGER})
-}
-
-fn data_claim(agent: &str) -> String {
-    format!("{agent}-data")
-}
-
 /// `1Gi`, `500m`, `0.5`: what Kubernetes calls a quantity (a simple check; the API server has the
 /// last word).
 fn validate_quantity(option: &str, value: &str) -> Result<(), String> {
-    let digits = value.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let suffix = &value[digits.len()..];
-    let number = !digits.is_empty()
-        && digits.chars().all(|c| c.is_ascii_digit() || c == '.')
-        && digits.matches('.').count() <= 1
-        && !digits.starts_with('.')
-        && !digits.ends_with('.');
-    let unit = matches!(
-        suffix,
-        "" | "m" | "k" | "M" | "G" | "T" | "P" | "E" | "Ki" | "Mi" | "Gi" | "Ti" | "Pi" | "Ei"
-    );
-    if number && unit {
+    if grauwolf_spec::is_quantity(value) {
         Ok(())
     } else {
         Err(format!(
@@ -222,368 +112,92 @@ fn validate_quantity(option: &str, value: &str) -> Result<(), String> {
     }
 }
 
-/// The `(name, value)` pairs of `--env` and the warnings about them.
-type ParsedEnv = (Vec<(String, String)>, Vec<String>);
-
-/// `--env NAME=VALUE` split and checked against the variables mapped to OpenBao and the ones
-/// `deploy` sets itself. The second part holds warnings.
-fn parse_env(
-    env: &[String],
-    mapped: &BTreeMap<String, String>,
-    otel: bool,
-    events: bool,
-) -> Result<ParsedEnv, String> {
-    let mut values: BTreeMap<String, String> = BTreeMap::new();
-    let mut warnings = Vec::new();
-    for entry in env {
-        let (name, value) = entry
-            .split_once('=')
-            .ok_or_else(|| format!("--env takes NAME=VALUE, not '{entry}'"))?;
-        let valid = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if !valid {
-            return Err(format!(
-                "'{name}' is not an environment variable name (letters, digits and '_')"
-            ));
-        }
-        if mapped.contains_key(name) {
-            return Err(format!(
-                "{name} is mapped to a secret in OpenBao in the agent's configuration: it cannot also be set with --env"
-            ));
-        }
-        if [identity::URL_VARIABLE, identity::SPIFFE_ID_VARIABLE].contains(&name) {
-            return Err(format!(
-                "{name} is set by `agent deploy --identity`; use --identity instead of --env"
-            ));
-        }
-        if RESERVED.contains(&name) {
-            return Err(format!(
-                "{name} is set by `agent deploy`; --env cannot set it"
-            ));
-        }
-        if otel && RESERVED_OTEL.contains(&name) {
-            return Err(format!(
-                "{name} is set by `agent deploy --otel`; use --otel-endpoint instead of --env"
-            ));
-        }
-        if events && name == EVENTS_SWITCH {
-            return Err(format!(
-                "{name} is set by `agent deploy --events`; remove one of them"
-            ));
-        }
-        if values.insert(name.to_owned(), value.to_owned()).is_some() {
-            return Err(format!("--env {name} is given twice"));
-        }
-        if !grauwolf_config::VARIABLES
-            .iter()
-            .any(|known| known.name == name)
-        {
-            warnings.push(format!(
-                "warning: {name} is not a configuration variable of grauwolf; it is set in the pod anyway"
-            ));
-        }
-    }
-    Ok((values.into_iter().collect(), warnings))
-}
-
-/// What the pod is made of.
-struct Plan<'a> {
-    agent: &'a str,
-    namespace: &'a str,
-    options: &'a DeployOptions,
-    command: Option<Vec<String>>,
+/// What `agent deploy` reads and checks before it writes anything.
+struct Prepared {
+    namespace: String,
+    /// The agent's `grauwolf.toml` as it is in the cluster.
+    config: String,
+    /// `None` if `grauwolf-callers` does not exist yet.
+    callers: Option<callers::Callers>,
     env: Vec<(String, String)>,
-    mounts: Vec<Value>,
-    /// The writable folders of the spec tree: directories of the data volume.
-    writable: Vec<Writable>,
-    has_agent_map: bool,
-    /// `(GRAUWOLF_IDENTITY_URL, GRAUWOLF_IDENTITY_SPIFFE_ID)` with `--identity`.
+    tree: Option<TreeMap>,
     identity: Option<(String, String)>,
+    /// The NetworkPolicy of `--egress` with what to say about it.
+    egress: Option<egress::Plan>,
+    /// What to write on the namespace about its owner (decided before anything is written).
+    owner: OwnerAction,
 }
 
-fn pod_spec(plan: &Plan) -> Value {
-    let options = plan.options;
-    let mut env = vec![
-        json!({"name": "SPIFFE_ENDPOINT_SOCKET", "value": "unix:///spiffe-workload-api/agent.sock"}),
-        // The identity may be issued a while after the pod starts (ADR-0120).
-        json!({"name": "SPIFFE_FETCH_TIMEOUT", "value": "2m"}),
-        json!({"name": "GRAUWOLF_CREDENTIALS", "value": format!("/etc/grauwolf/{CONFIG_KEY}")}),
-        // Callers by SPIFFE ID (ADR-0109): the mTLS port, the map of the callers and the URL that
-        // the agent card names.
-        json!({"name": "GRAUWOLF_SPIFFE", "value": "1"}),
-        json!({"name": "GRAUWOLF_SPIFFE_PORT", "value": options.mtls_port.to_string()}),
-        json!({"name": "GRAUWOLF_SPIFFE_USERS", "value": format!("{CALLERS_DIR}/{CALLERS_KEY}")}),
-        json!({"name": "GRAUWOLF_SPIFFE_PUBLIC_URL",
-            "value": format!("https://{}.{}.svc:{}", plan.agent, plan.namespace, options.mtls_port)}),
-    ];
-    if options.spec.is_none() {
-        // A generated service reads its port from the environment and keeps its files in /app.
-        env.push(json!({"name": "SERVER_PORT", "value": options.port.to_string()}));
-        if options.data_size.is_some() {
-            env.push(json!({"name": "GRAUWOLF_CONVERSATIONS_DIR", "value": format!("{DATA_DIR}/conversations")}));
+impl Prepared {
+    fn input(
+        &self,
+        options: &DeployOptions,
+        config: String,
+        pull_secret: Option<String>,
+    ) -> DeployInput {
+        DeployInput {
+            agent: options.name.clone(),
+            namespace: self.namespace.clone(),
+            settings: options.settings(),
+            env: self.env.clone(),
+            config,
+            tree: self.tree.clone(),
+            identity: self.identity.clone(),
+            callers: self.callers.clone(),
+            pull_secret,
+            egress_policy: self.egress.as_ref().map(|plan| plan.policy.clone()),
         }
     }
-    if let Some(otel) = &options.otel {
-        // The OpenTelemetry SDK reads both from the environment (ADR-0049).
-        env.push(json!({"name": OTEL_ENDPOINT, "value": otel.endpoint}));
-        env.push(json!({"name": OTEL_SERVICE_NAME, "value": plan.agent}));
-        if options.spec.is_none() {
-            // The service of an image has no flags (ADR-0123).
-            env.push(json!({"name": OTEL_SWITCH, "value": "1"}));
-            if otel.content {
-                env.push(json!({"name": OTEL_CONTENT_SWITCH, "value": "1"}));
-            }
+}
+
+impl DeployOptions {
+    /// The part of the options that decides what the objects look like.
+    fn settings(&self) -> DeploySettings {
+        DeploySettings {
+            image: self.image.clone(),
+            port: self.port,
+            mtls_port: self.mtls_port,
+            replicas: self.replicas,
+            cpu: self.cpu.clone(),
+            memory: self.memory.clone(),
+            data_size: self.data_size.clone(),
+            host: self.host.clone(),
+            tls_issuer: self.tls_issuer.clone(),
+            ingress_class: self.ingress_class.clone(),
+            otel: self.otel.as_ref().map(|otel| OtelSettings {
+                endpoint: otel.endpoint.clone(),
+                content: otel.content,
+            }),
+            events: self.events,
         }
     }
-    if let Some((url, id)) = &plan.identity {
-        // Delegation (ADR-0111): people's tokens are exchanged, Txn-Tokens verified.
-        env.push(json!({"name": identity::URL_VARIABLE, "value": url}));
-        env.push(json!({"name": identity::SPIFFE_ID_VARIABLE, "value": id}));
-    }
-    if options.events && options.spec.is_none() {
-        // The service of an image has no flags.
-        env.push(json!({"name": EVENTS_SWITCH, "value": "1"}));
-    }
-    env.extend(
-        plan.env
-            .iter()
-            .map(|(name, value)| json!({"name": name, "value": value})),
-    );
-    let mut mounts = vec![
-        json!({"name": "config", "mountPath": "/etc/grauwolf", "readOnly": true}),
-        json!({"name": "spiffe-workload-api", "mountPath": "/spiffe-workload-api", "readOnly": true}),
-        json!({"name": "data", "mountPath": DATA_DIR}),
-        // The whole directory, never one file by `subPath`: only a directory follows an update of
-        // the ConfigMap, and the service reads the file again when it changes.
-        json!({"name": "callers", "mountPath": CALLERS_DIR, "readOnly": true}),
-    ];
-    mounts.extend(plan.mounts.iter().cloned());
-    // The folders the agent writes: directories of the data volume at their place in the tree.
-    mounts.extend(plan.writable.iter().map(
-        |dir| json!({"name": "data", "mountPath": dir.mount_path(), "subPath": dir.sub_path()}),
-    ));
-    let probe = |period: u64, failures: u64| {
-        json!({"httpGet": {"path": "/health", "port": "http"},
-            "periodSeconds": period, "failureThreshold": failures, "timeoutSeconds": 3})
-    };
-    let mut container = json!({
-        "name": "grauwolf",
-        "image": options.image,
-        "ports": [{"name": "http", "containerPort": options.port},
-            {"name": "mtls", "containerPort": options.mtls_port}],
-        "securityContext": {"allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}},
-        "env": env,
-        "volumeMounts": mounts,
-        "workingDir": DATA_DIR,
-        // Up to five minutes to start (the identity, the first connections), then the probes.
-        "startupProbe": probe(5, 60),
-        "readinessProbe": probe(5, 3),
-        "livenessProbe": probe(10, 6),
-    });
-    if let Some(command) = &plan.command {
-        container["command"] = json!(command);
-    }
-    let mut resources = serde_json::Map::new();
-    for (name, value) in [("cpu", &options.cpu), ("memory", &options.memory)] {
-        if let Some(value) = value {
-            resources.insert(name.to_owned(), json!(value));
-        }
-    }
-    if !resources.is_empty() {
-        container["resources"] = json!({"requests": resources.clone(), "limits": resources});
-    }
-    // The directories exist before the agent starts, made by the agent's own user: kubelet would
-    // make a missing `subPath` directory itself, owned by root and closed to the group, so that the
-    // agent could not write into it. The image needs `mkdir` (the grauwolf image has it).
-    let init = (!plan.writable.is_empty()).then(|| {
-        let mut command = vec!["mkdir".to_owned(), "-p".to_owned()];
-        command.extend(
-            plan.writable
-                .iter()
-                .map(|dir| format!("{DATA_DIR}/{}", dir.sub_path())),
-        );
-        let mut init = json!({
-            "name": "data-dirs",
-            "image": options.image,
-            "command": command,
-            "securityContext": container["securityContext"],
-            "volumeMounts": [{"name": "data", "mountPath": DATA_DIR}],
-        });
-        if let Some(resources) = container.get("resources") {
-            init["resources"] = resources.clone();
-        }
-        init
-    });
-    let data = match &options.data_size {
-        Some(_) => {
-            json!({"name": "data", "persistentVolumeClaim": {"claimName": data_claim(plan.agent)}})
-        }
-        None => json!({"name": "data", "emptyDir": {}}),
-    };
-    let mut volumes = vec![
-        json!({"name": "config", "configMap": {"name": CONFIG_MAP}}),
-        json!({"name": "spiffe-workload-api", "csi": {"driver": "csi.spiffe.io", "readOnly": true}}),
-        json!({"name": "callers", "configMap": {"name": CALLERS_MAP}}),
-        data,
-    ];
-    if plan.has_agent_map {
-        volumes.push(json!({"name": "agent", "configMap": {"name": AGENT_MAP}}));
-    }
-    let mut pod = json!({
-        "serviceAccountName": plan.agent,
-        "automountServiceAccountToken": false,
-        // The user is numeric: runAsNonRoot cannot check the name `nonroot` (ADR-0120).
-        "securityContext": {"runAsNonRoot": true, "runAsUser": 65532, "runAsGroup": 65532,
-            "fsGroup": 65532, "seccompProfile": {"type": "RuntimeDefault"}},
-        "containers": [container],
-        "volumes": volumes,
-    });
-    if let Some(init) = init {
-        pod["initContainers"] = json!([init]);
-    }
-    pod
 }
 
-fn deployment_object(plan: &Plan, config: &str, agent_map: Option<&Value>) -> Value {
-    let pod = pod_spec(plan);
-    // Everything the pod reads without the Deployment changing: a new hash restarts it. Not the
-    // callers (`grauwolf-callers`): the service reads that file again by itself.
-    let hash = hash_of(&json!({"pod": pod, "config": config, "agent": agent_map}));
-    json!({"apiVersion": "apps/v1", "kind": "Deployment",
-    "metadata": {"name": plan.agent, "namespace": plan.namespace,
-        "labels": object_labels(plan.agent)},
-    "spec": {
-        "replicas": 1,
-        // One replica and a volume that only one pod can use: the old pod goes first.
-        "strategy": {"type": "Recreate"},
-        "selector": {"matchLabels": pod_labels(plan.agent)},
-        "template": {
-            "metadata": {"labels": pod_labels(plan.agent),
-                "annotations": {"grauwolf.io/config-hash": hash}},
-            "spec": pod,
-        }}})
-}
-
-fn service_object(agent: &str, namespace: &str, port: u16, mtls_port: u16) -> Value {
-    json!({"apiVersion": "v1", "kind": "Service",
-        "metadata": {"name": agent, "namespace": namespace, "labels": object_labels(agent)},
-        "spec": {"type": "ClusterIP", "selector": pod_labels(agent),
-            "ports": [{"name": "http", "port": port, "targetPort": "http"},
-                {"name": "mtls", "port": mtls_port, "targetPort": "mtls"}]}})
-}
-
-fn ingress_object(agent: &str, namespace: &str, host: &str, port: u16) -> Value {
-    // No TLS block and no class: the cluster's defaults add them.
-    json!({"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
-        "metadata": {"name": agent, "namespace": namespace, "labels": object_labels(agent)},
-        "spec": {"rules": [{"host": host, "http": {"paths": [{
-            "path": "/", "pathType": "Prefix",
-            "backend": {"service": {"name": agent, "port": {"number": port}}}}]}}]}})
-}
-
-fn claim_object(agent: &str, namespace: &str, size: &str) -> Value {
-    json!({"apiVersion": "v1", "kind": "PersistentVolumeClaim",
-        "metadata": {"name": data_claim(agent), "namespace": namespace,
-            "labels": object_labels(agent)},
-        "spec": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": size}}}})
-}
-
-/// A random token of 32 bytes, hex encoded.
-fn random_token() -> Result<String, String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| format!("cannot get random bytes for the server token: {error}"))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-/// Maps `GRAUWOLF_SERVER_TOKEN` to the server token and creates the token if there is none; the
-/// secret comes first, so that the configuration never points at a secret that is missing.
-/// Returns the text of the configuration.
-async fn ensure_token(
+/// Every check and every read of `agent deploy`, before the first write. What it has to say goes
+/// to `say` (the lines) and `io.error` (the warnings); `--render` sends the lines to stderr as
+/// well, because its stdout is the YAML.
+async fn prepare(
     services: &Services,
     io: &mut Io<'_>,
-    agent: &str,
-    namespace: &str,
-    config: &str,
-) -> Result<String, String> {
-    let settings = &services.settings;
-    let bao = services.admin()?;
-    let mut variables = variables_of(config);
-    let path = format!("{}/{TOKEN_KEY}", agent::kv_prefix(agent));
-    let source = format!("openbao:{}/{path}#{TOKEN_FIELD}", settings.kv_mount);
-    match variables.get(TOKEN_VARIABLE) {
-        Some(other) if *other != source => {
-            io.line(&format!(
-                "server token: {TOKEN_VARIABLE} is mapped to {other} in the configuration, kept as it is"
-            ));
-            return Ok(config.to_owned());
-        }
-        _ => {}
-    }
-    let exists = bao
-        .kv_current_version(&settings.kv_mount, &path)
-        .await
-        .map_err(|error| format!("server token of {agent}: {error}"))?
-        .is_some();
-    if exists {
-        io.line(&format!("server token {}/{path}: kept", settings.kv_mount));
-    } else {
-        bao.kv_put_field(&settings.kv_mount, &path, TOKEN_FIELD, &random_token()?)
-            .await
-            .map_err(|error| format!("server token of {agent}: {error}"))?;
-        io.line(&format!(
-            "server token {}/{path}: created (read it with `grauwolf-k8-ops secret get {agent} {TOKEN_KEY} --reveal`)",
-            settings.kv_mount
-        ));
-    }
-    if variables.contains_key(TOKEN_VARIABLE) {
-        return Ok(config.to_owned());
-    }
-    variables.insert(TOKEN_VARIABLE.to_owned(), source);
-    let text = render_config(settings, agent, &variables);
-    let outcome = services
-        .cluster
-        .ensure(
-            &kinds::CONFIG_MAP,
-            Some(namespace),
-            &config_map_object(namespace, &text),
-        )
-        .await
-        .map_err(|error| format!("ConfigMap {namespace}/{CONFIG_MAP}: {error}"))?;
-    io.line(&format!(
-        "ConfigMap {namespace}/{CONFIG_MAP} ({TOKEN_VARIABLE} -> the server token): {}",
-        report::k8s(outcome)
-    ));
-    Ok(text)
-}
-
-/// The agent's namespace and the text of its configuration, or what to do first.
-async fn agent_state(cluster: &Cluster, agent: &str) -> Result<(String, String), String> {
-    agent::validate_name(agent)?;
-    let namespace = agent::find_namespace(cluster, agent)
-        .await?
-        .ok_or_else(|| {
-            format!("agent {agent} not found (create it with `grauwolf-k8-ops agent add {agent}`)")
-        })?;
-    let config = current_config(cluster, &namespace).await?.ok_or_else(|| {
-        format!(
-            "ConfigMap {namespace}/{CONFIG_MAP} not found: run `grauwolf-k8-ops agent add {agent}`"
-        )
-    })?;
-    Ok((namespace, config))
-}
-
-pub async fn deploy(
-    services: &Services,
-    io: &mut Io<'_>,
-    options: DeployOptions,
-) -> Result<i32, String> {
+    options: &DeployOptions,
+    render_only: bool,
+) -> Result<Prepared, String> {
     let cluster = &services.cluster;
     let agent = options.name.as_str();
-    let (namespace, config) = agent_state(cluster, agent).await?;
+    let (namespace, config, current_owner) = agent_state(cluster, agent).await?;
     let namespace = namespace.as_str();
+    if let Some(expected) = options.namespace.as_deref().filter(|n| *n != namespace) {
+        return Err(format!(
+            "agent {agent} lives in namespace {namespace}, but its harness says {expected}: `agent add` chose the namespace; change the harness or remove the agent first"
+        ));
+    }
+    let owner = check_owner(
+        current_owner.as_deref(),
+        options.owner.as_deref(),
+        options.adopt,
+    )
+    .map_err(|refused| refused.message(agent, namespace))?;
     services.admin()?;
-
     // Refuse before anything is written.
     if options.image.trim().is_empty() {
         return Err("--image must not be empty".to_owned());
@@ -609,20 +223,51 @@ pub async fn deploy(
         }
     }
     if let Some(host) = &options.host
-        && (host.is_empty() || host.contains(['/', ':', ' ']))
+        && !grauwolf_spec::is_host_name(host)
     {
         return Err(format!("--host takes a host name, not '{host}'"));
+    }
+    if options.host.is_none() {
+        for (flag, value) in [
+            ("--tls-issuer", &options.tls_issuer),
+            ("--ingress-class", &options.ingress_class),
+        ] {
+            if value.is_some() {
+                return Err(format!(
+                    "{flag} needs a host: give --host or `ingress` in the harness file"
+                ));
+            }
+        }
     }
     if let Some(otel) = &options.otel {
         validate_endpoint(&otel.endpoint)?;
     }
-    let (env, warnings) = parse_env(
+    let (env, warnings) = grauwolf_agent_deploy::env::parse_env(
         &options.env,
         &variables_of(&config),
         options.otel.is_some(),
         options.events,
     )?;
     let files = options.spec.as_deref().map(AgentFiles::read).transpose()?;
+    if options.replicas > 1 && options.data_size.is_some() {
+        return Err(format!(
+            "replicas: {} replicas cannot share the volume of `--data-size` (ReadWriteOnce): set `replicas` to 1",
+            options.replicas
+        ));
+    }
+    if options.replicas > 1 {
+        let places: Vec<String> = files
+            .iter()
+            .flat_map(|files| files.writable.iter().map(Writable::mount_path))
+            .collect();
+        if !places.is_empty() {
+            return Err(format!(
+                "replicas: {} replicas cannot share the writable folders of the spec tree ({}, one ReadWriteOnce volume): set `replicas` to 1",
+                options.replicas,
+                places.join(", ")
+            ));
+        }
+    }
     let delegation = if options.identity {
         Some(identity::for_agents(services).await?)
     } else {
@@ -653,45 +298,63 @@ pub async fn deploy(
         }
         (None, _) => None,
     };
-    let agent_map = files
+    let tree = files
         .as_ref()
-        .map(|files| files.config_map(namespace))
+        .map(|files| files.tree_map(namespace))
         .transpose()?;
 
     let mode = match &options.spec {
         Some(spec) => format!("grauwolf spec serve {}", spec.display()),
         None => "the service of the image".to_owned(),
     };
-    io.line(&format!(
-        "agent {agent} (namespace {namespace}): image {}, {mode}",
-        options.image
-    ));
+    line(
+        io,
+        render_only,
+        &format!(
+            "agent {agent} (namespace {namespace}): image {}, {mode}",
+            options.image
+        ),
+    );
     if let Some(otel) = &options.otel {
-        io.line(&format!(
-            "tracing: on, OTLP/HTTP to {}{}",
-            otel.endpoint,
-            if otel.content { " (with contents)" } else { "" }
-        ));
+        line(
+            io,
+            render_only,
+            &format!(
+                "tracing: on, OTLP/HTTP to {}{}",
+                otel.endpoint,
+                if otel.content { " (with contents)" } else { "" }
+            ),
+        );
     }
     if options.events {
-        io.line("events: on, JSON lines on stderr (the pod log)");
+        line(
+            io,
+            render_only,
+            "events: on, JSON lines on stderr (the pod log)",
+        );
     }
     if let Some((url, _)) = &delegation {
-        io.line(&format!(
-            "delegation: on, identity service {url} (people's tokens and Txn-Tokens)"
-        ));
+        line(
+            io,
+            render_only,
+            &format!("delegation: on, identity service {url} (people's tokens and Txn-Tokens)"),
+        );
     }
     for warning in warnings {
         io.error(&warning);
     }
     if let Some(files) = &files {
         for dir in &files.writable {
-            io.line(&format!(
-                "writable: {} ({}; the data volume, {})",
-                dir.mount_path(),
-                dir.reason,
-                dir.sub_path()
-            ));
+            line(
+                io,
+                render_only,
+                &format!(
+                    "writable: {} ({}; the data volume, {})",
+                    dir.mount_path(),
+                    dir.reason,
+                    dir.sub_path()
+                ),
+            );
         }
         for warning in &files.warnings {
             io.error(warning);
@@ -718,187 +381,8 @@ pub async fn deploy(
         }
     }
 
-    if let Some(reference) = &options.pull_secret {
-        let name = agent::copy_pull_secret(cluster, io, reference, namespace).await?;
-        let account = agent::service_account_object(agent, namespace, Some(&name));
-        let outcome = cluster
-            .ensure(&kinds::SERVICE_ACCOUNT, Some(namespace), &account)
-            .await
-            .map_err(|error| format!("service account {agent}: {error}"))?;
-        io.line(&format!(
-            "service account {namespace}/{agent}: {}",
-            report::k8s(outcome)
-        ));
-    }
-    let config = ensure_token(services, io, agent, namespace, &config).await?;
-
-    // The callers: made empty if missing, never replaced (`agent allow` writes them).
-    let callers = match callers {
-        Some(callers) => callers,
-        None => {
-            let callers = callers::Callers::new();
-            let outcome = cluster
-                .ensure(
-                    &kinds::CONFIG_MAP,
-                    Some(namespace),
-                    &callers::callers_object(namespace, &callers),
-                )
-                .await
-                .map_err(|error| format!("ConfigMap {CALLERS_MAP}: {error}"))?;
-            io.line(&format!(
-                "ConfigMap {namespace}/{CALLERS_MAP} (no callers yet): {}",
-                report::k8s(outcome)
-            ));
-            callers
-        }
-    };
-
-    let (command, mounts, map_object) = match (&files, &agent_map) {
-        (Some(files), Some((object, mounts, size))) => {
-            let outcome = cluster
-                .ensure(&kinds::CONFIG_MAP, Some(namespace), object)
-                .await
-                .map_err(|error| format!("ConfigMap {AGENT_MAP}: {error}"))?;
-            io.line(&format!(
-                "ConfigMap {namespace}/{AGENT_MAP} ({} file(s), {} KiB): {}",
-                files.files.len(),
-                size.div_ceil(1024),
-                report::k8s(outcome)
-            ));
-            let mut command = vec![
-                "grauwolf".to_owned(),
-                "spec".to_owned(),
-                "serve".to_owned(),
-                files.root_path(),
-                "--addr".to_owned(),
-                format!("0.0.0.0:{}", options.port),
-            ];
-            if let Some(otel) = &options.otel {
-                command.push("--otel".to_owned());
-                if otel.content {
-                    command.push("--otel-content".to_owned());
-                }
-            }
-            if options.events {
-                command.push("--events".to_owned());
-            }
-            (Some(command), mounts.clone(), Some(object))
-        }
-        _ => {
-            if cluster
-                .delete(&kinds::CONFIG_MAP, Some(namespace), AGENT_MAP)
-                .await
-                .map_err(|error| format!("ConfigMap {AGENT_MAP}: {error}"))?
-            {
-                io.line(&format!(
-                    "ConfigMap {namespace}/{AGENT_MAP}: deleted (no --spec)"
-                ));
-            }
-            (None, Vec::new(), None)
-        }
-    };
-
-    if let Some(size) = &options.data_size {
-        let outcome = cluster
-            .ensure(
-                &kinds::PERSISTENT_VOLUME_CLAIM,
-                Some(namespace),
-                &claim_object(agent, namespace, size),
-            )
-            .await
-            .map_err(|error| format!("PersistentVolumeClaim {}: {error}", data_claim(agent)))?;
-        io.line(&format!(
-            "PersistentVolumeClaim {namespace}/{} ({size}): {}",
-            data_claim(agent),
-            report::k8s(outcome)
-        ));
-    } else if cluster
-        .get(
-            &kinds::PERSISTENT_VOLUME_CLAIM,
-            Some(namespace),
-            &data_claim(agent),
-        )
-        .await
-        .map_err(|error| error.to_string())?
-        .is_some()
-    {
-        io.line(&format!(
-            "note: PersistentVolumeClaim {namespace}/{} is not used without --data-size (`agent undeploy --purge-data` deletes it)",
-            data_claim(agent)
-        ));
-    }
-
-    let plan = Plan {
-        agent,
-        namespace,
-        options: &options,
-        command,
-        env,
-        mounts,
-        writable: files.map(|files| files.writable).unwrap_or_default(),
-        has_agent_map: map_object.is_some(),
-        identity: delegation,
-    };
-    let deployment = deployment_object(&plan, &config, map_object);
-    let outcome = cluster
-        .ensure(&kinds::DEPLOYMENT, Some(namespace), &deployment)
-        .await
-        .map_err(|error| format!("Deployment {agent}: {error}"))?;
-    io.line(&format!(
-        "Deployment {namespace}/{agent}: {}",
-        report::k8s(outcome)
-    ));
-    let outcome = cluster
-        .ensure(
-            &kinds::SERVICE,
-            Some(namespace),
-            &service_object(agent, namespace, options.port, options.mtls_port),
-        )
-        .await
-        .map_err(|error| format!("Service {agent}: {error}"))?;
-    io.line(&format!(
-        "Service {namespace}/{agent} (ports {}, {} mTLS): {}",
-        options.port,
-        options.mtls_port,
-        report::k8s(outcome)
-    ));
-    match &options.host {
-        Some(host) => {
-            let outcome = cluster
-                .ensure(
-                    &kinds::INGRESS,
-                    Some(namespace),
-                    &ingress_object(agent, namespace, host, options.port),
-                )
-                .await
-                .map_err(|error| format!("Ingress {agent}: {error}"))?;
-            io.line(&format!(
-                "Ingress {namespace}/{agent} (host {host}): {}",
-                report::k8s(outcome)
-            ));
-        }
-        None => {
-            if cluster
-                .delete(&kinds::INGRESS, Some(namespace), agent)
-                .await
-                .map_err(|error| format!("Ingress {agent}: {error}"))?
-            {
-                io.line(&format!("Ingress {namespace}/{agent}: deleted (no --host)"));
-            }
-        }
-    }
-
-    callers::sync_policy_with(
-        cluster,
-        io,
-        agent,
-        namespace,
-        &callers,
-        (options.port, options.mtls_port),
-    )
-    .await?;
-
-    match (&options.egress, egress_destinations) {
+    // The policy of `--egress`, read now: nothing is written before everything is known.
+    let egress = match (&options.egress, egress_destinations) {
         (Some(egress_options), Some((destinations, warnings))) => {
             let mut plan = egress::plan(
                 cluster,
@@ -910,10 +394,190 @@ pub async fn deploy(
             )
             .await;
             plan.warnings.splice(0..0, warnings);
-            egress::sync(cluster, io, namespace, &plan).await?;
+            Some(plan)
         }
-        _ => egress::remove(cluster, io, namespace, "no --egress").await?,
+        _ => None,
+    };
+    Ok(Prepared {
+        namespace: namespace.to_owned(),
+        config,
+        callers,
+        env,
+        tree,
+        identity: delegation,
+        egress,
+        owner,
+    })
+}
+
+/// `agent deploy --render`: every check and read of `deploy`, then the objects as YAML on
+/// stdout. The report goes to stderr; nothing is written, not even the server token.
+async fn render_only(
+    services: &Services,
+    io: &mut Io<'_>,
+    options: &DeployOptions,
+) -> Result<i32, String> {
+    let agent = options.name.as_str();
+    let prepared = prepare(services, io, options, true).await?;
+    let settings = &services.settings;
+    let token = token_mapping(settings, agent, &prepared.config);
+    match &token.other {
+        Some(other) => io.error(&format!(
+            "server token: {TOKEN_VARIABLE} is mapped to {other} in the configuration, kept as it is"
+        )),
+        None => {
+            let exists = services
+                .admin()?
+                .kv_current_version(&settings.kv_mount, &token.path)
+                .await
+                .map_err(|error| format!("server token of {agent}: {error}"))?
+                .is_some();
+            if !exists {
+                io.error(&format!(
+                    "note: the server token {}/{} does not exist yet; `grauwolf-k8-ops agent deploy` or `agent add` creates it (nothing is written by --render)",
+                    settings.kv_mount, token.path
+                ));
+            }
+        }
     }
+    let pull_secret = match &options.pull_secret {
+        Some(reference) => {
+            let (_, name) = reference
+                .split_once('/')
+                .filter(|(namespace, name)| !namespace.is_empty() && !name.is_empty())
+                .ok_or_else(|| format!("--pull-secret takes NAMESPACE/NAME, not '{reference}'"))?;
+            io.error(&format!(
+                "note: the pull secret {name} is copied into the namespace by `agent deploy`; its values are never rendered"
+            ));
+            Some(name.to_owned())
+        }
+        None => None,
+    };
+    let objects = render(&prepared.input(options, token.config, pull_secret));
+    io.line(grauwolf_agent_deploy::yaml::to_yaml(&objects).trim_end());
+    Ok(0)
+}
+
+/// A line of the report; `--render` keeps stdout for the YAML and says it on stderr.
+fn line(io: &mut Io<'_>, render_only: bool, text: &str) {
+    if render_only {
+        io.error(text);
+    } else {
+        io.line(text);
+    }
+}
+
+pub async fn deploy(
+    services: &Services,
+    io: &mut Io<'_>,
+    options: DeployOptions,
+) -> Result<i32, String> {
+    if options.render {
+        return render_only(services, io, &options).await;
+    }
+    let cluster = &services.cluster;
+    let agent = options.name.as_str();
+    let prepared = prepare(services, io, &options, false).await?;
+    let namespace = prepared.namespace.as_str();
+    agent::write_owner(cluster, io, namespace, &prepared.owner).await?;
+
+    let mut pull_name = None;
+    if let Some(reference) = &options.pull_secret {
+        let name = agent::copy_pull_secret(cluster, io, reference, namespace).await?;
+        pull_name = Some(name.clone());
+        let account = agent::service_account_object(agent, namespace, Some(&name));
+        let outcome = cluster
+            .ensure(&kinds::SERVICE_ACCOUNT, Some(namespace), &account)
+            .await
+            .map_err(|error| format!("service account {agent}: {error}"))?;
+        io.line(&format!(
+            "service account {namespace}/{agent}: {}",
+            report::k8s(outcome)
+        ));
+    }
+    let config = ensure_token(services, io, agent, namespace, &prepared.config).await?;
+    let objects = render(&prepared.input(&options, config, pull_name));
+
+    let callers_missing = prepared.callers.is_none();
+    let callers = prepared.callers.clone().unwrap_or_default();
+    if options.data_size.is_none()
+        && cluster
+            .get(
+                &kinds::PERSISTENT_VOLUME_CLAIM,
+                Some(namespace),
+                &data_claim(agent),
+            )
+            .await
+            .map_err(|error| error.to_string())?
+            .is_some()
+    {
+        io.line(&format!(
+            "note: PersistentVolumeClaim {namespace}/{} is not used without --data-size (`agent undeploy --purge-data` deletes it)",
+            data_claim(agent)
+        ));
+    }
+    let skip = [
+        ("ServiceAccount", agent),
+        ("ConfigMap", grauwolf_agent_deploy::names::CONFIG_MAP),
+    ];
+    let mut say = |applied: &Applied| {
+        let outcome = applied.outcome.word();
+        let name = applied.name.as_str();
+        let text = match (applied.kind.as_str(), name) {
+            ("ConfigMap", CALLERS_MAP) if callers_missing => {
+                format!("ConfigMap {namespace}/{CALLERS_MAP} (no callers yet): {outcome}")
+            }
+            ("ConfigMap", AGENT_MAP) if applied.outcome == ApplyOutcome::Deleted => {
+                format!("ConfigMap {namespace}/{AGENT_MAP}: deleted (no --spec)")
+            }
+            ("ConfigMap", AGENT_MAP) => match &prepared.tree {
+                Some(tree) => format!(
+                    "ConfigMap {namespace}/{AGENT_MAP} ({} file(s), {} KiB): {outcome}",
+                    tree.files,
+                    tree.size.div_ceil(1024)
+                ),
+                None => format!("ConfigMap {namespace}/{AGENT_MAP}: {outcome}"),
+            },
+            ("PersistentVolumeClaim", _) => format!(
+                "PersistentVolumeClaim {namespace}/{name} ({}): {outcome}",
+                options.data_size.as_deref().unwrap_or("")
+            ),
+            ("Service", _) => format!(
+                "Service {namespace}/{agent} (ports {}, {} mTLS): {outcome}",
+                options.port, options.mtls_port
+            ),
+            ("Ingress", _) if applied.outcome == ApplyOutcome::Deleted => {
+                format!("Ingress {namespace}/{agent}: deleted (no --host)")
+            }
+            ("Ingress", _) => format!(
+                "Ingress {namespace}/{agent} (host {}): {outcome}",
+                options.host.as_deref().unwrap_or("")
+            ),
+            ("NetworkPolicy", callers::NETWORK_POLICY) => format!(
+                "NetworkPolicy {namespace}/{name} (port {} from {}; port {} from anywhere): {outcome}",
+                options.mtls_port,
+                callers::describe_namespaces(&callers),
+                options.port
+            ),
+            ("NetworkPolicy", _) if applied.outcome == ApplyOutcome::Deleted => {
+                format!("NetworkPolicy {namespace}/{name}: deleted (no --egress)")
+            }
+            ("NetworkPolicy", _) => match &prepared.egress {
+                Some(plan) => egress::applied_line(namespace, plan, outcome),
+                None => format!("NetworkPolicy {namespace}/{name}: {outcome}"),
+            },
+            (kind, _) => format!("{kind} {namespace}/{name}: {outcome}"),
+        };
+        io.line(&text);
+        if applied.kind == "NetworkPolicy"
+            && name == egress::EGRESS_POLICY
+            && applied.outcome != ApplyOutcome::Deleted
+            && let Some(plan) = &prepared.egress
+        {
+            egress::report_plan(io, plan);
+        }
+    };
+    apply(cluster, namespace, agent, &objects, &skip, &mut say).await?;
 
     io.line(&format!(
         "waiting for the rollout and /health (at most {} s)",
@@ -950,65 +614,31 @@ pub async fn deploy(
     }
 }
 
+/// The agent's namespace and the text of its configuration, or what to do first.
+async fn agent_state(
+    cluster: &Cluster,
+    agent: &str,
+) -> Result<(String, String, Option<String>), String> {
+    agent::validate_name(agent)?;
+    let (namespace, owner) = grauwolf_agent_deploy::gather::find_agent_namespace(cluster, agent)
+        .await?
+        .ok_or_else(|| {
+            format!("agent {agent} not found (create it with `grauwolf-k8-ops agent add {agent}`)")
+        })?;
+    let config = current_config(cluster, &namespace).await?.ok_or_else(|| {
+        format!(
+            "ConfigMap {namespace}/{CONFIG_MAP} not found: run `grauwolf-k8-ops agent add {agent}`"
+        )
+    })?;
+    Ok((namespace, config, owner))
+}
+
 pub(crate) enum Waited {
     Ready,
     Failed(String),
 }
 
-/// The pod of the Deployment that was made last.
-pub(crate) async fn current_pod(
-    cluster: &Cluster,
-    namespace: &str,
-    agent: &str,
-) -> Result<Option<Value>, String> {
-    let mut pods = cluster
-        .list(&kinds::POD, Some(namespace), Some(&selector(agent)))
-        .await
-        .map_err(|error| error.to_string())?;
-    pods.sort_by_key(|pod| {
-        pod["metadata"]["creationTimestamp"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned()
-    });
-    Ok(pods.pop())
-}
-
-pub(crate) struct PodInfo {
-    pub name: String,
-    pub phase: String,
-    pub ready: bool,
-    pub restarts: u64,
-    pub waiting: Option<String>,
-}
-
-pub(crate) fn pod_info(pod: &Value) -> PodInfo {
-    let status = &pod["status"]["containerStatuses"][0];
-    PodInfo {
-        name: pod["metadata"]["name"].as_str().unwrap_or("").to_owned(),
-        phase: pod["status"]["phase"]
-            .as_str()
-            .unwrap_or("Unknown")
-            .to_owned(),
-        ready: status["ready"].as_bool().unwrap_or(false),
-        restarts: status["restartCount"].as_u64().unwrap_or(0),
-        waiting: status["state"]["waiting"]["reason"]
-            .as_str()
-            .map(str::to_owned),
-    }
-}
-
-/// The Deployment has rolled out its generation and its pod is ready.
-pub(crate) fn rolled_out(deployment: &Value) -> bool {
-    let status = &deployment["status"];
-    let wanted = deployment["spec"]["replicas"].as_u64().unwrap_or(1);
-    status["observedGeneration"].as_u64().unwrap_or(0)
-        >= deployment["metadata"]["generation"].as_u64().unwrap_or(0)
-        && status["updatedReplicas"].as_u64().unwrap_or(0) >= wanted
-        && status["readyReplicas"].as_u64().unwrap_or(0) >= wanted
-        && status["replicas"].as_u64().unwrap_or(0)
-            == status["updatedReplicas"].as_u64().unwrap_or(0)
-}
+pub(crate) use grauwolf_agent_deploy::rollout::{current_pod, pod_info, rolled_out};
 
 /// Waits for the rollout, then for `/health` through the API server's service proxy.
 pub(crate) async fn wait_ready(
@@ -1018,50 +648,14 @@ pub(crate) async fn wait_ready(
     port: u16,
     timeout: Duration,
 ) -> Result<Waited, String> {
-    let started = Instant::now();
-    let health =
-        format!("/api/v1/namespaces/{namespace}/services/http:{agent}:{port}/proxy/health");
-    let mut state = "no pod yet".to_owned();
-    loop {
-        let deployment = cluster
-            .get(&kinds::DEPLOYMENT, Some(namespace), agent)
-            .await
-            .map_err(|error| format!("Deployment {agent}: {error}"))?
-            .ok_or_else(|| format!("Deployment {agent} disappeared"))?;
-        if let Some(pod) = current_pod(cluster, namespace, agent).await? {
-            let info = pod_info(&pod);
-            if let Some(reason) = info.waiting.as_deref().filter(|r| FATAL.contains(r)) {
-                return Ok(Waited::Failed(format!(
-                    "pod {}: {reason} ({} restart(s))",
-                    info.name, info.restarts
-                )));
+    Ok(
+        match rollout::wait(cluster, namespace, agent, port, timeout, &mut |_| {}).await? {
+            rollout::Waited::Ready => Waited::Ready,
+            rollout::Waited::Failed(reason) | rollout::Waited::TimedOut(reason) => {
+                Waited::Failed(reason)
             }
-            state = format!(
-                "pod {}: {}, {}ready, {} restart(s){}",
-                info.name,
-                info.phase,
-                if info.ready { "" } else { "not " },
-                info.restarts,
-                info.waiting
-                    .map(|reason| format!(", waiting: {reason}"))
-                    .unwrap_or_default()
-            );
-        }
-        if rolled_out(&deployment) {
-            match cluster.raw("GET", &health, &[], None).await {
-                Ok((200, _)) => return Ok(Waited::Ready),
-                Ok((status, _)) => state = format!("/health answers HTTP {status}"),
-                Err(error) => state = format!("/health is not reachable: {error}"),
-            }
-        }
-        if started.elapsed() >= timeout {
-            return Ok(Waited::Failed(format!(
-                "not ready after {} s ({state})",
-                timeout.as_secs()
-            )));
-        }
-        tokio::time::sleep(POLL).await;
-    }
+        },
+    )
 }
 
 /// What went wrong and the last lines of the pod's log.
@@ -1281,7 +875,7 @@ pub async fn status(
 /// The folders of the spec tree that the pod of `deployment` may write: the data volume mounted
 /// below the spec folder.
 fn writable_places_of(deployment: &Value) -> Vec<String> {
-    let prefix = format!("{}/", crate::agent_files::SPEC_DIR);
+    let prefix = format!("{}/", grauwolf_agent_deploy::agent_files::SPEC_DIR);
     deployment["spec"]["template"]["spec"]["containers"][0]["volumeMounts"]
         .as_array()
         .into_iter()
@@ -1351,50 +945,21 @@ pub async fn undeploy(
     let namespace = agent::find_namespace(cluster, agent)
         .await?
         .ok_or_else(|| format!("agent {agent} not found"))?;
-    let claim = data_claim(agent);
-    let mut found: Vec<(&str, &grauwolf_k8s::Kind, String)> = Vec::new();
-    for (label, kind, name) in [
-        ("Deployment", &kinds::DEPLOYMENT, agent.to_owned()),
-        ("Service", &kinds::SERVICE, agent.to_owned()),
-        ("Ingress", &kinds::INGRESS, agent.to_owned()),
-        ("ConfigMap", &kinds::CONFIG_MAP, AGENT_MAP.to_owned()),
-        (
-            "NetworkPolicy",
-            &kinds::NETWORK_POLICY,
-            egress::EGRESS_POLICY.to_owned(),
-        ),
-        (
-            "PersistentVolumeClaim",
-            &kinds::PERSISTENT_VOLUME_CLAIM,
-            claim.clone(),
-        ),
-    ] {
-        if cluster
-            .get(kind, Some(&namespace), &name)
-            .await
-            .map_err(|error| format!("{label} {name}: {error}"))?
-            .is_some()
-        {
-            found.push((label, kind, name));
-        }
-    }
-    let kept_claim = found
-        .iter()
-        .any(|(label, ..)| *label == "PersistentVolumeClaim")
-        && !purge_data;
-    found.retain(|(label, ..)| *label != "PersistentVolumeClaim" || purge_data);
-    if found.is_empty() && !kept_claim {
+    // What is removed and what stays is decided by the library the studio uses as well.
+    let plan = overview::plan_undeploy(cluster, agent, &namespace, purge_data).await?;
+    if plan.found.is_empty() && !plan.kept_claim {
         return Err(format!("agent {agent} is not deployed"));
     }
     io.line(&format!(
         "agent {agent} will be undeployed from namespace {namespace}:"
     ));
-    for (label, _, name) in &found {
-        io.line(&format!("  {label} {name}"));
+    for target in &plan.found {
+        io.line(&format!("  {} {}", target.label, target.name));
     }
-    if kept_claim {
+    if plan.kept_claim {
         io.line(&format!(
-            "  kept: PersistentVolumeClaim {claim} (use --purge-data to delete the data)"
+            "  kept: PersistentVolumeClaim {} (use --purge-data to delete the data)",
+            plan.claim
         ));
     }
     io.line(&format!(
@@ -1403,20 +968,25 @@ pub async fn undeploy(
     ));
     if purge_data
         && !yes
-        && found
+        && plan
+            .found
             .iter()
-            .any(|(label, ..)| *label == "PersistentVolumeClaim")
+            .any(|target| target.label == "PersistentVolumeClaim")
         && !io.confirm()
     {
         return Err("cancelled, nothing was removed".to_owned());
     }
-    for (label, kind, name) in found {
-        cluster
-            .delete(kind, Some(&namespace), &name)
-            .await
-            .map_err(|error| format!("{label} {name}: {error}"))?;
-        io.line(&format!("{label} {namespace}/{name}: deleted"));
-    }
+    let to_delete = overview::UndeployPlan {
+        absent: Vec::new(),
+        ..plan
+    };
+    overview::execute_undeploy(cluster, &to_delete, |step| {
+        io.line(&format!(
+            "{} {namespace}/{}: {}",
+            step.kind, step.name, step.outcome
+        ));
+    })
+    .await?;
     Ok(())
 }
 
@@ -1428,20 +998,4 @@ pub async fn is_deployed(cluster: &Cluster, namespace: &str, agent: &str) -> boo
             .await,
         Ok(Some(_))
     )
-}
-
-/// The Deployment is rolled out and ready (for `doctor`): `(ready, image, why not)`.
-pub fn readiness(deployment: &Value) -> (bool, String, String) {
-    let image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
-        .as_str()
-        .unwrap_or("")
-        .to_owned();
-    let status = &deployment["status"];
-    let ready = rolled_out(deployment);
-    let why = format!(
-        "{} of {} replica(s) ready",
-        status["readyReplicas"].as_u64().unwrap_or(0),
-        deployment["spec"]["replicas"].as_u64().unwrap_or(1)
-    );
-    (ready, image, why)
 }

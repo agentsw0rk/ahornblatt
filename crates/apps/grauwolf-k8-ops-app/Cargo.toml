@@ -18,7 +18,9 @@ path = "src/main.rs"
 [dependencies]
 getrandom.workspace = true
 clap = { version = "4", features = ["derive"] }
+grauwolf-agent-deploy.workspace = true
 grauwolf-agent-tree.workspace = true
+grauwolf-cluster-setup = { workspace = true, features = ["clap"] }
 grauwolf-config.workspace = true
 grauwolf-egress.workspace = true
 grauwolf-git.workspace = true
@@ -31,6 +33,7 @@ toml.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 
 [dev-dependencies]
+grauwolf-cluster-setup = { workspace = true, features = ["testing"] }
 git2.workspace = true
 grauwolf-k8s = { workspace = true, features = ["testing"] }
 grauwolf-test.workspace = true

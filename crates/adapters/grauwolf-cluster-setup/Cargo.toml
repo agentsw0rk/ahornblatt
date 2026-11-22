@@ -1,0 +1,41 @@
+[package]
+name = "grauwolf-cluster-setup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# `Settings` as clap arguments (the CLI of grauwolf-k8-ops).
+clap = ["dep:clap"]
+# A fake cluster with SPIRE and a fake OpenBao behind its service proxy, for tests.
+testing = ["grauwolf-k8s/testing"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"], optional = true }
+getrandom.workspace = true
+grauwolf-agent-deploy.workspace = true
+grauwolf-k8s.workspace = true
+grauwolf-openbao.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[[test]]
+name = "add"
+required-features = ["testing"]
+
+[[test]]
+name = "netpol_check"
+required-features = ["testing"]
+
+[[test]]
+name = "overview"
+required-features = ["testing"]
+
+[[test]]
+name = "doctor"
+required-features = ["testing"]
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+grauwolf-k8s = { workspace = true, features = ["testing"] }

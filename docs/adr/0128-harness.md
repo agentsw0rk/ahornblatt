@@ -2,7 +2,7 @@
 
 - **Status:** Proposed (User, 2026-11-19: "approach the harness, the generation of the code with a
   Dockerfile, as a project – a box around the nodes in the studio with its own properties; several
-  harnesses lead to several generated projects"; decisions H1–H4 as recommended; H5 2026-11-19: Kubernetes through `grauwolf-k8-ops` with the harness file as input, no manifests in the project; H6 2026-11-19: the system level as an editor tab drawn with Rete, laid out by ELK without saved positions; H7 2026-11-19: a default image from a registry per workspace; H8 2026-11-19: the harness frame on the overview; H9 2026-11-19: one place to work – stage 1 without the System tab, stage 2 a workspace canvas; H10 2026-11-19: the workspace canvas, 2a select and edit in the inspector, 2b edit on the canvas)
+  harnesses lead to several generated projects"; decisions H1–H4 as recommended; H5 2026-11-19: Kubernetes through `grauwolf-k8-ops` with the harness file as input, no manifests in the project; H6 2026-11-19: the system level as an editor tab drawn with Rete, laid out by ELK without saved positions; H7 2026-11-19: a default image from a registry per workspace; H8 2026-11-19: the harness frame on the overview; H9 2026-11-19: one place to work – stage 1 without the System tab, stage 2 a workspace canvas; H10 2026-11-19: the workspace canvas, 2a select and edit in the inspector, 2b edit on the canvas; H11 2026-11-20: manifests after every build and deploy from the studio – amends decision 6, see the addendum; H12 2026-11-21: the name in the cluster and an owner per agent, see the addendum)
 - **Date:** 2026-11-19
 - **Related:** ADR-0126 (studio, decision 2 "one harness is one spec", decision 5.2 deployment
   through `grauwolf-k8-ops`), ADR-0115 (agent tree), ADR-0093/0096/0119 (generated service,
@@ -126,6 +126,95 @@ part of what the agent does, and so does not belong in the spec.
      studio shows that in the empty field. Caveat: a rebuilt image of the same grauwolf version
      keeps its name, so the Deployment does not change; a new build of an agent gets an `image`
      with its own tag (or a restart).
+
+
+## Addendum H11 (2026-11-20): manifests after the build, deploy from the studio
+
+Owner's decisions of 2026-11-20 (questions 1–6 of the discussion); they amend decision 6 ("no
+manifests in the project"), keep its reason (what `agent deploy` writes depends on the cluster)
+and resolve it the way decision 6 left open: the object rendering moves to a shared crate.
+
+1. **One renderer, three uses.** The objects `grauwolf-k8-ops agent deploy` writes today
+   (Deployment, Service, Ingress, ConfigMaps, PersistentVolumeClaim, NetworkPolicies) are rendered
+   by one library below the apps, from the harness and what is read from the cluster. It is used
+   by (a) `grauwolf-k8-ops agent deploy --harness … --render` (prints YAML, writes nothing),
+   (b) the studio after a build (point 3) and (c) the studio's Deploy (point 4) and
+   `agent deploy` itself – the same objects in every case.
+2. **Profile "full" only:** SPIFFE mTLS, OpenBao, callers and egress NetworkPolicies as
+   `agent deploy` does today; no reduced profile for clusters without SPIRE/OpenBao.
+3. **YAML after every successful build, pinned by digest.** After *Build & push* succeeded the
+   studio writes `build/<name>/k8s/` (one file per object, plus a short README naming the
+   one-time preparation) with the image as `<repository>@sha256:<digest>` (the digest Kaniko
+   reports). The folder is published with the project (ADR-0130), so it can also be applied with
+   `kubectl apply` or by GitOps; a new build with the same tag changes the digest and so rolls
+   out. *Generate project* removes the folder like the rest of the project; the next build writes
+   it again.
+4. **Deploy from the studio, with a log like the build's.** A *Deploy* button (enabled after a
+   successful build) applies the same objects and shows a KUBERNETES tab in the bottom panel:
+   every object created/updated/unchanged, then the rollout (pods, restarts, events, readiness)
+   until ready or failed. Applying both ways (YAML and button) is intended.
+5. **Not in the YAML, one-time preparation:** secret values are never rendered; the server token
+   and every variable live in OpenBao and are only referenced. The OpenBao role and policy, the
+   SPIFFE registration and the token are made once by `grauwolf-k8-ops agent add <name>`
+   (it also creates the server token from now on); *Deploy* never talks to OpenBao and refuses
+   with that command as the hint when the agent is not prepared. (Amended by ADR-0131 decision 4:
+   the studio talks to OpenBao only in the setup routes – token check, doctor and *Prepare* – with
+   the OpenBao token of the cluster; Deploy stays free of OpenBao.)
+6. **New harness fields, each replacing the flag it feeds (decision 6):**
+   - `replicas` (default 1). More than one replica needs no writable data volume (the volume is
+     ReadWriteOnce): with `data_size`/writable folders and `replicas > 1` the harness is refused;
+     with one replica the strategy stays `Recreate`, with more it is `RollingUpdate`.
+   - `resources`: `{ "cpu": "500m", "memory": "512Mi" }` (`--cpu`, `--memory`).
+   - `data_size` (`--data-size`).
+   - `ingress`: `{ "host": "agent.example.com", "tls_issuer": "letsencrypt", "class": "traefik" }`
+     (`--host`; `tls_issuer` adds the `cert-manager.io/cluster-issuer` annotation and a TLS
+     block with the Secret `<name>-tls`; `class` is optional, the cluster's default class
+     otherwise). The Ingress reaches only the HTTP port, which needs the server token.
+   - No `secrets` field: secrets come from OpenBao (ADR-0110).
+
+Implementation notes, step 2 (2026-11-20): the renderer is the adapter crate `grauwolf-agent-deploy` (pure `render(&DeployInput) -> Vec<Value>`, `yaml::to_yaml`, the reads of the agent tree, the callers and the egress policy); `agent deploy` is `prepare` (checks and reads) plus an apply that picks the rendered objects by kind and name, and `agent deploy --render` prints them as YAML and writes nothing. `grauwolf-callers` is rendered only if it does not exist. The YAML is written by a small emitter (no library). The apply path also fixes the switch of a Deployment from `RollingUpdate` back to `Recreate` (the defaulted `rollingUpdate` is removed by a merge patch first; `FakeCluster` enforces the API server's rule). The egress policy is now read before the first write, not after the Deployment.
+
+Implementation notes, step 3 (2026-11-20): *H11 step 3.* After a successful Build & push the studio parses `Pushed <repository>@sha256:<64 hex>` from Kaniko's log (`builds::pushed_image`; `digest` and `image` in the build record and the `finished` event; no line: the build still succeeds, nothing is written and the log says why) and writes `build/<name>/k8s/`: `manifests::manifest_files` renders with `grauwolf_agent_deploy::harness::render_harness` from the harness and the facts `read_facts` reads from the cluster (namespace with the agent labels, `grauwolf-config`, `grauwolf-callers`), one `<nn>-<kind>-<name>.yaml` per object in apply order plus a generated `README.md`. An agent that is not prepared, or a cluster that cannot be read, is rendered with defaults (namespace = agent name, `default_config`, callers `{}`) and the README and the build log say so; a setting the objects cannot carry gives a README only. The studio never talks to OpenBao: the server token mapping is `grauwolf_agent_deploy::config::token_mapping`, which `agent deploy`'s `ensure_token` and `--render` use as well (the two copies in `grauwolf-k8-ops` are gone, as is its `parse_env`, now `grauwolf_agent_deploy::env`). The folder is written and committed by the publisher's queue (`Publisher::write_kubernetes`), in the harness's turn, so it cannot interleave with a regeneration; the commit is `Kubernetes objects for <image>@<12 hex>`; a failing commit removes the folder again, so `grauwolf_git::build_source` never meets uncommitted files written by the studio. A workspace without a project repository keeps the folder uncommitted (the log says so). *Generate project* and every later publish regenerate `build/<name>/` and remove `k8s/`, as decided. `finished` is sent after `k8s/` was handled and carries `kubernetes { folder, readme, files, published }`; the BUILD tab and the inspector show the pinned image and the folder with a button to its README. Writing `k8s/` never changes the state of the build.
+
+Implementation notes, step 4 (2026-11-20): *H11 step 4.* `grauwolf_agent_deploy::apply::apply` (the objects in order, each created/updated/unchanged/deleted; callers ConfigMap only if missing, the `RollingUpdate` to `Recreate` fix, a hand-edited NetworkPolicy put back, objects the render leaves out – agent ConfigMap, Ingress, egress policy – deleted if they existed) and `rollout::wait` (ready replicas, pods, fatal waiting reasons, recent Events of the pods, `/health`, `Ready`/`Failed`/`TimedOut`, a callback per step) moved out of `grauwolf-k8-ops`, which keeps the OpenBao parts (`ensure_token`, `agent add`, the service account) and words its lines per object. The studio's `POST /harnesses/{path}:deploy` renders from `read_facts` with the image of the latest successful build that has a digest and answers `202 { deploy_id }`; refusals `no_kubeconfig`, `no_build`, `not_prepared` (names `grauwolf-k8-ops agent add <name>`; also a configuration without the server token mapping), `deploy_running`. Events over SSE (`started`, `line`, `object`, `rollout`, `finished { succeeded|failed|timed_out, message }`). The studio skips `grauwolf-config` (it belongs to `agent add`). Frontend: the KUBERNETES tab, Deploy in the inspector, the build panel and the palette. Deploys, like builds, are written to the studio's history (2026-11-22, ADR-0129): they survive a restart (one that was running is shown `interrupted`) and Deploy takes the image of the last successful build from it; reattaching to a running rollout is open.
+
+Fix (2026-11-20): `agent add` itself ensures the server token (created if missing, kept if present, never printed) and the `GRAUWOLF_SERVER_TOKEN` mapping in the agent's configuration, as point 5 said; before, only `agent deploy` did, so the studio's Deploy still refused `not_prepared` after `agent add`. The studio's check is the pure `grauwolf_agent_deploy::harness::prepared(&ClusterFacts)`.
+
+Order of the work: (1) the harness fields with `agent deploy --harness`; (2) the shared renderer
+and `--render`; (3) the YAML after the build; (4) Deploy and the KUBERNETES tab in the studio.
+
+
+## Addendum H12 (2026-11-21): the name in the cluster and the owner of an agent
+
+The agent's name is its identity in the cluster: label `grauwolf.io/agent`, service account,
+SPIFFE ID, OpenBao path `agents/<name>` and role `agent-<name>`, callers and (step 5) A2A URLs.
+Until now it was the harness name, so two workspaces or projects with a harness `agent` were the
+same agent: the second deploy replaced the first one's image and both shared its secrets, without
+a warning. Owner's decisions of 2026-11-21:
+
+1. **An owner per agent.** `agent add` and every deploy (`agent deploy`, the studio's Deploy)
+   write the annotation `grauwolf.io/owner` on the agent's namespace: the project repository
+   (normalized, e.g. `github.com/<owner>/<repo>`) and the harness file's path in the workspace,
+   `github.com/<owner>/<repo>#harnesses/agent.harness.json`. When the namespace names another
+   owner, `add` and `deploy` refuse before writing anything and name that owner; `--adopt` (CLI)
+   or a confirmed *Take over* (studio) replaces it. A namespace without the annotation (agents made
+   before H12) is marked by the next `add`/`deploy`. Without a known project repository (CLI
+   without one) the caller has no owner: it may deploy to an unmarked agent, never to a marked one
+   without `--adopt`. Applying `build/<name>/k8s/` with `kubectl apply` bypasses the check (the
+   namespace is made by `agent add`, which checks).
+2. **The name in the cluster, separate from the project name.** The harness field
+   `cluster_name` sets it; without it the name is `[harness] name_prefix` of the nearest
+   `grauwolf.toml` followed by the harness `name` (no prefix: the harness name, as before). The
+   prefix is not applied to an explicit `cluster_name`. The optional harness field `namespace`
+   sets the namespace (default: the cluster name), as `agent add --namespace` does. The result must
+   be a DNS label of at most 63 characters (checked with the harness).
+3. **The owner is the project repository** (stable across machines), not the local workspace id.
+   Renaming an agent in the cluster makes a new agent (new identity, OpenBao path and callers);
+   the old one is removed with `agent remove`.
+
+Implementation notes, H12 (2026-11-21): *Name.* `Harness` has `cluster_name` and `namespace` (DNS labels, errors at `/cluster_name`, `/namespace`); `Harness::cluster_identity(name_prefix) -> ClusterIdentity { name, namespace }` in `grauwolf-spec-model` is the one function (cluster_name, else prefix + name, else name; namespace field, else the cluster name; the combination must be a DNS label of at most 63 characters, so the prefix is a label start of `a-z0-9-` beginning with a letter: `check_name_prefix`). `harness_config` reads `[harness] name_prefix` (checked, errors name file and key) and returns the config's folder as `root`. The default image (`<registry>/<name>:<version>`), `build/<name>/`, the Dockerfile and the build Job keep the harness `name`; everything that is the agent in the cluster uses the identity: `agent add --harness` and `agent deploy --harness` (`harness::place`), `grauwolf_agent_deploy::harness::render_harness(&harness, &identity, …)`, the studio's `k8s/` rendering with its README, and Deploy; `agent deploy --harness` refuses a harness whose `namespace` is not where the agent lives. A prefix is applied literally (`acme-` + `agent`). OpenBao: the role and policy `agent-<name>` and the path `agents/<name>` stay far inside OpenBao's limits for a 63-character name (no length limit applies to role or policy names; the PVC `<name>-data` and Secret `<name>-tls` are DNS subdomains, up to 253). *Owner.* `grauwolf_agent_deploy::owner`: `OWNER_ANNOTATION`, `owner_value(repository, harness path)` and the pure `check_owner(current, caller, adopt) -> Result<OwnerAction, OwnedElsewhere>` (no owner on the namespace: `Set` if the caller has one; same: `Keep`; another owner or a caller without one on a marked namespace: refused naming the owner and `--adopt`; `adopt` replaces – which needs a caller owner, so `--adopt` without one is refused as well). The repository is normalized by `grauwolf_git::normalized_repository` (`https`, `ssh://` and `git@host:path` remotes give `host/owner/name`, no credentials, `.git` or ssh port, host in lower case); the studio gives it `<github web>/<owner>/<name>` of the project repository setting, so both sides agree. CLI: the owner of `agent add|deploy --harness` is the `origin` of `<root>/build/<name>` if that folder exists, else of the checkout holding the harness file, none otherwise; the harness path is relative to the *workspace root* – the folder of the nearest `grauwolf.toml`, else the top of the git checkout, else the harness file's folder (the studio uses the workspace folder, which is the same in the usual layout). `agent add <name>` has no owner unless `--owner` is given; `agent add` marks the namespace through its server-side apply (keeping the current owner in the object so the apply does not drop it), `agent deploy` and the studio through a merge patch before the objects are applied; the check comes before the first write (`agent deploy --render` refuses too). The studio refuses `409 owned_elsewhere` with `error.owner`; `POST …:deploy?adopt=true` replaces; the KUBERNETES tab offers *Take over* with `window.confirm`. *The owner's agent `agent`* (namespace `agent`, no annotation): the next `agent add`/`deploy` that has an owner marks it (no prompt, same agent, same identity); a caller without an owner leaves it unmarked and works as before.
+
+H12 follow-up (2026-11-21): default resources, egress from the studio. Two owner decisions. *Default resources.* Measured on the owner's running agent pod (idle): about 0.2 millicores CPU and 4 MiB memory. When neither the harness `resources` nor `--cpu`/`--memory` gives a value the renderer (`grauwolf-agent-deploy::objects`, so CLI and studio alike) sets requests `cpu: 50m`, `memory: 64Mi` and the limit `memory: 256Mi`, no CPU limit (constants `DEFAULT_CPU_REQUEST`, `DEFAULT_MEMORY_REQUEST`, `DEFAULT_MEMORY_LIMIT`). A given value is request and limit as before; with only `cpu` the memory defaults stay, with only `memory` the CPU request default stays and there is no CPU limit (the memory limit default applies only when memory is not given). The init container copies the container's resources. *Egress.* The harness field `egress` (bool, default false) is the source of `agent deploy --egress` (the flag next to it is refused, decision 6). `grauwolf_agent_deploy::harness::gather_egress` derives the policy with the default `EgressOptions` from the spec tree next to the harness file, the harness `env` and the configuration's OpenBao address, with the cluster's Services and a `Resolver` (`StudioConfig::resolver`; the system resolver, a fixed table in tests); no `--otel` endpoint and no identity service (the harness renders neither). The studio's Deploy and `k8s/` include `grauwolf-egress`; a policy that cannot be derived fails Deploy with 422 `invalid_harness` before the namespace is marked or anything is applied, and leaves `k8s/` with its README only. An external name that does not resolve is not an error (it is only port-restricted, as in the CLI). The form has the checkbox *Restrict egress (NetworkPolicy)*. Existing tests whose expectations changed: only those that asserted no `resources` on a deployment without `--cpu`/`--memory` (`k8-ops-app/tests/deploy.rs`).
 
 ## Open points
 - The exact place of the harness format – decided in the implementation plan against ADR-0016
@@ -304,3 +393,17 @@ part of what the agent does, and so does not belong in the spec.
   run); a drop onto a frame whose spec's agent is a strategy is accepted like on the overview.
 - **Open:** A2A edges between harness frames (step 5); a click on a palette entry with no spec ever
   selected only shows a message.
+
+## Implementation notes (2026-11-22, cluster overview in the studio)
+
+- The KUBERNETES tab became an overview of all agents in the workspace's cluster (owner's request): one table, with
+  logs, undeploy and the last deploy of a harness in the expanded row. The reads and the removal live in
+  `grauwolf_cluster_setup::overview` (`list`, `find_agent`, `logs`, `plan_undeploy`/`execute_undeploy`), shared with
+  `grauwolf-k8-ops agent undeploy`, whose output and tests did not change.
+- Routes `GET /workspaces/{id}/cluster/agents`, `…/{namespace}/pods/{pod}/log[/stream]` and
+  `POST …/{namespace}:undeploy[?adopt=true]`. The H12 owner rule applies relative to the workspace: the owner names
+  the project repository (`ours`, with the harness file) or another (`owned_elsewhere`: undeploy is `409` unless
+  `adopt=true`, which the UI asks for twice) or none (`unmarked`). A namespace without the agent labels is never read or
+  touched (`404`). An undeploy of an agent of a harness of the workspace makes the history's last deploy `undeployed`.
+- Undeploy never removes the data volume (no `--purge-data` in the studio), the identity, the OpenBao role and secrets,
+  the namespace or the callers.

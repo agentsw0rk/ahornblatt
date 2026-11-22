@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 
 mod prompt;
 
+pub use prompt::{PATTERNS, STRUCTURAL_NODES, STRUCTURE_RULES, TOOL_CODE_RULES};
+
 /// An issue of a spec with a JSON pointer to the affected location (empty = whole spec).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecIssue {

@@ -690,7 +690,7 @@ async fn a_keys_host_behind_the_clusters_own_ingress_is_allowed_to_the_ingress_p
     let env = prepared().await;
     env.dns.lock().unwrap().insert(
         "entra.example.com".to_owned(),
-        vec!["192.168.178.199".parse().unwrap()],
+        vec!["192.0.2.10".parse().unwrap()],
     );
     env.fake.insert(
         "/api/v1/namespaces/kube-system/services/traefik",
@@ -699,7 +699,7 @@ async fn a_keys_host_behind_the_clusters_own_ingress_is_allowed_to_the_ingress_p
             "spec": {"type": "LoadBalancer",
                 "selector": {"app.kubernetes.io/name": "traefik"},
                 "ports": [{"name": "websecure", "port": 443, "targetPort": "websecure"}]},
-            "status": {"loadBalancer": {"ingress": [{"ip": "192.168.178.199"}]}}}),
+            "status": {"loadBalancer": {"ingress": [{"ip": "192.0.2.10"}]}}}),
     );
     env.fake.insert(
         "/apis/apps/v1/namespaces/kube-system/deployments/traefik",

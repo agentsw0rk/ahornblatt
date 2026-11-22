@@ -1,30 +1,19 @@
 //! `agent add | list | remove | check` (and, in `deploy`, `deploy | status | logs | undeploy`): one agent, one namespace, one OpenBao role and policy
 //! (ADR-0120 decision 2).
 
-use std::collections::BTreeMap;
-
+use grauwolf_agent_deploy::owner::{OwnerAction, owner_patch};
+use grauwolf_cluster_setup::add::{self, AddRequest, owner_line};
+pub use grauwolf_cluster_setup::agent::*;
 use grauwolf_k8s::{Cluster, kinds};
-use grauwolf_openbao::{jwt_role, kv_read_policy};
 use serde_json::{Value, json};
 
 use crate::callers;
 use crate::check;
-use crate::cli::{AgentCommand, Settings};
+use crate::cli::AgentCommand;
 use crate::deploy::{self, DeployOptions};
 use crate::io::Io;
-use crate::oidc::SPIFFE_ID_TEMPLATE;
-use crate::report;
 use crate::services::Services;
 use crate::spire;
-
-pub const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
-pub const MANAGER: &str = "grauwolf-k8-ops";
-pub const AGENT_LABEL: &str = "grauwolf.io/agent";
-/// The one `ClusterSPIFFEID` for all agent namespaces.
-pub const CLUSTER_SPIFFE_ID: &str = "grauwolf-agents";
-/// The ConfigMap with the agent's `grauwolf.toml`.
-pub const CONFIG_MAP: &str = "grauwolf-config";
-pub const CONFIG_KEY: &str = "grauwolf.toml";
 
 pub async fn run(
     services: &Services,
@@ -34,11 +23,42 @@ pub async fn run(
     match command {
         AgentCommand::Add {
             name,
+            harness,
+            owner,
+            adopt,
             namespace,
             pull_secret,
-        } => add(services, io, &name, namespace, pull_secret)
+        } => {
+            let (name, namespace, owner) = match (harness, name) {
+                (Some(file), _) => {
+                    let harness = crate::harness::read(&file)?;
+                    let placement = crate::harness::place(&file, &harness)?;
+                    let namespace = one_source(
+                        "--namespace",
+                        "namespace",
+                        namespace,
+                        harness.namespace.clone(),
+                    )?
+                    .unwrap_or(placement.identity.namespace);
+                    (placement.identity.name, Some(namespace), placement.owner)
+                }
+                (None, Some(name)) => (name, namespace, owner),
+                (None, None) => unreachable!("clap requires a name or --harness"),
+            };
+            add_agent(
+                services,
+                io,
+                AddRequest {
+                    agent: name,
+                    namespace,
+                    pull_secret,
+                    owner,
+                    adopt,
+                },
+            )
             .await
-            .map(|()| 0),
+            .map(|()| 0)
+        }
         AgentCommand::List { json } => list(services, io, json).await.map(|()| 0),
         AgentCommand::Remove {
             name,
@@ -91,6 +111,8 @@ pub async fn run(
             spec,
             env,
             host,
+            tls_issuer,
+            ingress_class,
             port,
             mtls_port,
             data_size,
@@ -107,14 +129,63 @@ pub async fn run(
             cluster_cidr,
             egress_dns_namespace,
             egress_dns_selector,
+            adopt,
             timeout,
+            render,
         } => {
             let harness = harness
                 .map(|file| crate::harness::read(&file).map(|read| (file, read)))
                 .transpose()?;
-            let (name, image, port, env) = match (name, harness) {
-                (Some(name), _) => (name, image, port, env),
+            let mut placement = None;
+            // The harness's `egress` is the one source of the switch (decision 6).
+            let harness_egress = harness.as_ref().is_some_and(|(_, harness)| harness.egress);
+            if harness_egress && egress {
+                return Err(
+                    "--egress: the harness file sets `egress` already; change it there or leave the flag out"
+                        .to_owned(),
+                );
+            }
+            let egress = egress || harness_egress;
+            if !egress && egress_strict {
+                return Err(
+                    "--egress-strict needs --egress (or `egress` in the harness file)".to_owned(),
+                );
+            }
+            if !egress && !cluster_cidr.is_empty() {
+                return Err(
+                    "--cluster-cidr needs --egress (or `egress` in the harness file)".to_owned(),
+                );
+            }
+            let (
+                name,
+                image,
+                port,
+                env,
+                replicas,
+                cpu,
+                memory,
+                data_size,
+                host,
+                tls_issuer,
+                ingress_class,
+            ) = match (name, harness) {
+                (Some(name), _) => (
+                    name,
+                    image,
+                    port,
+                    env,
+                    1,
+                    cpu,
+                    memory,
+                    data_size,
+                    host,
+                    tls_issuer,
+                    ingress_class,
+                ),
                 (None, Some((file, harness))) => {
+                    let placed = crate::harness::place(&file, &harness)?;
+                    let agent = placed.identity.name.clone();
+                    placement = Some(placed);
                     // Without an image, the default of the workspace's registry (ADR-0128 H7).
                     let image = match one_source("--image", "image", image, harness.image.clone())?
                     {
@@ -132,11 +203,43 @@ pub async fn run(
                             .collect()
                     });
                     (
-                        harness.name,
+                        agent,
                         image,
                         one_source("--port", "port", port, harness.port)?,
                         one_source("--env", "env", (!env.is_empty()).then_some(env), in_harness)?
                             .unwrap_or_default(),
+                        harness.replicas.unwrap_or(1),
+                        one_source(
+                            "--cpu",
+                            "resources.cpu",
+                            cpu,
+                            harness.resources.as_ref().and_then(|r| r.cpu.clone()),
+                        )?,
+                        one_source(
+                            "--memory",
+                            "resources.memory",
+                            memory,
+                            harness.resources.as_ref().and_then(|r| r.memory.clone()),
+                        )?,
+                        one_source("--data-size", "data_size", data_size, harness.data_size)?,
+                        one_source(
+                            "--host",
+                            "ingress.host",
+                            host,
+                            harness.ingress.as_ref().map(|i| i.host.clone()),
+                        )?,
+                        one_source(
+                            "--tls-issuer",
+                            "ingress.tls_issuer",
+                            tls_issuer,
+                            harness.ingress.as_ref().and_then(|i| i.tls_issuer.clone()),
+                        )?,
+                        one_source(
+                            "--ingress-class",
+                            "ingress.class",
+                            ingress_class,
+                            harness.ingress.as_ref().and_then(|i| i.class.clone()),
+                        )?,
                     )
                 }
                 (None, None) => unreachable!("clap requires a name or --harness"),
@@ -151,6 +254,9 @@ pub async fn run(
                 spec,
                 env,
                 host,
+                tls_issuer,
+                ingress_class,
+                replicas,
                 port,
                 mtls_port,
                 data_size,
@@ -177,6 +283,10 @@ pub async fn run(
                     dns_selector: egress_dns_selector,
                 }),
                 timeout,
+                render,
+                adopt,
+                owner: placement.as_ref().and_then(|p| p.owner.clone()),
+                namespace: placement.map(|p| p.identity.namespace),
             };
             deploy::deploy(services, io, options).await
         }
@@ -201,272 +311,42 @@ pub async fn run(
     }
 }
 
-/// A DNS-1123 label.
-pub fn validate_name(name: &str) -> Result<(), String> {
-    let valid = !name.is_empty()
-        && name.len() <= 63
-        && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && name.ends_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if valid {
-        Ok(())
-    } else {
-        Err(format!(
-            "'{name}' is not a valid agent name: use lowercase letters, digits and '-' (at most 63, a DNS-1123 label)"
-        ))
-    }
-}
-
-pub fn role_name(agent: &str) -> String {
-    format!("agent-{agent}")
-}
-
-pub fn kv_prefix(agent: &str) -> String {
-    format!("agents/{agent}")
-}
-
-/// The namespace of an agent created by this tool.
-pub async fn find_namespace(cluster: &Cluster, agent: &str) -> Result<Option<String>, String> {
-    let selector = format!("{AGENT_LABEL}={agent},{MANAGED_BY}={MANAGER}");
-    let found = cluster
-        .list(&kinds::NAMESPACE, None, Some(&selector))
+/// Writes the owner decided by `check_owner` on an existing namespace (`agent deploy`).
+pub(crate) async fn write_owner(
+    cluster: &Cluster,
+    io: &mut Io<'_>,
+    namespace: &str,
+    action: &OwnerAction,
+) -> Result<(), String> {
+    let owner = match action {
+        OwnerAction::Keep => return Ok(()),
+        OwnerAction::Set(owner) | OwnerAction::Replace { to: owner, .. } => owner,
+    };
+    cluster
+        .patch(&kinds::NAMESPACE, None, namespace, &owner_patch(owner))
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(found
-        .first()
-        .and_then(|namespace| namespace["metadata"]["name"].as_str())
-        .map(str::to_owned))
+        .map_err(|error| format!("namespace {namespace}: {error}"))?;
+    io.line(&owner_line(namespace, action));
+    Ok(())
 }
 
-/// The agents' namespaces: `(agent, namespace)`.
-pub async fn agents(cluster: &Cluster) -> Result<Vec<(String, String)>, String> {
-    let selector = format!("{AGENT_LABEL},{MANAGED_BY}={MANAGER}");
-    let found = cluster
-        .list(&kinds::NAMESPACE, None, Some(&selector))
-        .await
-        .map_err(|error| error.to_string())?;
-    let mut agents: Vec<(String, String)> = found
-        .iter()
-        // A namespace that is being deleted belongs to an agent that was removed.
-        .filter(|namespace| namespace["metadata"].get("deletionTimestamp").is_none())
-        .filter_map(|namespace| {
-            Some((
-                namespace["metadata"]["labels"][AGENT_LABEL]
-                    .as_str()?
-                    .to_owned(),
-                namespace["metadata"]["name"].as_str()?.to_owned(),
-            ))
-        })
-        .collect();
-    agents.sort();
-    Ok(agents)
-}
-
-pub fn namespace_object(agent: &str, namespace: &str) -> Value {
-    json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": namespace, "labels": {
-        AGENT_LABEL: agent,
-        MANAGED_BY: MANAGER,
-        "pod-security.kubernetes.io/enforce": "restricted",
-    }}})
-}
-
-pub fn service_account_object(agent: &str, namespace: &str, pull_secret: Option<&str>) -> Value {
-    let mut account = json!({"apiVersion": "v1", "kind": "ServiceAccount",
-        "metadata": {"name": agent, "namespace": namespace, "labels": {MANAGED_BY: MANAGER}}});
-    if let Some(secret) = pull_secret {
-        account["imagePullSecrets"] = json!([{ "name": secret }]);
-    }
-    account
-}
-
-pub fn cluster_spiffe_id_object() -> Value {
-    json!({"apiVersion": "spire.spiffe.io/v1alpha1", "kind": "ClusterSPIFFEID",
-        "metadata": {"name": CLUSTER_SPIFFE_ID, "labels": {MANAGED_BY: MANAGER}},
-        "spec": {"spiffeIDTemplate": SPIFFE_ID_TEMPLATE,
-            "namespaceSelector": {"matchExpressions": [
-                {"key": AGENT_LABEL, "operator": "Exists"}]}}})
-}
-
-/// The agent's `grauwolf.toml` (ADR-0110): the OpenBao source for its role and the mapped
-/// variables (`NAME -> openbao:kv/agents/<agent>/<key>#value`).
-pub fn render_config(
-    settings: &Settings,
-    agent: &str,
-    variables: &BTreeMap<String, String>,
-) -> String {
-    let mut text = format!(
-        "[credentials.openbao]\naddress = \"{}\"\nauth = {{ spiffe = {{ audience = \"{}\", role = \"{}\", mount = \"{}\" }} }}\nrefresh = \"5m\"\n\n[credentials.variables]\n",
-        settings.agent_address(),
-        settings.audience,
-        role_name(agent),
-        settings.jwt_mount
-    );
-    for (name, source) in variables {
-        text.push_str(&format!("{name} = \"{source}\"\n"));
-    }
-    text
-}
-
-/// The mapped variables of an agent's `grauwolf.toml`.
-pub fn variables_of(config: &str) -> BTreeMap<String, String> {
-    config
-        .parse::<toml::Table>()
-        .ok()
-        .and_then(|table| {
-            table
-                .get("credentials")?
-                .get("variables")?
-                .as_table()
-                .map(|variables| {
-                    variables
-                        .iter()
-                        .filter_map(|(name, value)| {
-                            Some((name.clone(), value.as_str()?.to_owned()))
-                        })
-                        .collect()
-                })
-        })
-        .unwrap_or_default()
-}
-
-pub fn config_map_object(namespace: &str, config: &str) -> Value {
-    json!({"apiVersion": "v1", "kind": "ConfigMap",
-        "metadata": {"name": CONFIG_MAP, "namespace": namespace, "labels": {MANAGED_BY: MANAGER}},
-        "data": {CONFIG_KEY: config}})
-}
-
-/// The text of the agent's `grauwolf.toml` as it is in the cluster.
-pub async fn current_config(cluster: &Cluster, namespace: &str) -> Result<Option<String>, String> {
-    Ok(cluster
-        .get(&kinds::CONFIG_MAP, Some(namespace), CONFIG_MAP)
-        .await
-        .map_err(|error| error.to_string())?
-        .and_then(|object| object["data"][CONFIG_KEY].as_str().map(str::to_owned)))
-}
-
-async fn add(
+/// Creates the server token if there is none and maps it in the configuration; prints what it
+/// does (the work is in `grauwolf-cluster-setup`).
+pub(crate) async fn ensure_token(
     services: &Services,
     io: &mut Io<'_>,
     agent: &str,
-    namespace: Option<String>,
-    pull_secret: Option<String>,
-) -> Result<(), String> {
-    validate_name(agent)?;
-    let namespace = namespace.unwrap_or_else(|| agent.to_owned());
-    validate_name(&namespace)?;
-    let settings = &services.settings;
-    let cluster = &services.cluster;
-    let bao = services.admin()?;
-
-    let trust_domain = spire::trust_domain(cluster, settings).await?;
-    let subject = spire::spiffe_id(&trust_domain, &namespace, agent);
-    io.line(&format!("trust domain {trust_domain}; identity {subject}"));
-
-    // Refuse before changing anything.
-    match bao
-        .auth_methods()
-        .await
-        .map_err(|error| error.to_string())?
-        .get(settings.jwt_mount.as_str())
-    {
-        Some(kind) if kind == "jwt" => {}
-        _ => {
-            return Err(format!(
-                "the JWT auth method {}/ is not enabled in OpenBao: run `grauwolf-k8-ops openbao setup` first",
-                settings.jwt_mount
-            ));
-        }
-    }
-    if let Some(existing) = cluster
-        .get(&kinds::NAMESPACE, None, &namespace)
-        .await
-        .map_err(|error| error.to_string())?
-        && existing["metadata"]["labels"][AGENT_LABEL].as_str() != Some(agent)
-    {
-        return Err(format!(
-            "namespace {namespace} exists and does not belong to agent {agent} (label {AGENT_LABEL}); choose another with --namespace"
-        ));
-    }
-    if let Some(other) = find_namespace(cluster, agent).await?
-        && other != namespace
-    {
-        return Err(format!("agent {agent} already lives in namespace {other}"));
-    }
-
-    let outcome = cluster
-        .ensure(
-            &kinds::NAMESPACE,
-            None,
-            &namespace_object(agent, &namespace),
-        )
-        .await
-        .map_err(|error| format!("namespace {namespace}: {error}"))?;
-    io.line(&format!("namespace {namespace}: {}", report::k8s(outcome)));
-
-    let pull_name = match &pull_secret {
-        Some(reference) => Some(copy_pull_secret(cluster, io, reference, &namespace).await?),
-        None => None,
-    };
-
-    let account = service_account_object(agent, &namespace, pull_name.as_deref());
-    let outcome = cluster
-        .ensure(&kinds::SERVICE_ACCOUNT, Some(&namespace), &account)
-        .await
-        .map_err(|error| format!("service account {agent}: {error}"))?;
-    io.line(&format!(
-        "service account {namespace}/{agent}: {}",
-        report::k8s(outcome)
-    ));
-
-    let outcome = cluster
-        .ensure(&kinds::CLUSTER_SPIFFE_ID, None, &cluster_spiffe_id_object())
-        .await
-        .map_err(|error| format!("ClusterSPIFFEID {CLUSTER_SPIFFE_ID}: {error}"))?;
-    io.line(&format!(
-        "ClusterSPIFFEID {CLUSTER_SPIFFE_ID}: {}",
-        report::k8s(outcome)
-    ));
-
-    // Keep the variables that `secret set --variable` mapped.
-    let variables = current_config(cluster, &namespace)
-        .await?
-        .map(|text| variables_of(&text))
-        .unwrap_or_default();
-    let config = config_map_object(&namespace, &render_config(settings, agent, &variables));
-    let outcome = cluster
-        .ensure(&kinds::CONFIG_MAP, Some(&namespace), &config)
-        .await
-        .map_err(|error| format!("ConfigMap {CONFIG_MAP}: {error}"))?;
-    io.line(&format!(
-        "ConfigMap {namespace}/{CONFIG_MAP}: {}",
-        report::k8s(outcome)
-    ));
-
-    let role = role_name(agent);
-    let policy = kv_read_policy(&settings.kv_mount, &kv_prefix(agent));
-    let outcome = bao
-        .ensure_policy(&role, &policy)
-        .await
-        .map_err(|error| format!("OpenBao policy {role}: {error}"))?;
-    io.line(&format!(
-        "OpenBao policy {role} (reads {}/data/{}/*): {}",
-        settings.kv_mount,
-        kv_prefix(agent),
-        report::bao(outcome)
-    ));
-    let body = jwt_role(&settings.audience, &subject, &role);
-    let outcome = bao
-        .ensure_jwt_role(&settings.jwt_mount, &role, &body)
-        .await
-        .map_err(|error| format!("OpenBao role {role}: {error}"))?;
-    io.line(&format!(
-        "OpenBao role auth/{}/role/{role} (subject {subject}): {}",
-        settings.jwt_mount,
-        report::bao(outcome)
-    ));
-    Ok(())
+    namespace: &str,
+    config: &str,
+) -> Result<String, String> {
+    add::ensure_token(
+        services,
+        &mut |step| io.line(&step.line),
+        agent,
+        namespace,
+        config,
+    )
+    .await
 }
 
 /// Copies the image pull secret `namespace/name` into `target` under the same name.
@@ -476,40 +356,16 @@ pub(crate) async fn copy_pull_secret(
     reference: &str,
     target: &str,
 ) -> Result<String, String> {
-    let (source_ns, name) = reference
-        .split_once('/')
-        .filter(|(namespace, name)| !namespace.is_empty() && !name.is_empty())
-        .ok_or_else(|| format!("--pull-secret takes NAMESPACE/NAME, not '{reference}'"))?;
-    let source = cluster
-        .get(&kinds::SECRET, Some(source_ns), name)
-        .await
-        .map_err(|error| format!("pull secret {reference}: {error}"))?
-        .ok_or_else(|| format!("pull secret {reference} not found"))?;
-    // A copy that is already equal (e.g. cloned by Kyverno, which guards its labels) is left alone.
-    let existing = cluster
-        .get(&kinds::SECRET, Some(target), name)
-        .await
-        .map_err(|error| format!("pull secret {name}: {error}"))?;
-    let outcome = match existing {
-        Some(found) if found["type"] == source["type"] && found["data"] == source["data"] => {
-            "unchanged"
-        }
-        _ => {
-            let copy = json!({"apiVersion": "v1", "kind": "Secret",
-                "metadata": {"name": name, "namespace": target, "labels": {MANAGED_BY: MANAGER}},
-                "type": source["type"], "data": source["data"]});
-            report::k8s(
-                cluster
-                    .ensure(&kinds::SECRET, Some(target), &copy)
-                    .await
-                    .map_err(|error| format!("pull secret {name}: {error}"))?,
-            )
-        }
-    };
-    io.line(&format!(
-        "pull secret {target}/{name} (copied from {reference}): {outcome}"
-    ));
-    Ok(name.to_owned())
+    add::copy_pull_secret(cluster, &mut |step| io.line(&step.line), reference, target).await
+}
+
+/// `agent add`: the work is in `grauwolf-cluster-setup`, every step is one line.
+async fn add_agent(
+    services: &Services,
+    io: &mut Io<'_>,
+    request: AddRequest,
+) -> Result<(), String> {
+    add::add(services, &request, &mut |step| io.line(&step.line)).await
 }
 
 async fn list(services: &Services, io: &mut Io<'_>, json: bool) -> Result<(), String> {

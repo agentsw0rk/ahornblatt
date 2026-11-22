@@ -70,6 +70,12 @@ if ! command -v rustup >/dev/null 2>&1; then
   fi
 fi
 
+OTHER_CARGO="$(command -v cargo 2>/dev/null || true)"
+case "$OTHER_CARGO" in
+  ""|"${CARGO_HOME:-$HOME/.cargo}/bin/"*) ;;
+  *) say "Note: cargo in PATH is $OTHER_CARGO (not rustup's, e.g. Homebrew); using rustup's toolchain $TOOLCHAIN anyway" ;;
+esac
+
 HOST_TARGET="$(rustc -vV 2>/dev/null | sed -n 's/^host: //p' || true)"
 case "$(uname -m)" in
   arm64) HOST_TARGET="aarch64-apple-darwin" ;;
@@ -101,7 +107,7 @@ fi
 mkdir -p dist
 for target in "${TARGETS[@]}"; do
   say "Building ${PROGRAMS[*]} ($PROFILE) for $target"
-  cargo "+$TOOLCHAIN" build "${CARGO_FLAGS[@]}" --target "$target"
+  rustup run "$TOOLCHAIN" cargo build "${CARGO_FLAGS[@]}" --target "$target"
 done
 
 for program in "${PROGRAMS[@]}"; do

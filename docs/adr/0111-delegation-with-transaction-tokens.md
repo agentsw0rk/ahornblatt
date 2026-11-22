@@ -157,7 +157,7 @@ SPIFFE identity); people and applications with Entra tokens. HTTP interface `/ap
 - Consent UI: in AgentWeaver or a minimal page of the identity service.
 
 ## Decisions for stage 1 with Entra Local (User, 2026-11-15)
-The owner runs Entra Local (`github.com/cmaneu/entra-local`, an emulator of a slice of Entra ID) in the cluster at `https://entra.agentswork.de`, tenant `11111111-1111-1111-1111-111111111111`. It supports auth code with PKCE, client credentials, refresh tokens and device code, with RS256 tokens and JWKS. It does **not** support On-Behalf-Of or `client_assertion` (federated credentials). Its admin API is unauthenticated, so it is only for internal tests.
+The owner runs Entra Local (`github.com/cmaneu/entra-local`, an emulator of a slice of Entra ID) in the cluster at `https://entra.example.com`, tenant `11111111-1111-1111-1111-111111111111`. It supports auth code with PKCE, client credentials, refresh tokens and device code, with RS256 tokens and JWKS. It does **not** support On-Behalf-Of or `client_assertion` (federated credentials). Its admin API is unauthenticated, so it is only for internal tests.
 - **Q1, scope.** Stage 1 now, stage 3 (grants) next. From stage 2 only the Atlassian part, once an Atlassian OAuth app exists. Entra OBO and federated client credentials are checked later against a real Entra; until then the identity service uses a client secret.
 - **Q2, app registrations.** A script in `examples/delegation/` creates them through Entra Local's admin API:
   - "grauwolf identity API", with the scope `access_as_user`; it is the audience of the people's tokens;

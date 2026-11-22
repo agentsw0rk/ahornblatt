@@ -127,9 +127,12 @@ Mit Entra Local führst du das Skript aus (die Admin-API von Entra Local ist nic
 
 ```sh
 cd examples/delegation
+export ENTRA_URL=https://entra.example.com            # Ihr Entra Local (erforderlich; oder in .env)
 export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=...   # optional: speichert das Secret des Dienstes
 ./entra-local-apps.sh
 ```
+
+`ENTRA_URL` kommt aus der Umgebung, sonst aus `.env` im Wurzelverzeichnis des Repositorys (Vorlage: `.env.example`); das Skript liest nur diese eine Zeile der Datei und bricht mit einer Meldung ab, wenn beides fehlt.
 
 Es legt die drei Anwendungen nur an, wenn sie fehlen, und gibt ihre IDs aus, danach einen Befehl
 `identity install` und einen Befehl `grauwolf login` mit eingesetzten Werten:
@@ -150,7 +153,7 @@ Mit einem echten Entra ID registrierst du dieselben drei Anwendungen im Azure-Po
 grauwolf-k8-ops identity install --image registry.example.com/grauwolf:<version> \
   --pull-secret default/registry \
   --tenant 11111111-1111-1111-1111-111111111111 \
-  --issuer https://entra.agentswork.de/11111111-1111-1111-1111-111111111111/v2.0 \
+  --issuer https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0 \
   --audience <api id> --audience api://grauwolf-identity \
   --jwks-url <jwks_uri aus der Ausgabe des Skripts>
 ```
@@ -226,7 +229,7 @@ Dienst nach etwa einer Minute (siehe [Die Richtlinie ändern](#die-richtlinie-ä
 ### 7. Anmelden
 
 ```sh
-grauwolf login --authority https://entra.agentswork.de \
+grauwolf login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
   --client-id <cli id> --scope api://grauwolf-identity/access_as_user
 ```
@@ -451,7 +454,7 @@ seinem JWT-SVID bei OpenBao an und hält den Schlüssel nie selbst. Seine Konfig
 
 ```sh
 GRAUWOLF_IDENTITY_TENANT=11111111-1111-1111-1111-111111111111
-GRAUWOLF_IDENTITY_ISSUER=https://entra.agentswork.de/11111111-1111-1111-1111-111111111111/v2.0
+GRAUWOLF_IDENTITY_ISSUER=https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0
 GRAUWOLF_IDENTITY_AUDIENCE=22222222-2222-2222-2222-222222222222,api://grauwolf-identity   # Application ID und URI der API, kommagetrennt
 GRAUWOLF_IDENTITY_PUBLIC_URL=https://grauwolf-identity.identity.svc:8443   # iss der Txn-Tokens
 GRAUWOLF_IDENTITY_POLICY=/etc/grauwolf/identity-policy.json
@@ -553,7 +556,7 @@ Einträge eines Agenten, den es nicht mehr gibt).
 ## Anmelden auf der Kommandozeile: `grauwolf login`
 
 ```sh
-grauwolf login --authority https://entra.agentswork.de \
+grauwolf login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
   --client-id <Application ID des grauwolf CLI> --scope api://grauwolf-identity/access_as_user
 ```
@@ -809,9 +812,9 @@ metadata:
   namespace: kube-system
 data:
   entra.server: |
-    entra.agentswork.de:53 {
+    entra.example.com:53 {
       hosts {
-        <interne Adresse des Ingress> entra.agentswork.de
+        <interne Adresse des Ingress> entra.example.com
         fallthrough
       }
     }
@@ -833,7 +836,7 @@ Ziel-Port wird über die Deployments aufgelöst, die der Service auswählt). Die
 (die Meldung bleibt englisch):
 
 ```text
-egress: entra.agentswork.de resolves to the LoadBalancer of kube-system/traefik; allowing its pods (port 8443)
+egress: entra.example.com resolves to the LoadBalancer of kube-system/traefik; allowing its pods (port 8443)
 ```
 
 Den Host löst der Rechner auf, auf dem `grauwolf-k8-ops` läuft; er muss also dieselbe Adresse sehen wie der

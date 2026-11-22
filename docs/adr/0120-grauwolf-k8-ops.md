@@ -334,7 +334,7 @@ The owner decided on four small improvements. They change no decision above.
 ### Live check of the small improvements (2026-11-15, images built from `9da4bea` and `9205022`)
 - **`--context`.**
   - `--context nope` fails with `context 'nope' not found in the kubeconfig (available: default)`.
-  - With `--context default`, `doctor` starts with `Cluster https://kubeapi.agentswork.de (context default)`.
+  - With `--context default`, `doctor` starts with `Cluster https://kubernetes.example.com (context default)`.
 - **Restricted token.**
   - `openbao setup` with the root token created the policy `grauwolf-k8-ops`, and `openbao token --ttl 2h` printed only the token on stdout.
   - `doctor` warned with the root token and said ok with the restricted one.

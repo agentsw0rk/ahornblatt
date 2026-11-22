@@ -9,6 +9,10 @@ cd "$(dirname "$0")"
 vars='${TRUST_DOMAIN} ${NAMESPACE} ${SERVICE_ACCOUNT} ${GRAUWOLF_IMAGE} ${OIDC_NAMESPACE} ${OIDC_SERVICE} ${BAO_ADDR} ${JWT_MOUNT} ${AUDIENCE} ${ROLE} ${KV_MOUNT} ${SECRET_PATH} ${SECRET_FIELD}'
 export VARS="$(echo "$vars" | tr -d '${}')"
 for file in manifests/${1:-}*.yaml; do
+  if [ -z "${GRAUWOLF_IMAGE:-}" ] && grep -q '${GRAUWOLF_IMAGE}' "$file"; then
+    echo "error: GRAUWOLF_IMAGE is not set (environment variable or .env at the repository root, see .env.example)" >&2
+    exit 1
+  fi
   echo "---"
   # Only the variables above are replaced: the Go templates of the ClusterSPIFFEID
   # (`{{ .TrustDomain }}`) stay as they are.

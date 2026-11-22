@@ -40,6 +40,8 @@ pub enum DeploymentOutcome {
     /// The container crashes and is restarted (waiting reason `CrashLoopBackOff`); `log` is the
     /// log of the last run.
     CrashLoop(String),
+    /// The image cannot be pulled (waiting reason `ImagePullBackOff`); the pod has no log.
+    ImagePullFails,
 }
 
 type ChangeHook = dyn Fn(&FakeCluster, &str, &str) + Send + Sync;
@@ -103,6 +105,15 @@ impl FakeCluster {
             .unwrap()
             .objects
             .insert(path.to_owned(), object);
+    }
+
+    /// Sets the log of the pod at `pod_path` (`/api/v1/namespaces/<ns>/pods/<pod>`).
+    pub fn set_log(&self, pod_path: &str, log: &str) {
+        self.state
+            .lock()
+            .unwrap()
+            .logs
+            .insert(pod_path.to_owned(), log.to_owned());
     }
 
     /// Removes the object at `path` (no cascade, no hooks).
@@ -250,7 +261,10 @@ impl FakeCluster {
                     return not_found();
                 };
                 let patch: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-                let merged = merge(existing, &patch);
+                let mut merged = merge(existing, &patch);
+                if let Err(refusal) = admit(&mut merged) {
+                    return refusal;
+                }
                 if &merged != existing {
                     state.writes.push(format!("PATCH {path}"));
                     state.version += 1;
@@ -265,10 +279,13 @@ impl FakeCluster {
                 if let Some(namespace) = namespace_of(&path) {
                     desired["metadata"]["namespace"] = json!(namespace);
                 }
-                let merged = match state.objects.get(&path) {
+                let mut merged = match state.objects.get(&path) {
                     Some(existing) => merge(existing, &desired),
                     None => desired,
                 };
+                if let Err(refusal) = admit(&mut merged) {
+                    return refusal;
+                }
                 if state.objects.get(&path) != Some(&merged) {
                     state.writes.push(format!("PATCH {path}"));
                     state.version += 1;
@@ -325,7 +342,7 @@ fn simulate_job(state: &mut State, path: &str, job: &Value) {
 }
 
 /// A Deployment controller in miniature: the generation grows with every change, one pod follows
-/// the template, the status says whether it is ready (see [`DeploymentOutcome`]).
+/// the template (the counts follow `spec.replicas`), the status says whether it is ready (see [`DeploymentOutcome`]).
 fn simulate_deployment(state: &mut State, path: &str, deployment: &Value) {
     let generation = deployment["metadata"]["generation"].as_u64().unwrap_or(0) + 1;
     let outcome = state.deployment_outcome.clone();
@@ -336,10 +353,14 @@ fn simulate_deployment(state: &mut State, path: &str, deployment: &Value) {
         DeploymentOutcome::Ready(log) => (log, true, None),
         DeploymentOutcome::Starting(log) => (log, false, None),
         DeploymentOutcome::CrashLoop(log) => (log, false, Some("CrashLoopBackOff")),
+        DeploymentOutcome::ImagePullFails => (String::new(), false, Some("ImagePullBackOff")),
     };
-    object["status"] = json!({"observedGeneration": generation, "replicas": 1,
-        "updatedReplicas": 1, "readyReplicas": u32::from(ready),
-        "availableReplicas": u32::from(ready)});
+    // The status counts the replicas the Deployment asks for; the simulation keeps one pod.
+    let replicas = deployment["spec"]["replicas"].as_u64().unwrap_or(1);
+    let ready_replicas = if ready { replicas } else { 0 };
+    object["status"] = json!({"observedGeneration": generation, "replicas": replicas,
+        "updatedReplicas": replicas, "readyReplicas": ready_replicas,
+        "availableReplicas": ready_replicas});
     let name = deployment["metadata"]["name"].as_str().unwrap_or("agent");
     let namespace = namespace_of(path).unwrap_or("default").to_owned();
     let container = &deployment["spec"]["template"]["spec"]["containers"][0];
@@ -460,6 +481,32 @@ fn decode(value: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The API server's defaulting and validation of a Deployment's strategy: `RollingUpdate` gets
+/// its `rollingUpdate` parameters, `Recreate` may not carry them (so a switch from one to the
+/// other must remove them). Other objects pass.
+fn admit(object: &mut Value) -> Result<(), (u16, String)> {
+    if object["kind"] != "Deployment" {
+        return Ok(());
+    }
+    let strategy = &mut object["spec"]["strategy"];
+    match strategy["type"].as_str() {
+        Some("RollingUpdate") if strategy.get("rollingUpdate").is_none() => {
+            strategy["rollingUpdate"] = json!({"maxSurge": "25%", "maxUnavailable": "25%"});
+        }
+        Some("Recreate") if strategy.get("rollingUpdate").is_some() => {
+            return Err((
+                422,
+                status_body(
+                    422,
+                    "Deployment is invalid: spec.strategy.rollingUpdate: Forbidden: may not be specified when strategy type is 'Recreate'",
+                ),
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Server-side apply in miniature: objects merge by key, everything else is replaced.

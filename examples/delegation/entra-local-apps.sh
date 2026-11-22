@@ -4,7 +4,8 @@
 # `grauwolf-k8-ops identity install` and `grauwolf login` need. Idempotent: an application is found
 # by its display name and created only if missing.
 #
-#   ENTRA_URL   Entra Local (default https://entra.agentswork.de)
+#   ENTRA_URL   Entra Local, e.g. https://entra.example.com (required, no default): from the
+#               environment, else from .env at the repository root (see .env.example)
 #   TENANT      its tenant (default 11111111-1111-1111-1111-111111111111)
 #   API_URI     the application ID URI of the grauwolf identity API (default api://grauwolf-identity)
 #   BAO_ADDR, BAO_TOKEN
@@ -16,7 +17,12 @@
 # Needs bash, curl and jq.
 set -euo pipefail
 
-ENTRA_URL=${ENTRA_URL:-https://entra.agentswork.de}
+# shellcheck source=../lib/env-value.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/env-value.sh"
+ENTRA_URL=$(setting ENTRA_URL) || {
+  echo "error: set ENTRA_URL (environment variable or .env at the repository root, see .env.example) to the base URL of your Entra Local" >&2
+  exit 1
+}
 ENTRA_URL=${ENTRA_URL%/}
 TENANT=${TENANT:-11111111-1111-1111-1111-111111111111}
 API_URI=${API_URI:-api://grauwolf-identity}

@@ -10,7 +10,7 @@ use crate::report;
 use crate::services::Services;
 
 /// The policy that holds exactly what this tool needs (ADR-0120).
-pub const POLICY: &str = "grauwolf-k8-ops";
+pub const POLICY: &str = grauwolf_cluster_setup::OPERATOR_POLICY;
 
 /// The token of `openbao token` is valid this long unless `--ttl` says otherwise.
 pub const DEFAULT_TTL: &str = "8h";

@@ -67,6 +67,8 @@ crates/
 │   ├── grauwolf-toolpkg         # tool packages on top of it: format, pack, cache, lockfile, tool policy and signatures, setup of the resolvers and locking of agent trees (ADR-0107, ADR-0118)
 │   ├── grauwolf-agent-tree      # the prepared agent tree: read and resolve phase over a spec and its sub-agents, copy into an image; shared by the host and grauwolf-tools-app (ADR-0115, ADR-0118)
 │   ├── grauwolf-egress          # the destinations of an agent tree derived from its specs, with the default address of every model provider: `spec egress`, `app/egress.json`, `agent deploy --egress` (ADR-0110 stage 6)
+│   ├── grauwolf-agent-deploy    # the objects of `agent deploy` rendered from one input (pure `render`), plus the reads that make the input: agent tree files, callers, egress policy; shared by grauwolf-k8-ops-app and later the studio (ADR-0128 H11)
+│   ├── grauwolf-cluster-setup   # what `grauwolf-k8-ops` and the studio share to prepare a cluster for agents: the checks of `doctor` and the writes of `agent add` with structured results, the settings and the OpenBao transports (ADR-0131 decision 3)
 │   ├── grauwolf-openbao         # the OpenBao HTTP API: JWT login, KV read, admin calls of the setup; shared by grauwolf-credentials and grauwolf-k8-ops-app (ADR-0110, ADR-0120)
 │   ├── grauwolf-k8s             # Kubernetes access over kube-rs (rustls): objects as JSON, server-side apply, access reviews; feature `testing` has an in-memory API server (ADR-0120)
 │   ├── grauwolf-spiffe          # workload identity: port WorkloadIdentity, own minimal Workload API client for JWT-SVIDs (ADR-0109)
@@ -152,6 +154,8 @@ flowchart BT
     k8s[grauwolf-k8s]
     agenttree[grauwolf-agent-tree]
     egress[grauwolf-egress]
+    agentdeploy[grauwolf-agent-deploy]
+    clustersetup[grauwolf-cluster-setup]
     sandbox[grauwolf-sandbox]
     builtin[grauwolf-builtin-tools]
     git[grauwolf-git]
@@ -200,6 +204,8 @@ flowchart BT
   agenttree --> spec & gen & builtin & toolbuild & config & tools
   agenttree -.-> toolpkg
   egress --> agenttree & spec
+  agentdeploy --> agenttree & egress & k8s & spec
+  clustersetup --> agentdeploy & k8s & openbao
   spiffe --> config
   credentials --> openbao & spiffe & config
   toolsgit --> git & tools
@@ -219,7 +225,7 @@ flowchart BT
   server -.-> ollama
   cli --> host & server & gen & toolbuild & toolsapp
   toolsapp --> toolpkg & toolbuild & config & spec & tools & agenttree
-  k8ops --> agenttree & k8s & openbao & config & spec & egress
+  k8ops --> agentdeploy & clustersetup & agenttree & k8s & openbao & config & spec & egress
 ```
 
 - `domain/*` never depends on `adapters/*` or `apps/*`. Allowed external dependencies: `serde`, `serde_json`,

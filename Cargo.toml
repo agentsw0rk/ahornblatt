@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -53,6 +53,8 @@ grauwolf-spiffe = { path = "crates/adapters/grauwolf-spiffe" }
 grauwolf-identity = { path = "crates/adapters/grauwolf-identity" }
 grauwolf-agent-tree = { path = "crates/adapters/grauwolf-agent-tree" }
 grauwolf-egress = { path = "crates/adapters/grauwolf-egress" }
+grauwolf-agent-deploy = { path = "crates/adapters/grauwolf-agent-deploy" }
+grauwolf-cluster-setup = { path = "crates/adapters/grauwolf-cluster-setup" }
 grauwolf-sandbox = { path = "crates/adapters/grauwolf-sandbox" }
 grauwolf-mcp = { path = "crates/adapters/grauwolf-mcp" }
 grauwolf-codegen = { path = "crates/support/grauwolf-codegen" }
@@ -78,6 +80,8 @@ ssh-key = { version = "0.6", default-features = false, features = ["ed25519", "p
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pem", "std"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 toml = { version = "0.8", default-features = false, features = ["parse"] }
+# Edits `grauwolf.toml` keeping the rest of the file (the studio's deployment setup, ADR-0131).
+toml_edit = { version = "0.22", default-features = false, features = ["parse", "display"] }
 axum = "0.8"
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }

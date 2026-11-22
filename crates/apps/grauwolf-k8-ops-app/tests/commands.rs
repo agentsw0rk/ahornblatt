@@ -175,6 +175,61 @@ async fn agent_add_creates_everything_for_the_agent() {
 }
 
 #[tokio::test]
+async fn agent_add_makes_the_server_token_and_maps_it_so_the_agent_is_prepared() {
+    let env = env();
+    env.prepare().await;
+    // An agent from before the server token: its configuration has no mapping.
+    env.run(&["agent", "add", "reviewer"], "").await;
+    let path = format!("{NS}/configmaps/grauwolf-config");
+    let mut old = env.fake.object(&path).unwrap();
+    old["data"]["grauwolf.toml"] = json!(
+        old["data"]["grauwolf.toml"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .filter(|line| !line.contains("GRAUWOLF_SERVER_TOKEN"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    old["metadata"]
+        .as_object_mut()
+        .unwrap()
+        .remove("annotations");
+    env.fake.insert(&path, old);
+    env.bao.lock().unwrap().kv.clear();
+    let facts = grauwolf_agent_deploy::harness::read_facts(&env.fake.cluster(), "reviewer").await;
+    assert!(grauwolf_agent_deploy::harness::prepared(&facts).is_err());
+
+    let run = env.run(&["agent", "add", "reviewer"], "").await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.out
+            .contains("server token kv/agents/reviewer/server-token: created"),
+        "{}",
+        run.out
+    );
+    let token = env.bao.lock().unwrap().kv["kv/agents/reviewer/server-token"][0].clone();
+    assert!(!run.all().contains(&token));
+    let facts = grauwolf_agent_deploy::harness::read_facts(&env.fake.cluster(), "reviewer").await;
+    assert_eq!(
+        grauwolf_agent_deploy::harness::prepared(&facts),
+        Ok(()),
+        "{:?} {}",
+        facts,
+        run.out
+    );
+
+    let writes = (env.fake.writes().len(), env.bao_writes());
+    let again = env.run(&["agent", "add", "reviewer"], "").await;
+    assert!(again.out.contains("server-token: kept"), "{}", again.out);
+    assert_eq!((env.fake.writes().len(), env.bao_writes()), writes);
+    assert_eq!(
+        env.bao.lock().unwrap().kv["kv/agents/reviewer/server-token"],
+        vec![token]
+    );
+}
+
+#[tokio::test]
 async fn agent_add_twice_changes_nothing() {
     let env = env();
     env.prepare().await;
@@ -367,7 +422,14 @@ async fn secret_set_refuses_an_unknown_variable_and_an_empty_value() {
         )
         .await;
     assert_eq!(unknown.code, 1);
-    assert!(env.bao.lock().unwrap().kv.is_empty(), "nothing is stored");
+    assert!(
+        !env.bao
+            .lock()
+            .unwrap()
+            .kv
+            .contains_key("kv/agents/reviewer/jira"),
+        "nothing is stored"
+    );
     let empty = env.run(&["secret", "set", "reviewer", "jira"], "\n").await;
     assert_eq!(empty.code, 1);
     assert!(empty.err.contains("empty"), "{}", empty.err);
@@ -416,7 +478,8 @@ async fn secret_list_shows_keys_and_versions_and_no_values_and_delete_removes() 
 
     let json = env.run(&["secret", "list", "reviewer", "--json"], "").await;
     let rows: Value = serde_json::from_str(&json.out).unwrap();
-    assert_eq!(rows.as_array().unwrap().len(), 2);
+    // jira, git and the server token that `agent add` made.
+    assert_eq!(rows.as_array().unwrap().len(), 3);
 
     let deleted = env.run(&["secret", "delete", "reviewer", "jira"], "").await;
     assert_eq!(deleted.code, 0, "{}", deleted.all());
@@ -478,7 +541,7 @@ async fn agent_remove_deletes_namespace_role_and_policy_and_keeps_secrets_unless
 
     let run = env.run(&["agent", "remove", "reviewer", "--yes"], "").await;
     assert_eq!(run.code, 0, "{}", run.all());
-    assert!(run.out.contains("kept: 1 secret(s)"), "{}", run.out);
+    assert!(run.out.contains("kept: 2 secret(s)"), "{}", run.out);
     assert!(env.fake.object(NS).is_none());
     assert!(env.fake.paths(&format!("{NS}/")).is_empty());
     {
@@ -801,6 +864,15 @@ async fn agent_check_needs_a_mapped_variable() {
     let env = env();
     env.prepare().await;
     env.run(&["agent", "add", "reviewer"], "").await;
+    // Without the server token's mapping (an agent added before it) no variable is mapped.
+    let path = format!("{NS}/configmaps/grauwolf-config");
+    let mut config = env.fake.object(&path).unwrap();
+    config["data"]["grauwolf.toml"] = json!(grauwolf_agent_deploy::config::render_config(
+        &grauwolf_agent_deploy::config::OpenBaoSettings::default(),
+        "reviewer",
+        &Default::default()
+    ));
+    env.fake.insert(&path, config);
     let run = env
         .run(&["agent", "check", "reviewer", "--image", "img:1"], "")
         .await;

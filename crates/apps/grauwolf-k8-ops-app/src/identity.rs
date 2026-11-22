@@ -25,12 +25,16 @@ use crate::oidc::SPIFFE_ID_TEMPLATE;
 use crate::report;
 use crate::services::Services;
 use crate::spire;
+use grauwolf_cluster_setup::workload::env_value;
+pub use grauwolf_cluster_setup::workload::{
+    identity_readiness as readiness, identity_url_of as url_of,
+};
 
 /// The namespace of the identity service.
-pub const NAMESPACE: &str = "identity";
+pub const NAMESPACE: &str = grauwolf_cluster_setup::workload::IDENTITY_NAMESPACE;
 /// The name of its service account, Deployment, Service, ClusterSPIFFEID and OpenBao role and
 /// policy.
-pub const NAME: &str = "grauwolf-identity";
+pub const NAME: &str = grauwolf_cluster_setup::workload::IDENTITY_NAME;
 /// The label that marks the namespace as the identity service's.
 pub const COMPONENT_LABEL: &str = "grauwolf.io/component";
 pub const COMPONENT: &str = "identity";
@@ -52,9 +56,6 @@ const KEY_TYPE: &str = "ecdsa-p256";
 pub const GRANTS_FOLDER: &str = "identity/grants";
 pub const GRANT_TOKENS_FOLDER: &str = "identity/grant-tokens";
 const TRANSIT_KEY_VARIABLE: &str = "GRAUWOLF_IDENTITY_TRANSIT_KEY";
-/// What agents of `agent deploy --identity` get.
-pub const URL_VARIABLE: &str = "GRAUWOLF_IDENTITY_URL";
-pub const SPIFFE_ID_VARIABLE: &str = "GRAUWOLF_IDENTITY_SPIFFE_ID";
 const NAMESPACE_NAME_LABEL: &str = "kubernetes.io/metadata.name";
 
 /// The arguments of `identity install`.
@@ -572,15 +573,6 @@ async fn installed_transit_key(cluster: &Cluster) -> Option<String> {
     env_value(&deployment, TRANSIT_KEY_VARIABLE)
 }
 
-fn env_value(deployment: &Value, name: &str) -> Option<String> {
-    deployment["spec"]["template"]["spec"]["containers"][0]["env"]
-        .as_array()?
-        .iter()
-        .find(|entry| entry["name"] == name)?["value"]
-        .as_str()
-        .map(str::to_owned)
-}
-
 /// The OpenBao policy of the service: sign with the key, read its public keys, and keep the
 /// grants (ADR-0111 stage 3) – exactly the two KV folders `identity/grants/` and
 /// `identity/grant-tokens/` of `kv_mount`, nothing else.
@@ -955,21 +947,6 @@ pub async fn for_agents(services: &Services) -> Result<(String, String), String>
         .unwrap_or(DEFAULT_MTLS_PORT);
     let trust_domain = spire::trust_domain(cluster, &services.settings).await?;
     Ok((mtls_url(mtls_port), spiffe_id(&trust_domain)))
-}
-
-/// Whether the identity service is installed and ready: `None` if there is no Deployment, else
-/// `(ready, image, why not)`.
-pub async fn readiness(cluster: &Cluster) -> Result<Option<(bool, String, String)>, String> {
-    Ok(cluster
-        .get(&kinds::DEPLOYMENT, Some(NAMESPACE), NAME)
-        .await
-        .map_err(|error| format!("Deployment {NAMESPACE}/{NAME}: {error}"))?
-        .map(|deployment| deploy::readiness(&deployment)))
-}
-
-/// The identity URL a deployed agent's pod is given, if any.
-pub fn url_of(deployment: &Value) -> Option<String> {
-    env_value(deployment, URL_VARIABLE)
 }
 
 async fn status(services: &Services, io: &mut Io<'_>, json: bool) -> Result<(), String> {

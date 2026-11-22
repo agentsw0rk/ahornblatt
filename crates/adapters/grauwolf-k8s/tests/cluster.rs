@@ -255,6 +255,66 @@ async fn a_deployment_gets_a_ready_pod_with_a_log_and_a_new_generation_per_chang
 }
 
 #[tokio::test]
+async fn the_strategy_of_a_deployment_is_defaulted_and_recreate_refuses_rolling_update_parameters()
+{
+    let fake = FakeCluster::new();
+    let cluster = fake.cluster();
+    let with_strategy = |strategy: serde_json::Value| {
+        let mut object = deployment("x:1");
+        object["spec"]["strategy"] = strategy;
+        object
+    };
+    cluster
+        .ensure(
+            &kinds::DEPLOYMENT,
+            Some("a"),
+            &with_strategy(json!({"type": "RollingUpdate"})),
+        )
+        .await
+        .unwrap();
+    let stored = fake
+        .object("/apis/apps/v1/namespaces/a/deployments/d")
+        .unwrap();
+    assert_eq!(
+        stored["spec"]["strategy"]["rollingUpdate"]["maxSurge"],
+        "25%"
+    );
+
+    let refused = cluster
+        .ensure(
+            &kinds::DEPLOYMENT,
+            Some("a"),
+            &with_strategy(json!({"type": "Recreate"})),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.status, Some(422));
+    assert!(
+        refused.message.contains("rollingUpdate: Forbidden"),
+        "{}",
+        refused.message
+    );
+
+    cluster
+        .patch(
+            &kinds::DEPLOYMENT,
+            Some("a"),
+            "d",
+            &json!({"spec": {"strategy": {"type": "Recreate", "rollingUpdate": null}}}),
+        )
+        .await
+        .unwrap();
+    cluster
+        .ensure(
+            &kinds::DEPLOYMENT,
+            Some("a"),
+            &with_strategy(json!({"type": "Recreate"})),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn a_pod_log_can_be_streamed_in_lines_and_a_crash_loop_has_a_waiting_reason() {
     let fake = FakeCluster::new();
     fake.set_deployment_outcome(DeploymentOutcome::CrashLoop("boom\nlast words\n".into()));

@@ -1,3 +1,6 @@
+# Runs only in the public repository agentsw0rk/grauwolf: the images are built from the public tree
+# only. The private repository holds code (grauwolf studio) that must never enter an image, and the
+# Dockerfiles copy the whole tree. Every other job depends on `version`, so it is skipped with it.
 # Container images (ADR-0096): build and smoke-test on every push to main and every pull request
 # (amd64; arm64 too on tags and manual runs).
 # On tags `v*` the CLI image, the grauwolf-tools image and the builder image are built for amd64 on
@@ -20,6 +23,7 @@ jobs:
   # The version of the workspace; on a tag it must be the tag's version, because the builder image
   # (`GRAUWOLF_VERSION`) and the generated Dockerfiles are checked against it.
   version:
+    if: github.repository == 'agentsw0rk/grauwolf'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}

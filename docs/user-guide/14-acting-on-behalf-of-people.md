@@ -123,9 +123,12 @@ With Entra Local, run the script (Entra Local's admin API is unauthenticated, se
 
 ```sh
 cd examples/delegation
+export ENTRA_URL=https://entra.example.com            # your Entra Local (required; or put it in .env)
 export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=...   # optional: stores the service's secret
 ./entra-local-apps.sh
 ```
+
+`ENTRA_URL` comes from the environment, else from `.env` at the repository root (template: `.env.example`); the script reads only that one line of the file and stops with a message if neither has it.
 
 It creates the three applications only if missing and prints their IDs, then an `identity install`
 and a `grauwolf login` command with the values filled in:
@@ -146,7 +149,7 @@ GUID) of "grauwolf identity API" (what v2.0 tokens carry in `aud`) and its `api:
 grauwolf-k8-ops identity install --image registry.example.com/grauwolf:<version> \
   --pull-secret default/registry \
   --tenant 11111111-1111-1111-1111-111111111111 \
-  --issuer https://entra.agentswork.de/11111111-1111-1111-1111-111111111111/v2.0 \
+  --issuer https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0 \
   --audience <api id> --audience api://grauwolf-identity \
   --jwks-url <jwks_uri printed by the script>
 ```
@@ -222,7 +225,7 @@ service after about a minute (see [Changing the policy](#changing-the-policy)).
 ### 7. Sign in
 
 ```sh
-grauwolf login --authority https://entra.agentswork.de \
+grauwolf login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
   --client-id <cli id> --scope api://grauwolf-identity/access_as_user
 ```
@@ -448,7 +451,7 @@ with its JWT-SVID and never holds the key. Its configuration:
 
 ```sh
 GRAUWOLF_IDENTITY_TENANT=11111111-1111-1111-1111-111111111111
-GRAUWOLF_IDENTITY_ISSUER=https://entra.agentswork.de/11111111-1111-1111-1111-111111111111/v2.0
+GRAUWOLF_IDENTITY_ISSUER=https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0
 GRAUWOLF_IDENTITY_AUDIENCE=22222222-2222-2222-2222-222222222222,api://grauwolf-identity   # application ID and URI of the API, comma-separated
 GRAUWOLF_IDENTITY_PUBLIC_URL=https://grauwolf-identity.identity.svc:8443   # iss of the Txn-Tokens
 GRAUWOLF_IDENTITY_POLICY=/etc/grauwolf/identity-policy.json
@@ -552,7 +555,7 @@ entries of an agent that is gone).
 ## Signing in on the command line: `grauwolf login`
 
 ```sh
-grauwolf login --authority https://entra.agentswork.de \
+grauwolf login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
   --client-id <application ID of the grauwolf CLI> --scope api://grauwolf-identity/access_as_user
 ```
@@ -804,9 +807,9 @@ metadata:
   namespace: kube-system
 data:
   entra.server: |
-    entra.agentswork.de:53 {
+    entra.example.com:53 {
       hosts {
-        <internal address of the ingress> entra.agentswork.de
+        <internal address of the ingress> entra.example.com
         fallthrough
       }
     }
@@ -828,7 +831,7 @@ named target port resolved through the Deployments the Service selects), besides
 external addresses. The install output says so:
 
 ```text
-egress: entra.agentswork.de resolves to the LoadBalancer of kube-system/traefik; allowing its pods (port 8443)
+egress: entra.example.com resolves to the LoadBalancer of kube-system/traefik; allowing its pods (port 8443)
 ```
 
 The host is resolved by the machine `grauwolf-k8-ops` runs on, so it must see the same address as

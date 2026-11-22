@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::Kind;
+use crate::error_text::with_causes;
 
 /// The server-side apply field manager (ADR-0120).
 pub const FIELD_MANAGER: &str = "grauwolf-k8-ops";
@@ -80,23 +81,28 @@ impl Cluster {
             let current = kube::config::Kubeconfig::read()
                 .ok()
                 .and_then(|file| file.current_context);
-            let config = kube::Config::infer()
-                .await
-                .map_err(|error| K8sError::other(format!("no usable kubeconfig: {error}")))?;
+            let config = kube::Config::infer().await.map_err(|error| {
+                K8sError::other(format!("no usable kubeconfig: {}", with_causes(&error)))
+            })?;
             (config, current)
         } else {
             let file = match kubeconfig {
                 Some(file) => kube::config::Kubeconfig::read_from(file).map_err(|error| {
-                    K8sError::other(format!("cannot read the kubeconfig: {error}"))
+                    K8sError::other(format!(
+                        "cannot read the kubeconfig: {}",
+                        with_causes(&error)
+                    ))
                 })?,
-                None => kube::config::Kubeconfig::read()
-                    .map_err(|error| K8sError::other(format!("no usable kubeconfig: {error}")))?,
+                None => kube::config::Kubeconfig::read().map_err(|error| {
+                    K8sError::other(format!("no usable kubeconfig: {}", with_causes(&error)))
+                })?,
             };
             config_of(file, context).await?
         };
         let server = config.cluster_url.to_string();
-        let client = Client::try_from(config)
-            .map_err(|error| K8sError::other(format!("cannot create the client: {error}")))?;
+        let client = Client::try_from(config).map_err(|error| {
+            K8sError::other(format!("cannot create the client: {}", with_causes(&error)))
+        })?;
         Ok(Self {
             client,
             server: Some(server.trim_end_matches('/').to_owned()),
@@ -108,12 +114,17 @@ impl Cluster {
     /// `context` (default: its current one), like [`Cluster::connect`] with a file.
     pub async fn connect_text(text: &str, context: Option<&str>) -> Result<Self, K8sError> {
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let file = kube::config::Kubeconfig::from_yaml(text)
-            .map_err(|error| K8sError::other(format!("cannot read the kubeconfig: {error}")))?;
+        let file = kube::config::Kubeconfig::from_yaml(text).map_err(|error| {
+            K8sError::other(format!(
+                "cannot read the kubeconfig: {}",
+                with_causes(&error)
+            ))
+        })?;
         let (config, context) = config_of(file, context).await?;
         let server = config.cluster_url.to_string();
-        let client = Client::try_from(config)
-            .map_err(|error| K8sError::other(format!("cannot create the client: {error}")))?;
+        let client = Client::try_from(config).map_err(|error| {
+            K8sError::other(format!("cannot create the client: {}", with_causes(&error)))
+        })?;
         Ok(Self {
             client,
             server: Some(server.trim_end_matches('/').to_owned()),
@@ -171,16 +182,23 @@ impl Cluster {
         }
         let request = builder
             .body(Body::from(body.unwrap_or_default()))
-            .map_err(|error| K8sError::other(format!("invalid request: {error}")))?;
+            .map_err(|error| {
+                K8sError::other(format!("invalid request: {}", with_causes(&error)))
+            })?;
         let response = self.client.send(request).await.map_err(|error| {
-            K8sError::other(format!("the API server is not reachable: {error}"))
+            K8sError::other(format!(
+                "the API server is not reachable: {}",
+                with_causes(&error)
+            ))
         })?;
         let status = response.status().as_u16();
         let bytes: Bytes = response
             .into_body()
             .collect()
             .await
-            .map_err(|error| K8sError::other(format!("cannot read the answer: {error}")))?
+            .map_err(|error| {
+                K8sError::other(format!("cannot read the answer: {}", with_causes(&error)))
+            })?
             .to_bytes();
         Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
     }
@@ -405,9 +423,14 @@ impl Cluster {
             .method("GET")
             .uri(&path)
             .body(Body::empty())
-            .map_err(|error| K8sError::other(format!("invalid request: {error}")))?;
+            .map_err(|error| {
+                K8sError::other(format!("invalid request: {}", with_causes(&error)))
+            })?;
         let response = self.client.send(request).await.map_err(|error| {
-            K8sError::other(format!("the API server is not reachable: {error}"))
+            K8sError::other(format!(
+                "the API server is not reachable: {}",
+                with_causes(&error)
+            ))
         })?;
         let status = response.status().as_u16();
         let mut body = response.into_body();
@@ -428,8 +451,9 @@ impl Cluster {
         }
         let mut pending: Vec<u8> = Vec::new();
         while let Some(frame) = body.frame().await {
-            let frame =
-                frame.map_err(|error| K8sError::other(format!("cannot read the log: {error}")))?;
+            let frame = frame.map_err(|error| {
+                K8sError::other(format!("cannot read the log: {}", with_causes(&error)))
+            })?;
             if let Some(data) = frame.data_ref() {
                 pending.extend_from_slice(data);
                 // Only complete lines go out, so that a character is never cut in two.
@@ -517,7 +541,7 @@ async fn config_of(
     };
     let config = kube::Config::from_custom_kubeconfig(file, &options)
         .await
-        .map_err(|error| K8sError::other(format!("invalid kubeconfig: {error}")))?;
+        .map_err(|error| K8sError::other(format!("invalid kubeconfig: {}", with_causes(&error))))?;
     Ok((config, used))
 }
 

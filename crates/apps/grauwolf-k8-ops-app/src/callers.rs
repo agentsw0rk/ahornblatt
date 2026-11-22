@@ -4,76 +4,15 @@
 //! when it changes; the NetworkPolicy `grauwolf-mtls-callers` lets only the namespaces of the
 //! callers reach the mTLS port.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use grauwolf_k8s::{Cluster, kinds};
 use serde_json::{Value, json};
 
-use crate::agent::{self, AGENT_LABEL, MANAGED_BY, MANAGER};
+use crate::agent;
 use crate::io::Io;
 use crate::report;
 use crate::services::Services;
 use crate::spire;
-
-/// The ConfigMap with the caller mapping.
-pub const CALLERS_MAP: &str = "grauwolf-callers";
-pub const CALLERS_KEY: &str = "callers.json";
-/// Where the ConfigMap is mounted (a directory, never `subPath`: only a directory sees the
-/// `..data` swap that makes the service read the file again).
-pub const CALLERS_DIR: &str = "/etc/grauwolf/callers";
-pub const NETWORK_POLICY: &str = "grauwolf-mtls-callers";
-pub const DEFAULT_PORT: u16 = 8080;
-pub const DEFAULT_MTLS_PORT: u16 = 8443;
-const NAMESPACE_NAME_LABEL: &str = "kubernetes.io/metadata.name";
-
-/// SPIFFE ID (or `…/*` prefix) to user.
-pub type Callers = BTreeMap<String, String>;
-
-pub fn callers_text(callers: &Callers) -> String {
-    let mut text = serde_json::to_string_pretty(callers).unwrap_or_else(|_| "{}".to_owned());
-    text.push('\n');
-    text
-}
-
-pub fn callers_object(namespace: &str, callers: &Callers) -> Value {
-    json!({"apiVersion": "v1", "kind": "ConfigMap",
-        "metadata": {"name": CALLERS_MAP, "namespace": namespace, "labels": {MANAGED_BY: MANAGER}},
-        "data": {CALLERS_KEY: callers_text(callers)}})
-}
-
-/// The mapping of the file's text: a JSON object of text to text.
-pub fn parse_callers(text: &str) -> Result<Callers, String> {
-    let value: Value =
-        serde_json::from_str(text).map_err(|error| format!("is not valid JSON: {error}"))?;
-    let object = value
-        .as_object()
-        .ok_or("is not a JSON object (SPIFFE ID to user)")?;
-    object
-        .iter()
-        .map(|(id, user)| {
-            user.as_str()
-                .map(|user| (id.clone(), user.to_owned()))
-                .ok_or_else(|| format!("maps {id} to something that is not a user name"))
-        })
-        .collect()
-}
-
-/// The mapping in `namespace`; `None` if there is no ConfigMap, an error if it does not parse.
-pub async fn read_callers(cluster: &Cluster, namespace: &str) -> Result<Option<Callers>, String> {
-    let Some(object) = cluster
-        .get(&kinds::CONFIG_MAP, Some(namespace), CALLERS_MAP)
-        .await
-        .map_err(|error| format!("ConfigMap {namespace}/{CALLERS_MAP}: {error}"))?
-    else {
-        return Ok(None);
-    };
-    let text = object["data"][CALLERS_KEY]
-        .as_str()
-        .ok_or_else(|| format!("ConfigMap {namespace}/{CALLERS_MAP} has no key {CALLERS_KEY}"))?;
-    parse_callers(text)
-        .map(Some)
-        .map_err(|error| format!("ConfigMap {namespace}/{CALLERS_MAP}, {CALLERS_KEY} {error}"))
-}
+pub use grauwolf_cluster_setup::callers::*;
 
 /// Writes the mapping; the outcome says whether anything changed.
 async fn write_callers(
@@ -89,86 +28,6 @@ async fn write_callers(
         )
         .await
         .map_err(|error| format!("ConfigMap {namespace}/{CALLERS_MAP}: {error}"))
-}
-
-/// The namespace a SPIFFE ID (or `…/*` prefix) names: `spiffe://<domain>/ns/<namespace>/…`.
-pub fn namespace_of_id(id: &str) -> Option<&str> {
-    let path = id.strip_prefix("spiffe://")?.split_once('/')?.1;
-    let mut parts = path.split('/');
-    (parts.next()? == "ns")
-        .then(|| parts.next())
-        .flatten()
-        .filter(|namespace| !namespace.is_empty() && *namespace != "*")
-}
-
-/// The ID is in the mapping, as the service reads it: exactly, or by a prefix ending in `/*`
-/// (whole segments only).
-pub fn is_allowed(callers: &Callers, id: &str) -> bool {
-    callers.contains_key(id)
-        || callers.keys().any(|key| {
-            key.strip_suffix("/*").is_some_and(|prefix| {
-                id.strip_prefix(prefix)
-                    .is_some_and(|rest| rest.starts_with('/'))
-            })
-        })
-}
-
-/// `(http port, mTLS port)` of the agent's pod: from the Deployment, else the defaults.
-pub async fn ports_of(cluster: &Cluster, namespace: &str, agent: &str) -> (u16, u16) {
-    let deployment = cluster
-        .get(&kinds::DEPLOYMENT, Some(namespace), agent)
-        .await
-        .ok()
-        .flatten();
-    let find = |name: &str, default: u16| {
-        deployment
-            .as_ref()
-            .and_then(|deployment| {
-                deployment["spec"]["template"]["spec"]["containers"][0]["ports"]
-                    .as_array()?
-                    .iter()
-                    .find(|port| port["name"] == name)?["containerPort"]
-                    .as_u64()
-            })
-            .and_then(|port| u16::try_from(port).ok())
-            .unwrap_or(default)
-    };
-    (find("http", DEFAULT_PORT), find("mtls", DEFAULT_MTLS_PORT))
-}
-
-/// The namespaces of the callers, sorted.
-pub fn caller_namespaces(callers: &Callers) -> BTreeSet<String> {
-    callers
-        .keys()
-        .filter_map(|id| namespace_of_id(id))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The HTTP port stays open from anywhere (ingress, probes, people with tokens); the mTLS port is
-/// open to the namespaces of the callers only. Without callers there is no rule for it: an ingress
-/// rule without `from` would admit everybody, no rule admits nobody.
-pub fn policy_object(
-    agent: &str,
-    namespace: &str,
-    http_port: u16,
-    mtls_port: u16,
-    callers: &Callers,
-) -> Value {
-    let mut ingress = vec![json!({"ports": [{"protocol": "TCP", "port": http_port}]})];
-    let namespaces = caller_namespaces(callers);
-    if !namespaces.is_empty() {
-        let from: Vec<Value> = namespaces
-            .iter()
-            .map(|name| json!({"namespaceSelector": {"matchLabels": {NAMESPACE_NAME_LABEL: name}}}))
-            .collect();
-        ingress.push(json!({"from": from, "ports": [{"protocol": "TCP", "port": mtls_port}]}));
-    }
-    json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
-        "metadata": {"name": NETWORK_POLICY, "namespace": namespace,
-            "labels": {MANAGED_BY: MANAGER, AGENT_LABEL: agent}},
-        "spec": {"podSelector": {"matchLabels": {AGENT_LABEL: agent}},
-            "policyTypes": ["Ingress"], "ingress": ingress}})
 }
 
 /// Makes the NetworkPolicy of `agent` fit `callers` and the ports of its pod.
@@ -219,70 +78,6 @@ pub async fn sync_policy_with(
         report::k8s(outcome)
     ));
     Ok(())
-}
-
-fn describe_namespaces(callers: &Callers) -> String {
-    let namespaces = caller_namespaces(callers);
-    if namespaces.is_empty() {
-        "nobody".to_owned()
-    } else {
-        format!(
-            "namespace {}",
-            namespaces.into_iter().collect::<Vec<_>>().join(", ")
-        )
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PolicyState {
-    Matches,
-    Differs,
-    Missing,
-}
-
-impl PolicyState {
-    pub fn word(self) -> &'static str {
-        match self {
-            PolicyState::Matches => "matches",
-            PolicyState::Differs => "differs",
-            PolicyState::Missing => "missing",
-        }
-    }
-}
-
-/// The policy in the cluster against the one asked for (`expected`, from [`policy_object`]).
-pub async fn policy_state(
-    cluster: &Cluster,
-    namespace: &str,
-    expected: &Value,
-) -> Result<PolicyState, String> {
-    Ok(match policy_in_cluster(cluster, namespace).await? {
-        None => PolicyState::Missing,
-        Some(existing) if existing["spec"] == expected["spec"] => PolicyState::Matches,
-        Some(_) => PolicyState::Differs,
-    })
-}
-
-async fn policy_in_cluster(cluster: &Cluster, namespace: &str) -> Result<Option<Value>, String> {
-    cluster
-        .get(&kinds::NETWORK_POLICY, Some(namespace), NETWORK_POLICY)
-        .await
-        .map_err(|error| format!("NetworkPolicy {namespace}/{NETWORK_POLICY}: {error}"))
-}
-
-/// The namespaces the mTLS rule of the policy admits.
-fn admitted_namespaces(policy: &Value) -> BTreeSet<String> {
-    policy["spec"]["ingress"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|rule| rule["from"].as_array().into_iter().flatten())
-        .filter_map(|peer| {
-            peer["namespaceSelector"]["matchLabels"][NAMESPACE_NAME_LABEL]
-                .as_str()
-                .map(str::to_owned)
-        })
-        .collect()
 }
 
 async fn existing_agent(cluster: &Cluster, name: &str) -> Result<String, String> {

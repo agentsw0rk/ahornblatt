@@ -337,8 +337,8 @@ Der Dienst lauscht auf Port 8080 (`ENV SERVER_PORT=8080`, `EXPOSE 8080`) und wir
 `docker/agent.Dockerfile` kompiliert bei jedem Bau alle Abhängigkeiten und braucht crates.io. Für eine Plattform, die viele Agenten baut (etwa mit kaniko, mit Zeitlimit und ohne Netz außer der Registry), gibt es das **Builder-Image** `ghcr.io/agentsw0rk/grauwolf-builder:<version>`:
 
 ```bash
-docker build -f docker/builder.Dockerfile --build-arg GRAUWOLF_VERSION=0.1.0 \
-  -t grauwolf-builder:0.1.0 .
+docker build -f docker/builder.Dockerfile --build-arg GRAUWOLF_VERSION=0.1.1 \
+  -t grauwolf-builder:0.1.1 .
 ```
 
 Es enthält die Rust-Toolchain mit `wasm32-unknown-unknown`, die CLI `grauwolf`, die grauwolf-Quellen genau dieser Version in `/opt/grauwolf/crates`, **alle Abhängigkeiten vendored** in `/opt/grauwolf/vendor` (`$CARGO_HOME/config.toml` ersetzt crates.io durch sie und setzt `net.offline`) und ein **vorgebautes Target-Verzeichnis** `/opt/grauwolf/target`: Die Abhängigkeiten eines erzeugten Dienstes sind schon kompiliert. Das Image ist groß (mehrere GiB) und wird einmal pro Knoten gezogen.
@@ -347,13 +347,13 @@ Ein Agent wird in zwei Schritten gebaut, keiner braucht ein Netz:
 
 ```bash
 # 1. Crate und sein Dockerfile im Builder-Image erzeugen (Tool-Code wird hier kompiliert).
-docker run --rm -v "$PWD:/work" -w /work grauwolf-builder:0.1.0 \
-  grauwolf spec generate spec.json --dockerfile --out agent --builder-image grauwolf-builder:0.1.0
+docker run --rm -v "$PWD:/work" -w /work grauwolf-builder:0.1.1 \
+  grauwolf spec generate spec.json --dockerfile --out agent --builder-image grauwolf-builder:0.1.1
 # 2. Agent-Image bauen; nur das Agent-Crate wird kompiliert.
 docker build --network none agent
 ```
 
-`--dockerfile` ([Kapitel 11](11-code-erzeugen.md#dockerfile---dockerfile)) schreibt ein `Dockerfile`, das `FROM` das Builder-Image startet, mit `cargo build --release --offline --features service` baut und das Binary in ein distroless-Runtime-Image kopiert (Debian slim mit `git` für Specs mit Git-Tools). Die Dateien, die die Spec zur Laufzeit liest, werden nach `app/` kopiert und werden zu `/app`. Ohne `--builder-image` heißt das Image `ghcr.io/agentsw0rk/grauwolf-builder:<Version der CLI>`; nimm also eine CLI und ein Builder-Image derselben Version: Die vorgebauten Abhängigkeiten passen nur zu den grauwolf-Quellen dieser Version. Das `Dockerfile` erzwingt das (der Builder setzt `GRAUWOLF_VERSION`; eine Abweichung lässt den ersten Bau-Schritt mit einer Meldung scheitern, die beide Versionen nennt; `--allow-builder-mismatch` lässt die Prüfung weg). Ein Tool, das den Bau steuert, kann beides mit `grauwolf version --json` lesen: `{"version": "0.1.0", "builder_image": "ghcr.io/agentsw0rk/grauwolf-builder:0.1.0"}`. Halte das erzeugte Verzeichnis aus jedem anderen Build-Kontext heraus: Es enthält das Crate, das `Dockerfile` und `app/`.
+`--dockerfile` ([Kapitel 11](11-code-erzeugen.md#dockerfile---dockerfile)) schreibt ein `Dockerfile`, das `FROM` das Builder-Image startet, mit `cargo build --release --offline --features service` baut und das Binary in ein distroless-Runtime-Image kopiert (Debian slim mit `git` für Specs mit Git-Tools). Die Dateien, die die Spec zur Laufzeit liest, werden nach `app/` kopiert und werden zu `/app`. Ohne `--builder-image` heißt das Image `ghcr.io/agentsw0rk/grauwolf-builder:<Version der CLI>`; nimm also eine CLI und ein Builder-Image derselben Version: Die vorgebauten Abhängigkeiten passen nur zu den grauwolf-Quellen dieser Version. Das `Dockerfile` erzwingt das (der Builder setzt `GRAUWOLF_VERSION`; eine Abweichung lässt den ersten Bau-Schritt mit einer Meldung scheitern, die beide Versionen nennt; `--allow-builder-mismatch` lässt die Prüfung weg). Ein Tool, das den Bau steuert, kann beides mit `grauwolf version --json` lesen: `{"version": "0.1.1", "builder_image": "ghcr.io/agentsw0rk/grauwolf-builder:0.1.1"}`. Halte das erzeugte Verzeichnis aus jedem anderen Build-Kontext heraus: Es enthält das Crate, das `Dockerfile` und `app/`.
 
 ### Was der Workflow veröffentlicht
 

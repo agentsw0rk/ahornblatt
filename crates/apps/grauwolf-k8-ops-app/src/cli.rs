@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Parser, Subcommand};
+pub use grauwolf_cluster_setup::Settings;
 
 /// Sets up SPIRE and OpenBao for grauwolf agents on Kubernetes (ADR-0120).
 #[derive(Debug, Parser)]
@@ -12,90 +13,6 @@ pub struct Cli {
     pub command: Command,
 }
 
-/// Where things are. The defaults fit a cluster set up as in `examples/spire-openbao/`.
-#[derive(Debug, Clone, Args)]
-pub struct Settings {
-    /// Kubeconfig file (default: `KUBECONFIG`, then `~/.kube/config`).
-    #[arg(long, global = true, value_name = "FILE")]
-    pub kubeconfig: Option<PathBuf>,
-    /// Kubeconfig context to use (default: the current context of the kubeconfig).
-    #[arg(long, global = true, value_name = "NAME")]
-    pub context: Option<String>,
-    /// Namespace of the SPIRE server and agents.
-    #[arg(
-        long,
-        global = true,
-        default_value = "spire-system",
-        value_name = "NAMESPACE"
-    )]
-    pub spire_namespace: String,
-    /// Namespace of the SPIRE OIDC discovery provider.
-    #[arg(
-        long,
-        global = true,
-        default_value = "spire-oidc",
-        value_name = "NAMESPACE"
-    )]
-    pub oidc_namespace: String,
-    /// Namespace of OpenBao (for the API service proxy).
-    #[arg(
-        long,
-        global = true,
-        default_value = "openbao",
-        value_name = "NAMESPACE"
-    )]
-    pub openbao_namespace: String,
-    /// `name:port` of the OpenBao service (for the API service proxy).
-    #[arg(
-        long,
-        global = true,
-        default_value = "openbao:8200",
-        value_name = "NAME:PORT"
-    )]
-    pub openbao_service: String,
-    /// Reach OpenBao directly at this address instead of through the Kubernetes API.
-    #[arg(long, global = true, value_name = "URL")]
-    pub openbao_addr: Option<String>,
-    /// File with the OpenBao token (default: the environment variable `OPENBAO_TOKEN`).
-    #[arg(long, global = true, value_name = "FILE")]
-    pub token_file: Option<PathBuf>,
-    /// Mount path of the JWT auth method.
-    #[arg(long, global = true, default_value = "jwt", value_name = "MOUNT")]
-    pub jwt_mount: String,
-    /// Mount path of the KV v2 secrets engine.
-    #[arg(long, global = true, default_value = "kv", value_name = "MOUNT")]
-    pub kv_mount: String,
-    /// Audience of the JWT-SVIDs the agents log in with.
-    #[arg(
-        long,
-        global = true,
-        default_value = "openbao",
-        value_name = "AUDIENCE"
-    )]
-    pub audience: String,
-    /// Address of OpenBao as the agents see it, written into their configuration
-    /// (default: `http://<service>.<namespace>.svc:<port>`).
-    #[arg(long, global = true, value_name = "URL")]
-    pub agent_openbao_address: Option<String>,
-}
-
-impl Settings {
-    /// `(name, port)` of the OpenBao service.
-    pub fn openbao_service_parts(&self) -> (&str, &str) {
-        self.openbao_service
-            .split_once(':')
-            .unwrap_or((&self.openbao_service, "8200"))
-    }
-
-    /// The OpenBao address written into the configuration of agents.
-    pub fn agent_address(&self) -> String {
-        self.agent_openbao_address.clone().unwrap_or_else(|| {
-            let (name, port) = self.openbao_service_parts();
-            format!("http://{name}.{}.svc:{port}", self.openbao_namespace)
-        })
-    }
-}
-
 #[derive(Debug, Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once, see `AgentCommand`
 pub enum Command {
@@ -104,6 +21,17 @@ pub enum Command {
         /// Print the checks as JSON.
         #[arg(long)]
         json: bool,
+        /// Also measure whether the cluster enforces NetworkPolicies: starts a short-lived
+        /// probe pod in the namespace grauwolf-netpol-check (created and deleted again) and
+        /// replaces the warning "NetworkPolicy enforcement" by the result. Writes to the cluster.
+        #[arg(long)]
+        live: bool,
+        /// With --live: leave the probe's namespace and Job in the cluster.
+        #[arg(long, requires = "live")]
+        keep: bool,
+        /// With --live: the image of the probe pod (needs sh and nc).
+        #[arg(long, requires = "live", default_value = grauwolf_cluster_setup::netpol_check::DEFAULT_IMAGE)]
+        probe_image: String,
     },
     /// The SPIRE OIDC discovery provider.
     Oidc {
@@ -236,9 +164,24 @@ pub enum OpenbaoCommand {
 pub enum AgentCommand {
     /// Create or update an agent: namespace, service account, identity, OpenBao role and policy.
     Add {
-        /// The agent's name (a DNS-1123 label).
-        name: String,
-        /// Namespace of the agent (default: its name).
+        /// The agent's name in the cluster (a DNS-1123 label); with `--harness` the cluster name of
+        /// the harness (ADR-0128 H12).
+        #[arg(required_unless_present = "harness", conflicts_with = "harness")]
+        name: Option<String>,
+        /// Take the name, the namespace and the owner from this harness file
+        /// (`<name>.harness.json`): `cluster_name`, else `[harness] name_prefix` of the nearest
+        /// `grauwolf.toml` and the harness `name`; `namespace`; the owner
+        /// `<project repository>#<harness path>` marks the namespace (`grauwolf.io/owner`).
+        #[arg(long, value_name = "FILE")]
+        harness: Option<PathBuf>,
+        /// The owner to mark the namespace with when there is no `--harness`
+        /// (`<repository>#<path>`, e.g. `github.com/acme/agents#harnesses/bot.harness.json`).
+        #[arg(long, value_name = "OWNER", conflicts_with = "harness")]
+        owner: Option<String>,
+        /// Take the agent over when its namespace names another owner (replaces the annotation).
+        #[arg(long)]
+        adopt: bool,
+        /// Namespace of the agent (default: its name; with `--harness` its `namespace`).
         #[arg(long, value_name = "NAMESPACE")]
         namespace: Option<String>,
         /// Copy this image pull secret (`namespace/name`) into the agent's namespace and attach
@@ -357,6 +300,15 @@ pub enum AgentCommand {
         /// Also an Ingress for this host (TLS and the entry point are left to the cluster).
         #[arg(long, value_name = "HOST")]
         host: Option<String>,
+        /// With a host: cert-manager issues the certificate (the annotation
+        /// `cert-manager.io/cluster-issuer` with this ClusterIssuer and a TLS block with the
+        /// Secret `<name>-tls`). With `--harness` its `ingress.tls_issuer`.
+        #[arg(long, value_name = "ISSUER")]
+        tls_issuer: Option<String>,
+        /// With a host: the ingress class (`spec.ingressClassName`); without it the cluster's
+        /// default. With `--harness` its `ingress.class`.
+        #[arg(long, value_name = "CLASS")]
+        ingress_class: Option<String>,
         /// The port of the service in the container and of the Kubernetes Service [default: 8080;
         /// with `--harness` its `port`].
         #[arg(long, value_name = "PORT")]
@@ -413,22 +365,30 @@ pub enum AgentCommand {
         #[arg(long)]
         egress: bool,
         /// With `--egress`: leave the external host names out, so they are blocked.
-        #[arg(long, requires = "egress")]
+        #[arg(long)]
         egress_strict: bool,
         /// With `--egress`: the pod and service ranges of the cluster, which "all addresses" for
         /// the external names excludes (repeatable; default: the k3s ranges 10.42.0.0/16 and
         /// 10.43.0.0/16).
-        #[arg(long, requires = "egress", value_name = "CIDR")]
+        #[arg(long, value_name = "CIDR")]
         cluster_cidr: Vec<String>,
         /// With `--egress`: the namespace of the cluster's DNS pods.
-        #[arg(long, requires = "egress", default_value = crate::egress::DEFAULT_DNS_NAMESPACE, value_name = "NAMESPACE")]
+        #[arg(long, default_value = crate::egress::DEFAULT_DNS_NAMESPACE, value_name = "NAMESPACE")]
         egress_dns_namespace: String,
         /// With `--egress`: the label of the cluster's DNS pods (`key=value`).
-        #[arg(long, requires = "egress", default_value = crate::egress::DEFAULT_DNS_SELECTOR, value_name = "KEY=VALUE")]
+        #[arg(long, default_value = crate::egress::DEFAULT_DNS_SELECTOR, value_name = "KEY=VALUE")]
         egress_dns_selector: String,
         /// Give up waiting for the rollout and `/health` after this many seconds.
         #[arg(long, default_value_t = 300, value_name = "SECONDS")]
         timeout: u64,
+        /// Take the agent over when its namespace names another owner (`grauwolf.io/owner`,
+        /// ADR-0128 H12): replaces the annotation with this harness's owner.
+        #[arg(long)]
+        adopt: bool,
+        /// Make every check and read, then print the objects as YAML documents (`---`) to stdout
+        /// and write nothing: not to the cluster, not to OpenBao. Apply with `kubectl apply -f -`.
+        #[arg(long)]
+        render: bool,
     },
     /// Show whether the agent runs: pod, restarts, image, endpoint, host, server token.
     Status {

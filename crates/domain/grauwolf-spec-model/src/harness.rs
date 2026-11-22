@@ -29,9 +29,142 @@ pub struct Harness {
     /// Values for the pod's environment that are not secret (`NAME` → value).
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// How many pods run the agent (at least 1; `None` is one).
+    #[serde(default)]
+    pub replicas: Option<u32>,
+    /// CPU and memory of the pod (`agent deploy --cpu`, `--memory`).
+    #[serde(default)]
+    pub resources: Option<Resources>,
+    /// Size of the PersistentVolumeClaim for the data (`agent deploy --data-size`), e.g. `1Gi`.
+    #[serde(default)]
+    pub data_size: Option<String>,
+    /// An Ingress for the HTTP port (`agent deploy --host`, `--tls-issuer`, `--ingress-class`).
+    #[serde(default)]
+    pub ingress: Option<Ingress>,
+    /// Restrict the agent's egress with the NetworkPolicy `grauwolf-egress`, derived from the spec
+    /// tree (`agent deploy --egress`, ADR-0128 H12 follow-up). Off by default.
+    #[serde(default)]
+    pub egress: bool,
+    /// The agent's name in the cluster (ADR-0128 H12): its label, service account, identity and
+    /// OpenBao role. Without it `[harness] name_prefix` + `name` (see [`Harness::cluster_identity`]).
+    #[serde(default)]
+    pub cluster_name: Option<String>,
+    /// The agent's namespace (`agent add --namespace`); the cluster name without it.
+    #[serde(default)]
+    pub namespace: Option<String>,
+}
+
+/// What an agent is called in the cluster and where it lives (ADR-0128 H12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterIdentity {
+    /// The agent's name in the cluster.
+    pub name: String,
+    /// The agent's namespace.
+    pub namespace: String,
+}
+
+/// `ingress` of a harness.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ingress {
+    /// The host name the Ingress answers for.
+    pub host: String,
+    /// A cert-manager ClusterIssuer: adds its annotation and a TLS block with the Secret
+    /// `<name>-tls`.
+    #[serde(default)]
+    pub tls_issuer: Option<String>,
+    /// The ingress class (`spec.ingressClassName`); the cluster's default without it.
+    #[serde(default)]
+    pub class: Option<String>,
+}
+
+/// A host name for an Ingress: not empty, no scheme, path, port or blank.
+pub fn is_host_name(host: &str) -> bool {
+    !host.is_empty() && !host.contains(['/', ':', ' '])
+}
+
+/// `resources` of a harness: request and limit of the container, both optional.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Resources {
+    /// CPU quantity, e.g. `500m`.
+    #[serde(default)]
+    pub cpu: Option<String>,
+    /// Memory quantity, e.g. `512Mi`.
+    #[serde(default)]
+    pub memory: Option<String>,
+}
+
+/// `1Gi`, `500m`, `0.5`: what Kubernetes calls a quantity (a simple check; the API server has
+/// the last word).
+pub fn is_quantity(value: &str) -> bool {
+    let digits = value.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let suffix = &value[digits.len()..];
+    let number = !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && digits.matches('.').count() <= 1
+        && !digits.starts_with('.')
+        && !digits.ends_with('.');
+    let unit = matches!(
+        suffix,
+        "" | "m" | "k" | "M" | "G" | "T" | "P" | "E" | "Ki" | "Mi" | "Gi" | "Ti" | "Pi" | "Ei"
+    );
+    number && unit
+}
+
+fn quantity_error(pointer: &str, value: &str) -> SpecError {
+    SpecError::Format {
+        pointer: pointer.into(),
+        message: format!("'{value}' is not a quantity (examples: 500m, 512Mi, 1Gi)"),
+    }
+}
+
+/// Checks `[harness] name_prefix` of `grauwolf.toml`: the start of a DNS label (`a-z`, `0-9`, `-`,
+/// starting with a letter, leaving room for a name). The combined name is checked with the harness.
+pub fn check_name_prefix(prefix: &str) -> Result<(), String> {
+    let valid = !prefix.is_empty()
+        && prefix.len() < 63
+        && prefix.starts_with(|c: char| c.is_ascii_lowercase())
+        && prefix
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "'{prefix}' must be the start of a DNS label (a-z, 0-9 and '-', starting with a letter, \
+             at most 62 characters)"
+        ))
+    }
 }
 
 impl Harness {
+    /// The agent's name and namespace in the cluster (ADR-0128 H12): `cluster_name`, else
+    /// `name_prefix` followed by `name` (the prefix is not applied to an explicit `cluster_name`);
+    /// the namespace is `namespace`, else the cluster name. The one place that decides; the
+    /// default image and the project folder keep `name`.
+    pub fn cluster_identity(&self, name_prefix: Option<&str>) -> Result<ClusterIdentity, String> {
+        let name = match (&self.cluster_name, name_prefix) {
+            (Some(name), _) => name.clone(),
+            (None, Some(prefix)) => {
+                check_name_prefix(prefix)?;
+                let name = format!("{prefix}{}", self.name);
+                if !is_dns_label(&name) {
+                    return Err(format!(
+                        "name_prefix '{prefix}' and name '{}' give '{name}', which is no DNS label \
+                         (at most 63 characters, not ending with '-'): shorten one of them or set \
+                         `cluster_name`",
+                        self.name
+                    ));
+                }
+                name
+            }
+            (None, None) => self.name.clone(),
+        };
+        let namespace = self.namespace.clone().unwrap_or_else(|| name.clone());
+        Ok(ClusterIdentity { name, namespace })
+    }
+
     /// The image of this harness when its file names none (ADR-0128 H7): `<registry>/<name>:<version>`,
     /// `version` being grauwolf's.
     pub fn default_image(&self, registry: &str, version: &str) -> String {
@@ -71,8 +204,88 @@ impl Harness {
                     .into(),
             });
         }
+        for (pointer, value) in [
+            ("/cluster_name", &harness.cluster_name),
+            ("/namespace", &harness.namespace),
+        ] {
+            if let Some(value) = value.as_deref().filter(|v| !is_dns_label(v)) {
+                return Err(SpecError::Format {
+                    pointer: pointer.into(),
+                    message: format!(
+                        "'{value}' must be a DNS label (a-z, 0-9 and '-', starting with a letter, \
+                         not ending with '-', at most 63 characters)"
+                    ),
+                });
+            }
+        }
+        if harness.replicas == Some(0) {
+            return Err(SpecError::Format {
+                pointer: "/replicas".into(),
+                message: "must be at least 1 (omit it for one replica)".into(),
+            });
+        }
+        let resources = harness.resources.iter();
+        let quantities = resources
+            .clone()
+            .filter_map(|r| r.cpu.as_deref().map(|v| ("/resources/cpu", v)))
+            .chain(resources.filter_map(|r| r.memory.as_deref().map(|v| ("/resources/memory", v))))
+            .chain(harness.data_size.as_deref().map(|v| ("/data_size", v)));
+        for (pointer, value) in quantities {
+            if !is_quantity(value) {
+                return Err(quantity_error(pointer, value));
+            }
+        }
+        if harness.replicas.is_some_and(|n| n > 1) && harness.data_size.is_some() {
+            return Err(SpecError::Format {
+                pointer: "/replicas".into(),
+                message: "more than one replica cannot share the volume of `data_size` \
+                          (ReadWriteOnce): set `replicas` to 1 or leave `data_size` out"
+                    .into(),
+            });
+        }
+        if let Some(ingress) = &harness.ingress {
+            if !is_host_name(&ingress.host) {
+                return Err(SpecError::Format {
+                    pointer: "/ingress/host".into(),
+                    message: format!("takes a host name, not '{}'", ingress.host),
+                });
+            }
+            for (pointer, value) in [
+                ("/ingress/tls_issuer", &ingress.tls_issuer),
+                ("/ingress/class", &ingress.class),
+            ] {
+                if let Some(value) = value
+                    .as_deref()
+                    .filter(|v| v.is_empty() || v.contains(char::is_whitespace))
+                {
+                    return Err(SpecError::Format {
+                        pointer: pointer.into(),
+                        message: format!(
+                            "'{value}' is not a name: it must not be empty or contain blanks"
+                        ),
+                    });
+                }
+            }
+        }
+        if let Some(image) = &harness.image {
+            if let Some((scheme, rest)) = split_scheme(image) {
+                return Err(SpecError::Format {
+                    pointer: "/image".into(),
+                    message: format!(
+                        "an image reference has no scheme: write {rest} without {scheme}://"
+                    ),
+                });
+            }
+        }
         Ok(harness)
     }
+}
+
+/// Splits a leading `<letters>://` off `image`: an image reference has no URL scheme.
+fn split_scheme(image: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = image.split_once("://")?;
+    (!scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphabetic()))
+        .then_some((scheme, rest))
 }
 
 /// An RFC 1123 label that also starts with a letter, as Kubernetes namespaces and services need.
@@ -156,6 +369,293 @@ mod tests {
             error.to_string(),
             "/name: must be a DNS label (a-z, 0-9 and '-', starting with a letter, not ending \
              with '-', at most 63 characters): it names the project, image, namespace and service"
+        );
+    }
+
+    #[test]
+    fn an_image_with_a_url_scheme_is_refused_at_the_image() {
+        let error = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "image": "https://registry.example.com/agent:0.1.0" }"#,
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "/image: an image reference has no scheme: write registry.example.com/agent:0.1.0 \
+             without https://"
+        );
+    }
+
+    #[test]
+    fn replicas_default_to_none_and_are_read_when_given() {
+        let without =
+            Harness::parse(r#"{ "version": 1, "name": "bot", "spec": "bot.json" }"#).unwrap();
+        let with =
+            Harness::parse(r#"{ "version": 1, "name": "bot", "spec": "bot.json", "replicas": 3 }"#)
+                .unwrap();
+
+        assert_eq!(without.replicas, None);
+        assert_eq!(with.replicas, Some(3));
+    }
+
+    #[test]
+    fn egress_is_a_switch_that_is_off_by_default() {
+        let off = Harness::parse(r#"{ "version": 1, "name": "bot", "spec": "bot.json" }"#).unwrap();
+        let on = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "egress": true }"#,
+        )
+        .unwrap();
+
+        assert!(!off.egress);
+        assert!(on.egress);
+        assert!(
+            Harness::parse(
+                r#"{ "version": 1, "name": "bot", "spec": "bot.json", "egress": "yes" }"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn zero_replicas_are_refused_at_the_replicas() {
+        let error =
+            Harness::parse(r#"{ "version": 1, "name": "bot", "spec": "bot.json", "replicas": 0 }"#)
+                .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "/replicas: must be at least 1 (omit it for one replica)"
+        );
+    }
+
+    #[test]
+    fn resources_and_the_data_size_are_read() {
+        let harness = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "data_size": "1Gi",
+                 "resources": { "cpu": "500m", "memory": "512Mi" } }"#,
+        )
+        .unwrap();
+
+        assert_eq!(harness.data_size.as_deref(), Some("1Gi"));
+        let resources = harness.resources.unwrap();
+        assert_eq!(resources.cpu.as_deref(), Some("500m"));
+        assert_eq!(resources.memory.as_deref(), Some("512Mi"));
+    }
+
+    #[test]
+    fn both_resources_are_optional_and_unknown_keys_are_refused() {
+        let cpu_only = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "resources": { "cpu": "1" } }"#,
+        )
+        .unwrap();
+        let unknown = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "resources": { "gpu": "1" } }"#,
+        )
+        .unwrap_err();
+
+        assert_eq!(cpu_only.resources.unwrap().memory, None);
+        assert!(unknown.to_string().starts_with("/resources"), "{unknown}");
+    }
+
+    #[test]
+    fn a_value_that_is_no_quantity_is_refused_at_its_field() {
+        let cpu = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "resources": { "cpu": "lots" } }"#,
+        )
+        .unwrap_err();
+        let memory = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "resources": { "memory": "5 Gi" } }"#,
+        )
+        .unwrap_err();
+        let size = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "data_size": "big" }"#,
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            cpu.to_string(),
+            "/resources/cpu: 'lots' is not a quantity (examples: 500m, 512Mi, 1Gi)"
+        );
+        assert!(memory.to_string().starts_with("/resources/memory: '5 Gi'"));
+        assert!(size.to_string().starts_with("/data_size: 'big'"));
+    }
+
+    #[test]
+    fn more_replicas_than_one_are_refused_with_a_data_size() {
+        let error = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "replicas": 2,
+                 "data_size": "1Gi" }"#,
+        )
+        .unwrap_err();
+        let one = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "replicas": 1,
+                 "data_size": "1Gi" }"#,
+        );
+
+        assert_eq!(
+            error.to_string(),
+            "/replicas: more than one replica cannot share the volume of `data_size` \
+             (ReadWriteOnce): set `replicas` to 1 or leave `data_size` out"
+        );
+        assert!(one.is_ok());
+    }
+
+    #[test]
+    fn an_ingress_has_a_host_and_optionally_a_tls_issuer_and_a_class() {
+        let harness = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "ingress": { "host": "bot.example.com", "tls_issuer": "letsencrypt",
+                              "class": "traefik" } }"#,
+        )
+        .unwrap();
+        let host_only = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "ingress": { "host": "bot.example.com" } }"#,
+        )
+        .unwrap();
+
+        let ingress = harness.ingress.unwrap();
+        assert_eq!(ingress.host, "bot.example.com");
+        assert_eq!(ingress.tls_issuer.as_deref(), Some("letsencrypt"));
+        assert_eq!(ingress.class.as_deref(), Some("traefik"));
+        let ingress = host_only.ingress.unwrap();
+        assert_eq!((ingress.tls_issuer, ingress.class), (None, None));
+    }
+
+    #[test]
+    fn an_ingress_without_a_host_is_refused_at_the_ingress() {
+        let error = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "ingress": { "class": "traefik" } }"#,
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().starts_with("/ingress"), "{error}");
+        assert!(error.to_string().contains("host"), "{error}");
+    }
+
+    #[test]
+    fn an_ingress_host_that_is_no_host_name_is_refused() {
+        let error = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "ingress": { "host": "https://bot.example.com" } }"#,
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "/ingress/host: takes a host name, not 'https://bot.example.com'"
+        );
+    }
+
+    #[test]
+    fn an_empty_tls_issuer_or_class_is_refused() {
+        let issuer = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "ingress": { "host": "b.example.com", "tls_issuer": "" } }"#,
+        )
+        .unwrap_err();
+        let class = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "ingress": { "host": "b.example.com", "class": "a b" } }"#,
+        )
+        .unwrap_err();
+
+        assert!(
+            issuer.to_string().starts_with("/ingress/tls_issuer:"),
+            "{issuer}"
+        );
+        assert!(class.to_string().starts_with("/ingress/class:"), "{class}");
+    }
+
+    #[test]
+    fn an_image_reference_with_a_registry_port_is_accepted() {
+        let harness = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "image": "localhost:5000/agent:0.1.0" }"#,
+        )
+        .unwrap();
+
+        assert_eq!(harness.image.as_deref(), Some("localhost:5000/agent:0.1.0"));
+    }
+    fn bot(extra: &str) -> Harness {
+        Harness::parse(&format!(
+            r#"{{ "version": 1, "name": "bot", "spec": "bot.json"{extra} }}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_cluster_name_is_the_harness_name_without_a_prefix_or_cluster_name() {
+        let identity = bot("").cluster_identity(None).unwrap();
+
+        assert_eq!(identity.name, "bot");
+        assert_eq!(identity.namespace, "bot");
+    }
+
+    #[test]
+    fn the_prefix_comes_before_the_name_and_the_namespace_follows_the_cluster_name() {
+        let identity = bot("").cluster_identity(Some("acme-")).unwrap();
+
+        assert_eq!(identity.name, "acme-bot");
+        assert_eq!(identity.namespace, "acme-bot");
+    }
+
+    #[test]
+    fn an_explicit_cluster_name_ignores_the_prefix_and_a_namespace_field_wins() {
+        let named = bot(r#", "cluster_name": "support""#)
+            .cluster_identity(Some("acme-"))
+            .unwrap();
+        let spaced = bot(r#", "namespace": "team-a""#)
+            .cluster_identity(Some("acme-"))
+            .unwrap();
+
+        assert_eq!(
+            (named.name.as_str(), named.namespace.as_str()),
+            ("support", "support")
+        );
+        assert_eq!(
+            (spaced.name.as_str(), spaced.namespace.as_str()),
+            ("acme-bot", "team-a")
+        );
+    }
+
+    #[test]
+    fn a_prefix_that_makes_the_name_too_long_or_is_no_label_start_is_refused() {
+        let long = "a".repeat(61);
+
+        let too_long = bot("").cluster_identity(Some(&long)).unwrap_err();
+        let upper = bot("").cluster_identity(Some("Acme-")).unwrap_err();
+        let dash = bot("").cluster_identity(Some("-acme")).unwrap_err();
+
+        assert!(too_long.contains("is no DNS label"), "{too_long}");
+        assert!(
+            upper.contains("must be the start of a DNS label"),
+            "{upper}"
+        );
+        assert!(dash.contains("must be the start of a DNS label"), "{dash}");
+    }
+
+    #[test]
+    fn a_cluster_name_or_namespace_that_is_no_dns_label_is_refused_at_its_field() {
+        let name = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "cluster_name": "Bot_1" }"#,
+        )
+        .unwrap_err();
+        let namespace = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json", "namespace": "-x" }"#,
+        )
+        .unwrap_err();
+
+        assert!(
+            name.to_string()
+                .starts_with("/cluster_name: 'Bot_1' must be a DNS label")
+        );
+        assert!(
+            namespace
+                .to_string()
+                .starts_with("/namespace: '-x' must be a DNS label")
         );
     }
 }

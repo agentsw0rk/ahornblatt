@@ -3,7 +3,6 @@
 //! tests run them against a fake API server; `main` only connects and prints.
 
 mod agent;
-mod agent_files;
 mod build;
 mod caller_spec;
 mod callers;
@@ -27,6 +26,8 @@ mod services;
 mod spire;
 mod trust_domain;
 mod x509;
+
+use grauwolf_cluster_setup::netpol_check::LiveOptions;
 
 pub use cli::{
     AgentCommand, BuildCommand, BuildSecretCommand, Cli, Command, IdentityCommand, OidcCommand,
@@ -67,7 +68,19 @@ pub async fn run(args: impl IntoIterator<Item = String>, io: &mut Io<'_>) -> i32
 /// Runs one command; prints its result to `io` and returns the exit code.
 pub async fn execute(command: Command, services: &Services, io: &mut Io<'_>) -> i32 {
     let result = match command {
-        Command::Doctor { json } => doctor::run(services, io, json).await,
+        Command::Doctor {
+            json,
+            live,
+            keep,
+            probe_image,
+        } => {
+            let live = live.then(|| LiveOptions {
+                keep,
+                image: probe_image,
+                ..LiveOptions::default()
+            });
+            doctor::run(services, io, json, live).await
+        }
         Command::Oidc {
             command: OidcCommand::Install,
         } => oidc::install(services, io).await.map(|()| 0),

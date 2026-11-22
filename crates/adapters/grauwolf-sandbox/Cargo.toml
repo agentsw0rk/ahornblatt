@@ -11,7 +11,7 @@ grauwolf-tools.workspace = true
 thiserror.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
-wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
+wasmtime = { version = "50.0.2", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 
 [dev-dependencies]
 futures-executor.workspace = true

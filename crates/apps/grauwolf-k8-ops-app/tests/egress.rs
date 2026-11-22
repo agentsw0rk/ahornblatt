@@ -545,3 +545,74 @@ async fn a_fetch_host_behind_an_external_ip_of_a_service_is_allowed_to_its_pods_
         "{policy}"
     );
 }
+
+fn write_harness(dir: &TestDir, fields: Value) -> String {
+    let mut harness = json!({"version": 1, "name": "reviewer", "spec": "reviewer.json"});
+    harness
+        .as_object_mut()
+        .unwrap()
+        .extend(fields.as_object().unwrap().clone());
+    let file = dir.join("reviewer.harness.json");
+    std::fs::write(&file, harness.to_string()).unwrap();
+    file.display().to_string()
+}
+
+#[tokio::test]
+async fn a_harness_with_egress_deploys_the_policy_without_the_flag() {
+    let env = added().await;
+    let dir = TestDir::new("egress-harness-field");
+    let spec = write_spec(&dir);
+    let harness = write_harness(&dir, json!({"image": IMAGE, "egress": true}));
+
+    let run = env
+        .run(
+            &[
+                "agent",
+                "deploy",
+                "--harness",
+                &harness,
+                "--spec",
+                spec.to_str().unwrap(),
+                "--env",
+                "OLLAMA_HOST=http://10.1.2.3:11434",
+            ],
+            "",
+        )
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(env.fake.object(POLICY).is_some(), "{}", run.all());
+}
+
+#[tokio::test]
+async fn the_egress_flag_next_to_a_harness_that_sets_egress_is_refused() {
+    let env = added().await;
+    let dir = TestDir::new("egress-harness-two-sources");
+    let spec = write_spec(&dir);
+    let harness = write_harness(&dir, json!({"image": IMAGE, "egress": true}));
+
+    let run = env
+        .run(
+            &[
+                "agent",
+                "deploy",
+                "--harness",
+                &harness,
+                "--spec",
+                spec.to_str().unwrap(),
+                "--egress",
+            ],
+            "",
+        )
+        .await;
+
+    assert_ne!(run.code, 0);
+    assert!(
+        run.err.contains(
+            "--egress: the harness file sets `egress` already; change it there or leave the flag out"
+        ),
+        "{}",
+        run.all()
+    );
+    assert!(env.fake.object(POLICY).is_none());
+}

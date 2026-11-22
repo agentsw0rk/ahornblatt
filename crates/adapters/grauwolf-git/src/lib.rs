@@ -5,6 +5,7 @@
 mod checkout;
 mod fetch;
 mod project;
+mod repository;
 mod sshsig;
 #[cfg(feature = "test-git-server")]
 pub mod testing;
@@ -13,6 +14,7 @@ mod transport;
 pub use checkout::{BuildSource, Checkout, build_source, checkout_of};
 pub use fetch::{FetchRequest, Fetched, GitError, MAX_FETCHED_BYTES, Wanted, fetch_files};
 pub use project::{Credentials, ProjectClone, commit_folder, ensure_project_clone, push};
+pub use repository::normalized_repository;
 
 pub use sshsig::{
     AllowedSigners, GIT_NAMESPACE, SignatureError, Signed, SignedObjects, Verified,

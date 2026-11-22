@@ -132,5 +132,7 @@
 | [0128](0128-harness.md) | Harnesses – the boundary of a generated, deployable project | Proposed |
 | [0129](0129-building-harness-images-in-the-cluster.md) | Building harness images in the cluster – kubeconfig, Kaniko from git, push to a registry | Proposed |
 | [0130](0130-project-repository.md) | The project repository – generated harness projects pushed to GitHub on every change | Proposed |
+| [0131](0131-deployment-setup-in-the-studio.md) | Deployment setup in grauwolf studio – a guided dialog from a new workspace to a prepared agent | Proposed |
+| [0132](0132-studio-assistant.md) | An assistant in grauwolf studio that builds the spec with an LLM | Proposed |
 
 New ADRs: next free number, same format (Status, Context, Decision, Consequences). Superseded ADRs are not deleted but set to `Superseded by ADR-XXXX`.

@@ -1,0 +1,21 @@
+//! What `grauwolf-k8-ops` and grauwolf studio share to prepare a cluster for agents (ADR-0131
+//! decision 3): the reads of `doctor` and the writes of `agent add`, as library code with
+//! structured results. Nothing here prints; the callers show the results.
+
+pub mod add;
+pub mod agent;
+pub mod caller_spec;
+pub mod callers;
+pub mod doctor;
+pub mod hcl;
+pub mod netpol_check;
+pub mod overview;
+pub mod services;
+pub mod settings;
+pub mod spire;
+#[cfg(feature = "testing")]
+pub mod testing;
+pub mod workload;
+
+pub use services::{AnyTransport, ProxyTransport, Services};
+pub use settings::{OPERATOR_POLICY, Settings};

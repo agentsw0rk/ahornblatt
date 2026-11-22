@@ -10,13 +10,7 @@ use crate::report;
 use crate::services::Services;
 use crate::spire::{self, OIDC_NAME};
 
-pub const SPIFFE_ID_TEMPLATE: &str =
-    "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}";
-
-/// The in-cluster address of the provider.
-pub fn service_host(namespace: &str) -> String {
-    format!("{OIDC_NAME}.{namespace}.svc")
-}
+pub use grauwolf_cluster_setup::spire::{SPIFFE_ID_TEMPLATE, service_host};
 
 /// The objects of the provider, in the order they are applied.
 pub fn objects(

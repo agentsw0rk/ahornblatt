@@ -230,6 +230,103 @@ away (a retry after a failure), the repeat keeps its number – ①②②③ if 
 inside an action subgraph report no events of their own, so the subgraph gets its `start` and
 `finish` marks, not marks on its inner nodes.
 
+## Deployment setup and the workspace configuration
+
+A workspace is deployable when it knows its cluster, its project repository and its registry. The
+**deployment setup** dialog collects them step by step: steps on the left with their state (done,
+needs input, failed), the current step on the right, **Back** and **Next**. It opens by itself after
+**New workspace** and **every time you open a workspace until its setup is complete**; **Not now** closes
+it for this browser session of that workspace (it opens again the next time the workspace is opened or the
+page is reloaded; there is no "never ask again"), and while the setup is incomplete the status bar shows a
+**Setup incomplete** chip that opens it. The setup is complete when every step passed and you reached
+the Done step; the studio then remembers it in the workspace configuration and the dialog stops opening
+by itself. A workspace without a harness can be completed too (agents and prepare count as passed: "no
+harness yet – nothing to prepare"); when you add a harness later, run Prepare again. Changing the
+workspace's kubeconfig or context in the Kubernetes dialog makes the setup incomplete again, because
+the cluster changed. **⚙ Settings →
+Deployment setup…**, the **Harness** menu, the command *Deployment setup…* and the **Open setup**
+link of a refused build or deploy open it at any time. **Close** (**Not now** while incomplete) keeps what you saved; reopening
+shows the current state.
+
+1. **Kubernetes** – pick a kubeconfig the studio already stores or paste a new one (it is sent once
+   and never shown again), choose the context, **Save & check** (server, version, whether a build
+   may run).
+2. **Git** – the GitHub token and the project repository, the same sections as the *GitHub…*
+   dialog; the step passes when the repository is set up.
+3. **Registry and builder image** – registry server, user and token (sent once), where harness
+   images go, the builder image and an optional name prefix. **Save & check** looks the builder
+   image up through the registry API with the stored credentials and tells whether its manifest
+   exists and, for an image index, whether it has the architecture of the cluster's nodes.
+
+4. **OpenBao token** – one token per kubeconfig context, because every cluster has its own OpenBao.
+   Enter it once and **Save**; it is stored in the studio's configuration folder (mode 0600) and
+   never shown again. **Check** asks OpenBao through the cluster's API server (valid, policies,
+   lifetime), **Remove** deletes it. The restricted token made by `grauwolf-k8-ops openbao token`
+   is recommended (copy box); a root token works but is flagged. The token comes before the
+   cluster check because the check's OpenBao items need it. If OpenBao cannot be reached the check
+   shows the reason as a failed line, and you can still continue.
+5. **Cluster check** – the checks of `grauwolf-k8-ops doctor` against the workspace's cluster, grouped
+   into *Prerequisites* (SPIRE agents, SPIFFE CSI driver, Pod Security Admission, rights on the service
+   proxy), *Cluster setup* (trust domain, OIDC discovery provider, OpenBao JWT auth and KV mount) and
+   *Agents*, each with ✓, ! or ✗, its message and its fix. A fix that names a `grauwolf-k8-ops`
+   command shows it in a box with **Copy**; the studio never runs it. A failed prerequisite blocks
+   **Next** and says why; warnings do not. **Run again** repeats the check. While no OpenBao token is stored it starts with the hint
+   "OpenBao checks need the token – step 4" and a link to that step.
+   The row *NetworkPolicy enforcement* (shown when a deployed agent has its NetworkPolicy) warns that
+   the API cannot tell whether the cluster enforces it, and has a button **Run live check**
+   ("starts a test pod in namespace grauwolf-netpol-check for a few seconds and removes it"). After a
+   confirm it measures: a probe pod that is not an allowed caller tries the mTLS and http port of every
+   deployed agent with the policy. While it runs the row shows a spinner; then it shows ✓ (enforced),
+   ✗ (not enforced: the mTLS port is reachable from any pod) or ! (inconclusive: the probe reached
+   neither port, perhaps no network or DNS), with a line per agent. The result stays until **Run
+   again**, also when the check is repeated. It is the only cluster write of this step; the namespace
+   and the Job are removed again, also after a failure. The same check is `grauwolf-k8-ops doctor --live`
+   (chapter 13).
+6. **Agents** – a table of every harness of the workspace: cluster name, namespace, SPIFFE ID (short,
+   the whole one on hover), OpenBao path, the owner state (*free*, *ours*, *unmarked*, *owned
+   elsewhere* – the owner on hover), whether it is prepared, and a problem if the harness cannot be
+   prepared. The cluster name and namespace of a row and the **name prefix** of the workspace
+   (`[harness] name_prefix`) are edited in place; a preview line shows the agent name, namespace,
+   SPIFFE ID, OpenBao path and role they give before you **Save**. Saving a row writes the harness
+   file, saving the prefix writes `grauwolf.toml`; the table is read again afterwards.
+7. **Prepare** – **Prepare all** or **Prepare** on one row runs what `grauwolf-k8-ops agent add
+   --harness` does (namespace with labels and owner, service account, ClusterSPIFFEID, server token,
+   configuration, OpenBao policy and role) and streams every step into a log, with a result per
+   harness. An agent owned by somebody else is shown with **Take over…**, which asks first. A refusal
+   (no OpenBao token, a prepare already running, no kubeconfig, cluster not reachable) is shown at
+   the buttons. Without a stored token the step shows `OPENBAO_TOKEN=… grauwolf-k8-ops agent add
+   --harness <file>` per harness for a terminal instead of the buttons. Running it again changes
+   nothing. A Deploy that is refused as *not prepared* has an **Open setup** link to this step.
+8. **Done** – every step done, open or failed and every harness prepared or not.
+   **Build & push next** closes the dialog and shows the pipeline bar of the first harness; nothing
+   is built or deployed by itself.
+
+**The workspace configuration.** Everything the dialog saves is the `deployment` section of the
+workspace's metadata (an own workspace's `.grauwolf-studio/workspace.json`, a registered
+workspace's entry in the root folder's `.registry.json` – a foreign folder is never written):
+
+```json
+{
+  "deployment": {
+    "kubeconfig_id": "k3s-https-10-0-0-5-6443",
+    "context": "k3s",
+    "project_repository": { "repository": "acme/agents", "branch": "main" },
+    "registry": { "server": "ghcr.io", "username": "me" },
+    "openbao": { "namespace": "openbao", "jwt_mount": "jwt", "kv_mount": "kv" },
+    "setup": { "opened_at": "2026-11-21T10:00:00Z", "steps": { "kubernetes": { "passed_at": "2026-11-21T10:01:00Z" } } }
+  }
+}
+```
+
+It holds no secret. Kubeconfigs (several, by id) and registry tokens (by server and user) are
+stored in the studio's configuration folder (`kubernetes.json`, mode 0600), the GitHub token as
+before. The registry, builder image and name prefix are also written to `[harness]` of the
+workspace's `grauwolf.toml` (comments and the rest of the file stay), because the command line
+needs them too. Switching workspaces switches the cluster, repository and registry with them. A
+workspace without a configuration gets one from the studio's single kubeconfig and registry of
+earlier versions the first time it is opened. The *Kubernetes…* and *GitHub…* dialogs edit the same
+data.
+
 ## Harnesses and their projects
 
 A **harness** says how an agent and its local sub-agents are shipped as one generated, deployable
@@ -242,15 +339,22 @@ lists them everywhere.
   agent and everything that is built into its project – tools, MCP servers, knowledge, local
   sub-agents; remote (A2A) agents stay outside. The frame shows where the last publication stands
   (see below). **Click the title** (or the badge) to select the harness: the inspector then shows
-  it – name, root spec (relative to the harness file), and what `grauwolf-k8-ops agent deploy
-  --harness` reads – image, port and the environment (values that are not secret). Empty Image and
-  Port fields show the default: 8080, and `<registry>/<name>:<version>` once `grauwolf.toml` has
-  `[harness] registry = "…"`. **Save** writes the file; a harness the format refuses is not
-  written, and the message says which field is wrong. Click the canvas background to select the
-  spec again.
+  its properties in collapsible groups – **General** (name, root spec relative to the harness file),
+  **Container** (image, port, the environment – values that are not secret), **Resources** (replicas, CPU,
+  memory, data size, with the defaults in the hints), **Network** (ingress host, TLS issuer, ingress class,
+  *Restrict egress*) and **Cluster** (cluster name, namespace); empty optional fields are left out of the file.
+  Which groups are open is remembered. Empty Image and Port fields show the default: 8080, and
+  `<registry>/<name>:<version>` once `grauwolf.toml` has `[harness] registry = "…"`. At the bottom a status line
+  reads *generated 12:03 · built @sha256:… · deployed 1/1* (or the failure, and the publish state with its short
+  commit); each part opens the BUILD or KUBERNETES tab. **There is no Save button:** the harness saves itself about a
+  second after your last change and when you leave a field or select something else; a small indicator says
+  *saving…*, *saved*, *unsaved* or *error*. A form with an error is not written – the message shows at its field
+  (and marks its group); it comes from the studio's own check or from the format check of the backend. To
+  keep the history of the project repository readable, publishing waits too (see
+  *The project repository* below). Click the canvas background to select the spec again.
 - The inspector of the spec has a **Harness** section: its harnesses (click one to select it, the
   publish state is next to it), or **New harness** with this spec as the root, if it has none.
-- **Generate project** (in the harness's inspector) writes the saved harness's project into
+- **Generate project** (step ① of the pipeline bar, the Harness menu or the harness frame's context menu) writes the saved harness's project into
   `build/<name>/` of the workspace – the service crate with its `Dockerfile` and `app/`, as
   `grauwolf harness generate` does. A project is output only: generating again replaces the
   folder. The file tree shows `build/`; the spec list leaves it out.
@@ -320,7 +424,7 @@ shows a kubeconfig or token again:
 project repository on GitHub, and every harness has one folder in it (`<name>/`, the project of its
 agent tree); `build/` of the workspace is a clone of it. Every save of a spec or harness file that
 belongs to a harness generates its project again, commits its folder and pushes it, in the
-background – a save never waits for it and never fails because of it. Open **GitHub**
+background – a save never waits for it and never fails because of it. Publication waits until the harness (or a spec of its tree) has been left alone for 5 seconds, so the harness form's autosave, one save about a second after each pause in typing, makes one commit about six seconds after your last change, not one per save; **Generate project** publishes at once. Open **GitHub**
 (**GitHub…** in the **⚙ Settings** menu, or the command *GitHub…*); it holds the token and the repository:
 
 - **Token:** just the token (no user name), used by the whole studio – pushing the harness projects to the project
@@ -342,21 +446,117 @@ background – a save never waits for it and never fails because of it. Open **G
   `build/` stay as they are.
 
 Each harness shows where its last publication stands – on its frame on the overview, in the Harness menu, in the
-**Project** section of its inspector and next to it in the Harness section of the spec inspector:
+BUILD tab (and, short, in the inspector's status line) and next to it in the Harness section of the spec inspector:
 *queued*, *publishing…*, *published* with the short commit (a link to it on GitHub), *unchanged*
 (the project did not change, so there is no commit), *failed* (the reason on hover and in the
 inspector) or *not set up*. The states follow live. **Build & push** then builds from the project
 repository: Kaniko clones it at the pushed commit and builds the folder of the harness.
 
-**Build & push** (inspector, or the command *Build & push harness image* for the selected harness)
+**Build & push** (step ② of the pipeline bar, the Harness menu, the harness frame's context menu, or the command *Build & push harness image* for the selected harness)
 builds the saved, valid harness: Kaniko in the namespace `grauwolf-builds` clones the repository at
 the commit of the project and pushes the image named by the harness (its `image`, else the default
 from `[harness] registry`). The project folder `build/<name>/` must therefore be generated, committed
 and pushed – otherwise the build is refused as *not buildable* with the reason (uncommitted changes,
 not pushed, no git repository, a remote a cluster cannot clone). Other refusals: no image to push,
 no kubeconfig (with a link to the dialog), and a build of the same harness that still runs. The
-inspector shows the source (repository, branch, short commit, folder), the image and the Job, then
-Kaniko's log live, and at the end *succeeded*, *failed*, *timed out* or *error* with the reason.
+starting a build opens the **BUILD** tab of the bottom panel. It shows the source (repository, branch, short
+commit, folder), the image and the Job, then Kaniko's log live in the full width of the panel, and at the end
+*succeeded*, *failed*, *timed out* or *error* with the reason. The header of the tab also shows the harness's
+project: the publish badge, the last commit, the error of a failed publication and the link to the GitHub
+dialog. The inspector shows only the status line; *Show build log* (Harness menu, context menu, command) opens the tab.
+
+**The pipeline bar.** Above the BUILD and KUBERNETES tabs a bar shows ① **Generate project** → ② **Build & push** → ③ **Deploy**
+for the selected harness (else the one whose build or deploy is shown), each with its state underneath: the time,
+the short digest, `ready x/y` or the failure. A click starts the step and shows its tab. A step is disabled, with the
+reason as tooltip, while the harness has unsaved changes or an error, while a step runs or the project is still
+being published, for Deploy until a build succeeded (*build & push first*), and after a deploy was refused as not
+prepared (*agent add first* – run the command shown in the KUBERNETES tab, then **Deploy again**). **Deploy never
+starts by itself**, not after a build and not after a save. The same three steps, **Show build log** and **Show
+deployment** are in the Harness menu under each harness's name and in the context menu (right click) of a
+harness frame's title on the Workspace tab and on the overview.
+
+**The Kubernetes objects after a build.** Kaniko ends a successful push with
+`Pushed <repository>@sha256:<digest>`; the studio reads the digest from it and shows
+`image <repository>@sha256:…` in the BUILD tab and the inspector. It then writes the objects of the harness
+into the project folder as `build/<name>/k8s/` – the image pinned by that digest, the harness's port, `env`,
+`replicas`, `resources`, `data_size` and `ingress` – and publishes them like every change of the project
+(a commit `Kubernetes objects for <image>@<short digest>`). The folder has one file per object in apply order,
+named `<nn>-<kind>-<name>.yaml` (for example `03-deployment-bot.yaml`), and a generated `README.md` (do not edit:
+what the folder is, the image and the build it comes from, how to apply it and the one-time preparation).
+The BUILD tab and the inspector show "Kubernetes objects: build/<name>/k8s/ (n files)" with a button that opens the
+README in the file editor. Secrets are never in these files: the server token and every variable only
+*referenced* from OpenBao.
+
+The studio reads the namespace, the agent's configuration and the callers from the cluster of your kubeconfig. If
+the agent is **not prepared** there yet (no namespace made by `grauwolf-k8-ops agent add <name>`) or the cluster
+cannot be read, it renders with defaults – namespace = the harness name, the default configuration, an empty
+`grauwolf-callers` – and says so in the README and in the build log; build again after the preparation to render
+from the real state. If a setting cannot be rendered, only the README is written, with the reason. If Kaniko's
+log has no digest line, no objects are written and the log says why. None of this ever turns a successful build into
+a failed one. *Generate project* removes `build/<name>/` including `k8s/`; the next build writes it again. In a
+workspace without a project repository the folder is written but not committed – commit it before the next
+build, which refuses a project with uncommitted changes.
+
+**Deploy and the KUBERNETES tab.** After a successful build **Deploy** (step ③ of the pipeline bar, the menus and the command *Deploy harness*) applies the same objects as `build/<name>/k8s/` to the
+cluster – rendered fresh from the cluster's facts, with exactly the image `<repository>@sha256:<digest>` of the
+harness's latest successful build – and opens the **KUBERNETES** tab of the bottom panel. Deploy is enabled only
+for a harness with a successful build that has a digest, and while no deploy of it runs. The tab shows the harness,
+the image, the namespace and the state; every object with a mark (`+` created, `~` updated, `=` unchanged,
+`−` deleted); a live rollout box (ready 1/1, each pod with its phase, restarts and waiting reason such as
+`ImagePullBackOff`); and the full log, including the recent Events of the pods, that follows the end like the BUILD
+log (*Jump to end*); all of this is the **Last deploy** of the harness's row. The tab label has a blue dot while a deploy
+runs and a red one after a failed or timed-out last deploy. A deploy ends *succeeded* (the pod is ready and `/health` answers), *failed* (an object was refused, a pod
+cannot start – `ImagePullBackOff`, `CrashLoopBackOff` – or `/health` is not ok) or *timed out* (five minutes).
+
+**The KUBERNETES tab is an overview of the cluster.** Besides the deploy it shows *every agent in the workspace's
+cluster* – every namespace that `agent add` made – as a table: **Agent** (its name in the cluster, and the harness of
+this workspace it belongs to), **Namespace**, **Owner** (*this project*, another project with the owner in the tooltip, or
+*unmarked*), **Image** (the short digest, the full reference on hover), **Ready** (`1/1`, green when ready, amber while it
+starts, red when a pod crashes), **Pods** (one line per pod, e.g. `acme-656c964f97-cnf45: Running, 0 restarts`, the
+waiting reason such as `CrashLoopBackOff` in red), **Ingress** (a link, `https` when it has TLS), **Age** and the
+**Actions**. The list is read again every 10 seconds while the tab is shown, and with *Refresh*; *only this workspace* shows
+just the agents of this project. **Logs** expands the row: the last 500 lines of a pod (a select when there are several),
+*Follow* streams new lines, *Previous container* shows the log before a restart. For an agent of one of your harnesses the
+expanded row also has **Last deploy** (the objects, the rollout and the deploy log shown below), and **Deploy** starts the
+deploy of that harness; the pipeline bar's Deploy shows the tab with the row expanded. **Undeploy** asks first and then
+removes what `agent deploy` made – Deployment, Service, Ingress, the agent's file ConfigMap and the egress policy – exactly as
+`grauwolf-k8-ops agent undeploy`; the identity, the OpenBao role and secrets, the namespace, the callers and the data volume
+stay, so Deploy brings the agent back. An agent that belongs to another project is undone only by **Take over and undeploy**,
+which asks twice. The tab label has a blue dot while a deploy runs and a red one when an agent of this workspace is not ready
+or crashes.
+
+**The name in the cluster and the owner.** Build and Deploy name the agent in the cluster as `agent add` does
+([chapter 13](13-setting-up-a-cluster.md#the-agents-name-in-the-cluster-and-its-owner)): the harness's `cluster_name`,
+else `[harness] name_prefix` of the workspace's `grauwolf.toml` and the harness name; the *Cluster name* and *Namespace*
+fields of the harness inspector set the first and the namespace. The image and `build/<name>/` keep the harness name.
+
+**Resources, Ingress and egress.** Without *CPU* and *Memory* the pod gets the defaults of an idle agent (requests 50m and
+64Mi, memory limit 256Mi, no CPU limit; [chapter 13](13-setting-up-a-cluster.md#running-an-agent)). There is no Ingress
+unless the harness has an *Ingress host*: the agent is then reachable inside the cluster only. The checkbox *Restrict egress
+(NetworkPolicy)* (`egress: true`) adds the NetworkPolicy `grauwolf-egress` to Deploy and to `build/<name>/k8s/`, derived from
+the spec tree exactly as `agent deploy --egress` does ([limiting egress](13-setting-up-a-cluster.md#limiting-what-an-agent-may-reach-egress)),
+with the studio machine's DNS resolver and the cluster's Services; if the policy cannot be derived (the root spec is missing
+or unreadable, a bad `env`), Deploy fails before anything is written and says why, and the `k8s/` folder has only its README.
+Deploy writes the annotation `grauwolf.io/owner` on the agent's namespace – the workspace's project repository and the
+harness file's path in the workspace – and refuses an agent that another owner deployed: the KUBERNETES tab shows
+*owned_elsewhere* with that owner and a **Take over** button. It asks for confirmation (the owner mark is replaced; identity,
+secrets and callers stay) and then deploys again. A workspace without a project repository has no owner: it may deploy to an
+unmarked agent, never to a marked one.
+
+Deploy is refused with a message: no cluster set up (the Kubernetes dialog opens), *no successful build with an image
+digest yet: build & push first*, or **not prepared** – the agent has no namespace with its labels, no configuration or
+no server token mapping. The tab then shows the command to copy, `grauwolf-k8-ops agent add <name>`: the studio
+never talks to OpenBao, so the OpenBao role and policy, the SPIFFE registration and the server token are made once
+by that command. One deploy of a harness runs at a time.
+
+**The last run stays.** The pipeline bar and the BUILD and KUBERNETES tabs always show the last Generate project, Build &
+push and Deploy of each harness, also after the studio was restarted or in a new browser session: the studio keeps them
+in its own data folder (`history/<workspace id>/` next to `keys.json`, never in the workspace, so nothing reaches git or
+the published project) with the log of the build and the events of the deploy (the last 5000 lines). Deploy works after a
+restart with the image of the last successful build, even if a later build failed. A build or deploy that was running when
+the studio stopped shows as **! interrupted**: the Kaniko Job or the rollout may have continued in the cluster, but the
+studio does not follow it any more – build or deploy again to get a result. The history belongs to the harness file's
+path (renaming the file starts a new one) and is deleted with the workspace.
 
 ## The screen
 
@@ -421,7 +621,7 @@ kinds of the catalog and the structural ones), which add a node in the middle of
     condition, for a resource its part of the spec.
   - **Files** – the files the selection refers to, with **Open** or **Create from template**.
   - **JSON** – the selection's JSON, read only, with *Edit in the JSON view*.
-- **Bottom panel** with four tabs, each with a count:
+- **Bottom panel** with five tabs, most with a count:
   - **RUN** – the run panel: input, transcript, approvals, usage, budget, Stop and chat, and the
     history of the spec's runs (next section). RUN, EVENTS and TOOLS always show the run of the
     spec whose tab is active.
@@ -433,6 +633,7 @@ kinds of the catalog and the structural ones), which add a node in the middle of
   - **PROBLEMS** – the validation of the shown spec. A click on a problem selects its node or edge
     on the flow, or opens the JSON view at the problem's place.
   - **TOOLS** – the tool calls of the run, folded; unfolded they show arguments and result.
+  - **BUILD** – the build and push of the selected harness (without a selected harness, the most recent build of the workspace) with its header and the full log. The log follows the end while the build runs; scroll up to stop it and press *Jump to end* to follow again. The tab shows a blue dot while a build runs and a red one when the last build failed or timed out.
 
   Drag the panel's top edge to resize it (the height is remembered in the browser); the chevron at
   the right – or a click on the active tab – collapses it to its tab row.
@@ -466,7 +667,7 @@ second list goes back. Esc closes the palette; while it is open, the keyboard st
 | Switch view: Overview / Flow / JSON | | the switch of the spec tab |
 | Open file… / Open workspace… | | opens a file of the workspace / switches the workspace |
 | Close the tab | | closes the shown tab (asking if it is unsaved) |
-| Toggle the bottom panel, Show EVENTS / PROBLEMS / TOOLS | | the bottom panel |
+| Toggle the bottom panel, Show EVENTS / PROBLEMS / TOOLS / build log | | the bottom panel |
 | Toggle the side bar, Show Explorer / Palette / Search | | the side bar |
 | Toggle the inspector | | the inspector |
 
@@ -581,7 +782,11 @@ and edits it there.
 
 - **The tree** shows every file and folder of the workspace except hidden ones (`.git`,
   `.grauwolf`), `node_modules` and `target`, and without the layout files (`*.layout.json`), which
-  belong to their spec. Icons tell specs, tool code, skills and knowledge apart; files a spec refers to get the role of the reference (a knowledge source and the
+  belong to their spec. The studio's internal files are hidden as well: the generated harness
+  projects (`build/`), the `harnesses/` folder, every `*.harness.json`, `grauwolf.toml` and
+  `grauwolf.lock`. The eye icon next to *Reload* (or the command *Toggle internal files*) shows them,
+  dimmed, and hides them again; the choice is remembered in the browser. Internal files still open
+  from elsewhere (for example *Open README* of a build). Icons tell specs, tool code, skills and knowledge apart; files a spec refers to get the role of the reference (a knowledge source and the
   documents in it, a skill folder).
 - **New spec, new file, new folder** – the three buttons above the tree; the new entry goes into the
   selected folder (or beside the selected file). A name ending in `.json` under *New spec* gets a
@@ -684,7 +889,8 @@ unless it names another one. Its tools:
 | `list_node_kinds`, `get_schema`, `validate` | the palette (node kinds, conditions, resource kinds), the spec format, the validation |
 | `add_node`, `remove_node`, `connect`, `disconnect`, `set_params`, `set_field` | the flow: nodes and edges, the parameters of a node, any field of the spec by JSON pointer |
 | `add_resource`, `remove_resource`, `move_node` | the overview: tools, MCP servers, agents, knowledge, memory, skills …, connected to their port of the agent; positions on the canvas |
-| `create_spec`, `write_file` | a new spec; a text file of the workspace (tool code, `SKILL.md` …) |
+| `create_spec`, `write_file`, `read_file`, `write_harness` | a new spec with a valid first flow and its layout; a text file of the workspace (tool code, `SKILL.md` …) written or read – the generated `build/` folder and hidden folders are refused; a harness file, checked against the harness format |
+| `list_workspace`, `describe_node_kind`, `describe_condition` | the inventory of the workspace (specs with their input and output types, tool files, MCP servers, skills, knowledge, harnesses); one node kind or condition in full |
 | `save_spec` | write the spec to disk |
 | `run_spec` | run the spec as **Run** does and wait for output, status and token usage |
 
@@ -788,6 +994,72 @@ If the layout file lacks some nodes (because you added them in the JSON), only t
 next to their neighbours, where they overlap nothing; the others keep their positions. The next save
 writes all positions. The routes of the edges are not saved: the studio works them out each time it
 draws.
+
+## The assistant
+
+The studio has an assistant that builds specs with an LLM: you write what you want, it edits the
+open spec through the same tools as an MCP client (previous section) – live on the canvas, as origin
+`assistant`, every batch one undo step – and may also create other specs, tool files, skills,
+knowledge files and harnesses inside the workspace. It uses the Anthropic (Claude), OpenAI
+(Codex/GPT) or Ollama API with the keys of the studio (*API keys*); its context is generated from the
+node catalog, the spec format, the workspace and the open spec, so it only uses what exists. At most
+40 tool calls per turn.
+
+**The panel.** The header button **Assistant** (or the command *Assistant*) opens a panel between the
+canvas and the inspector; the canvas stays visible and shows every change as it happens, the
+inspector keeps working. Drag its left edge to resize it; open state and width are remembered. At the
+top: the conversation (a list, and *+* for a new one; the last one is reopened), the provider and the
+model of the next message (*Make default* stores them for the studio; *Settings → Assistant…* sets the
+same default and shows whether the provider's key is set) and a chip naming the spec it works on – the
+one that is open. Enter sends, Shift+Enter starts a new line; while a turn runs the input is disabled
+and **Stop** ends it (the edits made stay and can be undone).
+
+**Reload and restart.** If you reload the page, or leave the workspace and open it again, while the
+assistant is working, the panel shows that turn again: what happened so far, approvals that still
+wait (answerable here, also when the studio is open in several tabs – a decision made in one tab
+shows in the others), **Stop**, and then the rest live; **Send** stays disabled until it ends. Undo
+of an edit seen this way works only if this page recorded the change in EVENTS, otherwise the button
+is disabled and says why. If the studio itself restarted while a turn ran, the turn is gone and
+your message shows "Interrupted: this message was not answered (the studio restarted or the turn was lost)."; send it
+again. A message the studio refuses to start (for example because two runs are running already) is not stored, so sending it again leaves it in the conversation once.
+
+**What the chat shows,** per turn and in order: the model's tool calls (folded; open one for its
+arguments and result), each edit with an **Undo** button, files it created or wrote (a click opens
+them), the validation result, saves, notices and errors, then its answer as plain text and the tokens
+used. Undo takes back exactly that batch through the same path as *Undo* in EVENTS, so your later
+changes stay; if a later change touched the same place, or this page did not see the change (the spec
+was opened afterwards or reloaded), the button is disabled and says why – use *Undo* in the header then.
+
+**Approvals.** The assistant works on your files only with your agreement, which the studio enforces:
+*save_spec*, *write_harness* (the studio then regenerates the harness's project and **pushes it to
+GitHub**) and writing over an **existing** file stop the turn with a card in the chat that names what
+will happen and the path, and **show the change as a diff** (the file on disk against exactly the text that would be written; added lines green, removed lines red, a few unchanged lines around them, long unchanged parts folded; "new file" when there is no old content). A file over 256 KiB or one that is not text is not shown – the card says so, and you can still approve. The approval covers what you saw: if the file or the working copy changes before you answer, the call is refused and the assistant has to ask again. **Approve** runs it, **Refuse** tells the model you refused. The diff is only shown while the turn waits; a reopened conversation keeps the path, the label and your decision, not the texts. New files need
+no approval (they are announced), and unsaved edits stay in the working copy until you save. The
+assistant never changes `grauwolf.toml` or `grauwolf.lock` (the tool policy, the credential mapping)
+and does not write specs or layouts as plain files; hidden folders and `build/` are refused.
+
+**What the studio keeps of a conversation.** The conversation you reopen (in the studio's data folder,
+mode 0600, never in the workspace) holds your messages and the assistant's answers, the names and
+labels of what it did (tool names, paths, ids, short arguments, validation results, errors) and your
+decisions on approvals. It does **not** hold the content it wrote or read: a long or content-bearing
+argument (such as the text of `write_file` or a harness) and the result of a read show as
+"[1234 characters not stored]", an approval keeps no diff, and an edit keeps no undo data (a past
+turn's *Undo* works through EVENTS as described above). Conversations stored by an earlier studio
+are cut the same way when they are opened and written back with the next message. The model's own
+history – what is sent to the provider again with every message, including its tool arguments and
+results – is kept separately in the data folder (`assistant/<workspace>/llm/`, mode 0600) and is
+not changed by this; deleting the workspace deletes both.
+
+**What leaves your machine.** The content of the workspace – the open spec, and the specs and files the
+assistant reads – is sent to the chosen provider (the panel says so); Ollama stays local.
+
+The API (see the OpenAPI description): `GET`/`PUT /api/v1/assistant/settings` (provider and model,
+studio-wide), `GET`/`POST /api/v1/workspaces/{id}/assistant/conversations` (the last conversation
+first), `GET …/conversations/{cid}`, `POST …/conversations/{cid}/messages` (starts a turn),
+`GET …/assistant/turns/{turn_id}/events` (server-sent events: text, tool calls, edits with their
+undo, approvals, validation, usage), `POST …/assistant/turns/{turn_id}/approvals/{approval_id}` with
+`{ "approve": true|false }` and `POST …/assistant/turns/{turn_id}:stop`. Conversations are kept per
+workspace in the studio's data folder, never in the workspace.
 
 ## Limits
 

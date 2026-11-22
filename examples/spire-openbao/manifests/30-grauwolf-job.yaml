@@ -1,7 +1,7 @@
 # A Job that resolves one mapped variable through OpenBao with the pod's SPIFFE identity and
 # prints only "resolved <VAR> from openbao (N bytes)". The image comes from a private registry:
-# set GRAUWOLF_IMAGE (env.sh) and create the pull secret `registry-agentswork` in the namespace:
-#   kubectl -n agents create secret docker-registry registry-agentswork \
+# set GRAUWOLF_IMAGE (env.sh) and create the pull secret `registry-credentials` in the namespace:
+#   kubectl -n agents create secret docker-registry registry-credentials \
 #     --docker-server=<registry> --docker-username=<user> --docker-password=<token>
 apiVersion: v1
 kind: ServiceAccount
@@ -47,7 +47,7 @@ spec:
         runAsGroup: 65532
         seccompProfile: { type: RuntimeDefault }
       imagePullSecrets:
-        - name: registry-agentswork
+        - name: registry-credentials
       containers:
         - name: grauwolf
           image: ${GRAUWOLF_IMAGE}

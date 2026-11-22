@@ -54,8 +54,8 @@ Google archived Kaniko in June 2025; maintained forks continue it – Chainguard
   decides what may be built (committed and pushed, remote `origin`).
 - **Studio** (`grauwolf-studio`, `builds.rs`, `build_api.rs`, `kubernetes.rs`, `cluster_api.rs`): the kubeconfig and the registry
   and git credentials are stored like the API keys and never shown again; a build is started with
-  `POST …/harnesses/{path}:build`, kept in memory (state `running`, `succeeded`, `failed`, `timed_out`,
-  `error`), its log is read and streamed as server-sent events; a second build of a harness is refused while one
+  `POST …/harnesses/{path}:build`, kept in memory while it runs and written to the history (below) at every state change (state `running`, `succeeded`, `failed`, `timed_out`,
+  `error`, `interrupted`), its log is read and streamed as server-sent events; a second build of a harness is refused while one
   runs. The namespace carries `app.kubernetes.io/managed-by: grauwolf-studio`; its Secrets are
   `grauwolf-studio-registry` and `grauwolf-studio-git`.
 - **Without the studio** (`grauwolf-k8-ops`, `src/build.rs`): `agent build --harness <file>` does the same
@@ -66,7 +66,10 @@ Google archived Kaniko in June 2025; maintained forks continue it – Chainguard
   exist; `build secret registry|git <name>` makes them from a token read from stdin or a hidden prompt.
   Everything that can be checked (harness, source, image) is checked before the cluster is touched.
 
+- **History (2026-11-22, owner's request).** `history.rs`: per harness the last generation, build (with its log, last 5000 lines), last successful build with a digest and last deploy are written atomically to `<config dir>/history/<workspace id>/<harness path encoded>.json` (outside the workspace; log writes of a running build at most every 2 s plus once at the end) and served by `GET …/harnesses/{path}/history`. After a restart a record that says `running` becomes `interrupted` ("the studio restarted while this ran"; the Job or rollout may go on in the cluster). `:deploy` falls back to the last successful build of the history; `GET /builds/{id}` and its events replay a recorded build.
+
 ## Open points
+- Builds persisted (2026-11-22). Reattaching to a Kaniko Job that was running when the studio stopped (and to a rollout) is a later step: such a run is only marked `interrupted`.
 - Deploying the built image from the studio (`agent deploy --harness`) – the next step after this.
 - The git token and registry credentials per workspace or per studio.
 - Whether the studio checks that the builder image is pullable before a build.

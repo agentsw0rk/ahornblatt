@@ -654,6 +654,100 @@ fn harness_generate_writes_the_project_into_a_folder_named_after_the_harness() {
     assert!(project.join("app").is_dir());
 }
 
+/// Runs `harness generate` in a harness workspace whose `grauwolf.toml` has `harness_section`.
+fn generate_with_config(
+    name: &str,
+    harness_section: &str,
+) -> (ExitCode, String, std::path::PathBuf) {
+    let dir = grauwolf_test::TestDir::new(name);
+    let harness = harness_workspace(&dir);
+    std::fs::write(dir.join("grauwolf.toml"), harness_section).unwrap();
+    let build = dir.join("build");
+    let (code, output) = grauwolf(&[
+        "harness",
+        "generate",
+        &harness,
+        "--out-dir",
+        build.to_str().unwrap(),
+    ]);
+    let toml = dir.join("grauwolf.toml");
+    let text = if code == ExitCode::SUCCESS {
+        std::fs::read_to_string(build.join("support-bot/Dockerfile")).unwrap()
+    } else {
+        output
+            .stderr()
+            .replace(&toml.display().to_string(), "<toml>")
+    };
+    // Keep the directory alive for the caller's assertions on the text only.
+    std::mem::forget(dir);
+    (code, text, build)
+}
+
+#[test]
+fn harness_generate_takes_the_builder_image_from_grauwolf_toml() {
+    let (code, dockerfile, _) = generate_with_config(
+        "harness-builder-image",
+        "[harness]\nbuilder_image = \"registry.example.com/grauwolf-builder:0.1.0\"\n",
+    );
+
+    assert_eq!(code, ExitCode::SUCCESS, "{dockerfile}");
+    assert!(
+        dockerfile.contains("FROM registry.example.com/grauwolf-builder:0.1.0 AS build"),
+        "{dockerfile}"
+    );
+}
+
+#[test]
+fn harness_generate_keeps_the_default_builder_image_without_an_entry() {
+    let (code, dockerfile, _) = generate_with_config(
+        "harness-default-builder",
+        "[harness]\nregistry = \"r.example\"\n",
+    );
+
+    assert_eq!(code, ExitCode::SUCCESS, "{dockerfile}");
+    assert!(
+        dockerfile.contains(&format!(
+            "FROM ghcr.io/agentsw0rk/grauwolf-builder:{} AS build",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{dockerfile}"
+    );
+}
+
+#[test]
+fn harness_generate_refuses_a_registry_with_a_url_scheme() {
+    let (code, error, build) = generate_with_config(
+        "harness-registry-scheme",
+        "[harness]\nregistry = \"https://registry.example.com\"\n",
+    );
+
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        error.starts_with(
+            "<toml>: [harness] registry has no scheme: write registry.example.com without https://"
+        ),
+        "{error}"
+    );
+    assert!(!build.exists());
+}
+
+#[test]
+fn harness_generate_refuses_a_builder_image_with_a_url_scheme() {
+    let (code, error, build) = generate_with_config(
+        "harness-builder-scheme",
+        "[harness]\nbuilder_image = \"https://registry.example.com/grauwolf-builder:0.1.0\"\n",
+    );
+
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        error.starts_with(
+            "<toml>: [harness] builder_image has no scheme: write registry.example.com/grauwolf-builder:0.1.0 without https://"
+        ),
+        "{error}"
+    );
+    assert!(!build.exists());
+}
+
 #[test]
 fn harness_generate_replaces_the_previous_project_completely() {
     let dir = grauwolf_test::TestDir::new("harness-regenerate");

@@ -1,6 +1,8 @@
 //! A kubeconfig given as text, e.g. pasted into grauwolf studio (ADR-0129 B1): which contexts it
 //! offers, without connecting.
 
+use crate::error_text::with_causes;
+
 /// The contexts of a kubeconfig, each with the server of its cluster, and its current context.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KubeconfigContexts {
@@ -11,7 +13,7 @@ pub struct KubeconfigContexts {
 /// Reads the contexts of the kubeconfig `text`; an error when it is no kubeconfig.
 pub fn kubeconfig_contexts(text: &str) -> Result<KubeconfigContexts, String> {
     let file = kube::config::Kubeconfig::from_yaml(text)
-        .map_err(|error| format!("not a kubeconfig: {error}"))?;
+        .map_err(|error| format!("not a kubeconfig: {}", with_causes(&error)))?;
     let server_of = |cluster: &str| {
         file.clusters
             .iter()

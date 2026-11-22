@@ -23,7 +23,10 @@ pub use code::{
 pub use for_each::{ForEachBody, ForEachOnError, ForEachParams, MAX_PARALLEL_LIMIT};
 pub use git::{GitRef, GitSource, GitSourceProblem};
 pub use grauwolf_graph::{FINISH, START};
-pub use harness::{Harness, SUPPORTED_HARNESS_VERSION};
+pub use harness::{
+    ClusterIdentity, Harness, Ingress, Resources, SUPPORTED_HARNESS_VERSION, check_name_prefix,
+    is_host_name, is_quantity,
+};
 pub use namespace::{ToolCollision, ToolEntry, ToolNamespace, ToolOrigin};
 pub use oci::{OciReference, is_sha256_digest};
 

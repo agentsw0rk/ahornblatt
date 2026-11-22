@@ -200,6 +200,11 @@ impl<T: Transport> Bao<T> {
 
     /// `auth/token/lookup-self`: the policies of the token in use (`root`, `default`, ...).
     pub async fn token_policies(&self) -> Result<Vec<String>, BaoError> {
+        Ok(self.token_info().await?.policies)
+    }
+
+    /// `auth/token/lookup-self`: the policies and the remaining lifetime of the token in use.
+    pub async fn token_info(&self) -> Result<TokenInfo, BaoError> {
         let response = self
             .call(
                 "look up the token",
@@ -210,17 +215,20 @@ impl<T: Transport> Bao<T> {
             )
             .await?;
         let body = json(&response)?;
-        Ok(body
-            .pointer("/data/policies")
-            .and_then(Value::as_array)
-            .map(|policies| {
-                policies
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(TokenInfo {
+            policies: body
+                .pointer("/data/policies")
+                .and_then(Value::as_array)
+                .map(|policies| {
+                    policies
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            ttl_seconds: body.pointer("/data/ttl").and_then(Value::as_u64),
+        })
     }
 
     /// `auth/token/create`: a token with exactly the policy `policy` (not `default`), valid for
@@ -704,6 +712,14 @@ pub fn jwt_role(audience: &str, subject: &str, policy: &str) -> Value {
         "token_policies": [policy],
         "token_ttl": 3600,
     })
+}
+
+/// What `auth/token/lookup-self` says about the token in use (never the token itself).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenInfo {
+    pub policies: Vec<String>,
+    /// The remaining lifetime in seconds; `0` for a token that does not expire (root).
+    pub ttl_seconds: Option<u64>,
 }
 
 /// A policy that only reads the KV v2 secrets below `prefix` in `mount`.

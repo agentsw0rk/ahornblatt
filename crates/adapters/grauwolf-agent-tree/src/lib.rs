@@ -14,7 +14,7 @@ mod tree;
 
 pub use build::build_tools;
 pub use grauwolf_generator::CompanionKind;
-pub use harness::harness_registry;
+pub use harness::{HarnessConfig, harness_config, harness_registry};
 pub use skills::{check_local, replace_with_dir};
 pub use spec_file::{
     FileReference, ReferenceKind, file_references, read_spec, resolve_code_file,
