@@ -105,3 +105,5 @@ Ollama `qwen3.5:9b` (`OLLAMA_THINK=false`), `grauwolf spec run examples/specs/to
   (`for_each_item_starting` index 2 only) and finished the flow.
 - With the budget at 300 the summarizer step failed on the same shared counter (326 of 300), as
   intended: a flow cannot exceed the budget of the run.
+
+- A2A: the same comparison applies to `harness:<name>` entries against the target's root spec, plus the text-only rule of an A2A call (ADR-0128, note "H13 type check").

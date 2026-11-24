@@ -50,7 +50,11 @@ pub struct AgentLoader {
     chat_api: bool,
     mcp_tools_observer: Option<McpToolsObserver>,
     skipped_tool_report: Option<SkippedToolReport>,
+    notice: Option<Notice>,
 }
+
+/// Where the loader says what it did on its own (the `harness:` references that run locally).
+pub type Notice = Arc<dyn Fn(&str) + Send + Sync>;
 
 impl AgentLoader {
     /// Loader that builds tool code with `builder`; user tools talk via the console.
@@ -72,7 +76,15 @@ impl AgentLoader {
             chat_api: false,
             mcp_tools_observer: None,
             skipped_tool_report: None,
+            notice: None,
         }
+    }
+
+    /// Hands the lines the loader reports (a `harness:<name>` reference that runs locally as a
+    /// sub-agent, ADR-0128 H13) to `notice` instead of stderr.
+    pub fn with_notice(mut self, notice: Notice) -> Self {
+        self.notice = Some(notice);
+        self
     }
 
     /// A loader for the sub-agents of an agent provisioned with `options` (generated code): its
@@ -207,7 +219,7 @@ impl AgentLoader {
         // its sub-agents and the provisioned agent read the variables through them.
         let loader = self.with_credentials(file)?;
         let run = loader
-            .prepare_tree(crate::agent_tree::read(file), true)
+            .prepare_tree(crate::agent_tree::read_for_run(file), true)
             .await?;
         loader.build_node(&run, 0, sink).await
     }
@@ -369,6 +381,9 @@ impl AgentLoader {
                     Arc::clone(provisioned),
                 ))
             }
+            Child::Harness { name, harness } => Err(format!(
+                "sub-agent '{name}': `harness:{harness}` cannot be resolved outside a workspace"
+            )),
             Child::Remote { name, url } => {
                 let headers = parent.agent_tools[name]
                     .headers
@@ -412,6 +427,7 @@ impl AgentLoader {
         resolve_root: bool,
     ) -> Result<Arc<TreeRun>, String> {
         let mut tree = tree.map_err(|errors| errors.to_string())?;
+        crate::agent_tree::refuse_harness_references(&tree)?;
         let config = crate::config::RegistryConfig::from_env(&*self.env);
         tree.resolve(&ResolveOptions {
             builder: &self.builder,
@@ -423,6 +439,12 @@ impl AgentLoader {
         .await?;
         for warning in tree.warnings() {
             eprintln!("{warning}");
+        }
+        for note in tree.notes() {
+            match &self.notice {
+                Some(notice) => notice(note),
+                None => eprintln!("{note}"),
+            }
         }
         let loaded = (0..tree.nodes().len()).map(|_| OnceCell::new()).collect();
         Ok(Arc::new(TreeRun { tree, loaded }))

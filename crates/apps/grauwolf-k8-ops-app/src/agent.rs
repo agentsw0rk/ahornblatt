@@ -29,6 +29,7 @@ pub async fn run(
             namespace,
             pull_secret,
         } => {
+            let harness_file = harness.clone();
             let (name, namespace, owner) = match (harness, name) {
                 (Some(file), _) => {
                     let harness = crate::harness::read(&file)?;
@@ -45,6 +46,7 @@ pub async fn run(
                 (None, Some(name)) => (name, namespace, owner),
                 (None, None) => unreachable!("clap requires a name or --harness"),
             };
+            let agent = name.clone();
             add_agent(
                 services,
                 io,
@@ -56,8 +58,11 @@ pub async fn run(
                     adopt,
                 },
             )
-            .await
-            .map(|()| 0)
+            .await?;
+            if let Some(file) = harness_file {
+                crate::grants::after_add(services, io, &agent, &file).await;
+            }
+            Ok(0)
         }
         AgentCommand::List { json } => list(services, io, json).await.map(|()| 0),
         AgentCommand::Remove {
@@ -137,6 +142,7 @@ pub async fn run(
                 .map(|file| crate::harness::read(&file).map(|read| (file, read)))
                 .transpose()?;
             let mut placement = None;
+            let harness_file = harness.as_ref().map(|(file, _)| file.clone());
             // The harness's `egress` is the one source of the switch (decision 6).
             let harness_egress = harness.as_ref().is_some_and(|(_, harness)| harness.egress);
             if harness_egress && egress {
@@ -184,6 +190,16 @@ pub async fn run(
                 ),
                 (None, Some((file, harness))) => {
                     let placed = crate::harness::place(&file, &harness)?;
+                    // The workspace's Ollama address joins the env of a spec tree that uses
+                    // Ollama (ADR-0128 H14).
+                    let (harness, ollama) =
+                        grauwolf_agent_deploy::ollama::for_harness_file(&harness, &file)?;
+                    if ollama == grauwolf_agent_deploy::ollama::OllamaHost::Missing {
+                        io.error(&format!(
+                            "warning: {}",
+                            grauwolf_agent_deploy::ollama::MISSING
+                        ));
+                    }
                     let agent = placed.identity.name.clone();
                     placement = Some(placed);
                     // Without an image, the default of the workspace's registry (ADR-0128 H7).
@@ -287,6 +303,7 @@ pub async fn run(
                 adopt,
                 owner: placement.as_ref().and_then(|p| p.owner.clone()),
                 namespace: placement.map(|p| p.identity.namespace),
+                harness: harness_file,
             };
             deploy::deploy(services, io, options).await
         }

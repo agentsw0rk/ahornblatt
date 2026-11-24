@@ -15,6 +15,8 @@
 
 `commit_folder(dir, folder, message, author_name, author_email) -> Result<Option<String>, String>`: stages every change below `folder` (relative to the clone's root; new, changed and deleted files) and nothing else (the index is first reset to the last commit), commits on the current branch (an unborn branch gets its first commit) and returns the commit id, `None` when the folder's tree did not change.
 
+`last_commit_of_folder(dir, folder, limit) -> Option<(commit, seconds)>`: the newest commit of the current branch that changed `folder` (local read only; `None` if the folder is not in `HEAD`'s tree or no commit within `limit` changed it).
+
 `push(dir, branch, Option<&Credentials>) -> Result<(), String>`: pushes `refs/heads/<branch>` to `origin` (credentials through the transport's settings, like `ensure_project_clone`); a refusal (non fast-forward, rejected by the server) is an error with libgit2's or the server's message. libgit2 moves `refs/remotes/origin/<branch>` to the pushed commit, so `build_source` accepts the folder afterwards.
 
 ## Purpose

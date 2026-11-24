@@ -17,6 +17,9 @@ pub struct HarnessConfig {
     /// `name_prefix`: put in front of a harness's `name` to give its name in the cluster
     /// (ADR-0128 H12); checked by `grauwolf_spec::check_name_prefix`.
     pub name_prefix: Option<String>,
+    /// `ollama_host`: the address of the Ollama server for deployed agents (ADR-0128 H14), a URL;
+    /// checked by `grauwolf_spec::check_ollama_host`.
+    pub ollama_host: Option<String>,
     /// The folder of the `grauwolf.toml` that was read: the workspace root of the owner's
     /// harness path (H12). `None` without a file.
     pub root: Option<PathBuf>,
@@ -62,7 +65,17 @@ pub fn harness_config(harness_file: &Path) -> Result<HarnessConfig, String> {
         grauwolf_spec::check_name_prefix(prefix)
             .map_err(|message| fail(format!("[harness] name_prefix {message}")))?;
     }
+    let ollama_host = match section.and_then(|section| section.get("ollama_host")) {
+        None => None,
+        Some(toml::Value::String(value)) => {
+            grauwolf_spec::check_ollama_host(value)
+                .map_err(|message| fail(format!("[harness] ollama_host {message}")))?;
+            Some(value.clone())
+        }
+        Some(_) => return Err(fail("[harness] ollama_host must be text".to_owned())),
+    };
     Ok(HarnessConfig {
+        ollama_host,
         registry: read("registry")?,
         builder_image: read("builder_image")?,
         name_prefix,

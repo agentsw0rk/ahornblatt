@@ -60,6 +60,7 @@ pub fn run(
             };
             let tree =
                 grauwolf_host::agent_tree::read(file).map_err(|errors| errors.to_string())?;
+            grauwolf_host::agent_tree::refuse_harness_references(&tree)?;
             if tool_sources {
                 if check {
                     return Err(

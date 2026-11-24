@@ -7,6 +7,7 @@ pub mod agent;
 pub mod caller_spec;
 pub mod callers;
 pub mod doctor;
+pub mod grants;
 pub mod hcl;
 pub mod netpol_check;
 pub mod overview;

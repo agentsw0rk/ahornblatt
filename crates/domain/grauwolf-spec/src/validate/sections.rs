@@ -88,6 +88,7 @@ impl Rules<'_> {
                 &agent_tool.headers,
                 errors,
             );
+            check_harness_reference(&path, agent_tool, errors);
             if !is_snake_case_identifier(name) {
                 errors.push(ValidationError {
                     path,
@@ -356,6 +357,15 @@ fn trust_domain_problem(domain: &str) -> Option<String> {
 }
 
 /// `spiffe://<trust domain>/<path>`; the path segments are not empty, not `.` or `..`.
+/// `/ns/<namespace>/sa/<name>`-like path of an `id_path`: a leading `/` and valid segments.
+fn id_path_problem(path: &str) -> Option<String> {
+    let Some(rest) = path.strip_prefix('/') else {
+        return Some(format!("'{path}' is not an ID path (it starts with '/')"));
+    };
+    spiffe_id_problem(&format!("spiffe://placeholder.invalid/{rest}"))
+        .map(|problem| problem.replace("spiffe://placeholder.invalid", ""))
+}
+
 fn spiffe_id_problem(id: &str) -> Option<String> {
     let Some(rest) = id.strip_prefix("spiffe://") else {
         return Some(format!(
@@ -384,6 +394,53 @@ fn spiffe_id_problem(id: &str) -> Option<String> {
 
 /// `auth` of a server or sub-agent (ADR-0109): only with `url`, not with an `Authorization`
 /// header, and a complete, valid `spiffe` section.
+/// The rules of `url: "harness:<name>"` that the spec alone can check (ADR-0128 H13).
+fn check_harness_reference(
+    path: &str,
+    agent_tool: &crate::AgentToolSpec,
+    errors: &mut Vec<ValidationError>,
+) {
+    let Some(reference) = agent_tool
+        .url
+        .as_deref()
+        .and_then(crate::parse_harness_reference)
+    else {
+        return;
+    };
+    let mut add = |pointer: String, kind: ValidationErrorKind| {
+        errors.push(ValidationError {
+            path: pointer,
+            kind,
+        });
+    };
+    if let Err(reason) = reference {
+        add(
+            format!("{path}/url"),
+            ValidationErrorKind::InvalidHarnessReference { reason },
+        );
+    }
+    if !agent_tool.headers.is_empty() {
+        add(
+            format!("{path}/headers"),
+            ValidationErrorKind::HarnessReferenceWithHeaders,
+        );
+    }
+    if let Some(auth) = &agent_tool.auth {
+        let spiffe = &auth.spiffe;
+        let plain = spiffe.mode() == SpiffeMode::Mtls
+            && spiffe.id.is_some()
+            && spiffe.ids.is_empty()
+            && spiffe.trust_domain.is_none()
+            && spiffe.id_path.is_none();
+        if !plain {
+            add(
+                format!("{path}/auth/spiffe"),
+                ValidationErrorKind::HarnessReferenceAuth,
+            );
+        }
+    }
+}
+
 fn check_auth(
     path: &str,
     auth: Option<&AuthSpec>,
@@ -432,7 +489,8 @@ pub(super) fn check_spiffe(
     let spiffe_path = format!("{base}/spiffe");
     let given = usize::from(spiffe.id.is_some())
         + usize::from(!spiffe.ids.is_empty())
-        + usize::from(spiffe.trust_domain.is_some());
+        + usize::from(spiffe.trust_domain.is_some())
+        + usize::from(spiffe.id_path.is_some());
     match spiffe.mode() {
         SpiffeMode::Mtls => {
             if given != 1 {
@@ -467,6 +525,9 @@ pub(super) fn check_spiffe(
     }
     for (index, id) in spiffe.ids.iter().enumerate() {
         invalid(format!("{spiffe_path}/ids/{index}"), spiffe_id_problem(id));
+    }
+    if let Some(path) = &spiffe.id_path {
+        invalid(format!("{spiffe_path}/id_path"), id_path_problem(path));
     }
     if let Some(domain) = &spiffe.trust_domain {
         invalid(

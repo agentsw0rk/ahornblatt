@@ -75,6 +75,9 @@ pub struct DeployOptions {
     pub adopt: bool,
     /// The namespace the harness names (`namespace`, else the cluster name); the agent must live there.
     pub namespace: Option<String>,
+    /// The harness file (`--harness`): its `harness:` references are granted after the deploy
+    /// (ADR-0128 H13).
+    pub harness: Option<PathBuf>,
 }
 
 /// The service's port without `--port` (`SERVER_PORT` of a generated service, ADR-0093).
@@ -578,6 +581,9 @@ pub async fn deploy(
         }
     };
     apply(cluster, namespace, agent, &objects, &skip, &mut say).await?;
+    if let Some(file) = &options.harness {
+        crate::grants::after_deploy(services, io, agent, file).await;
+    }
 
     io.line(&format!(
         "waiting for the rollout and /health (at most {} s)",

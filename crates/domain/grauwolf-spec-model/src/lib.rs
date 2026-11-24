@@ -24,8 +24,9 @@ pub use for_each::{ForEachBody, ForEachOnError, ForEachParams, MAX_PARALLEL_LIMI
 pub use git::{GitRef, GitSource, GitSourceProblem};
 pub use grauwolf_graph::{FINISH, START};
 pub use harness::{
-    ClusterIdentity, Harness, Ingress, Resources, SUPPORTED_HARNESS_VERSION, check_name_prefix,
-    is_host_name, is_quantity,
+    AgentToolTarget, ClusterIdentity, DEFAULT_MTLS_PORT, HARNESS_REFERENCE_PREFIX, Harness,
+    Ingress, Resources, SUPPORTED_HARNESS_VERSION, check_name_prefix, check_ollama_host,
+    is_host_name, is_quantity, parse_harness_reference,
 };
 pub use namespace::{ToolCollision, ToolEntry, ToolNamespace, ToolOrigin};
 pub use oci::{OciReference, is_sha256_digest};
@@ -268,6 +269,12 @@ pub struct SpiffeAuthSpec {
     /// The server may have any SPIFFE ID of this trust domain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust_domain: Option<String>,
+    /// The server's SPIFFE ID path (`/ns/<namespace>/sa/<name>`) in the trust domain of this
+    /// agent's own SVID: the runtime builds the exact ID from its own identity, without a
+    /// network call. Written by `harness:` resolution (ADR-0128 H13) where the trust domain is
+    /// not known when the project is generated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id_path: Option<String>,
     /// Audience of the JWT-SVID; required with `mode: "jwt"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience: Option<String>,

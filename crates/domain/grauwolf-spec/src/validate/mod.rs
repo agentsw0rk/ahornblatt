@@ -204,7 +204,7 @@ pub enum ValidationErrorKind {
     #[error("`auth` and an `Authorization` header exclude each other")]
     AuthWithAuthorizationHeader,
     /// `auth.spiffe` in mode `mtls` without `id`, `ids` or `trust_domain`, or with more than one.
-    #[error("`auth.spiffe` needs exactly one of `id`, `ids` and `trust_domain`")]
+    #[error("`auth.spiffe` needs exactly one of `id`, `ids`, `trust_domain` and `id_path`")]
     SpiffeMatch,
     /// `auth.spiffe` with `mode: "jwt"` without `audience`.
     #[error("`auth.spiffe` with mode `jwt` needs an `audience`")]
@@ -232,6 +232,19 @@ pub enum ValidationErrorKind {
     /// `use_token` together with `auth` of the git tools (ADR-0110).
     #[error("`use_token` and `auth` exclude each other: the identity replaces `GIT_TOKEN`")]
     GitTokenWithAuth,
+    /// `url: "harness:<name>"` without a usable harness name (ADR-0128 H13).
+    #[error("invalid harness reference: {reason}")]
+    InvalidHarnessReference { reason: String },
+    /// `headers` on a `harness:` reference.
+    #[error(
+        "`headers` do not apply to a `harness:` reference: the call is authenticated by the workload identity"
+    )]
+    HarnessReferenceWithHeaders,
+    /// `auth.spiffe` on a `harness:` reference other than the plain `id`.
+    #[error(
+        "with a `harness:` reference `auth.spiffe` may only give the target's `id` (mTLS); leave `auth` out to derive it"
+    )]
+    HarnessReferenceAuth,
     /// A sub-agent does not name exactly one of `spec` and `url`.
     #[error("sub-agent needs exactly one of `spec` (local) and `url` (remote, A2A)")]
     AgentToolSource,

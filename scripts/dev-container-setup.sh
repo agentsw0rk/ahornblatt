@@ -61,7 +61,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 # 1. C toolchain
 if $apt || $check; then
   if command -v cc >/dev/null 2>&1 && command -v pkg-config >/dev/null 2>&1; then
-    S_C="ok ($(cc --version | head -1))"
+    S_C="ok ($(cc --version | sed -n '1p'))"
   elif $check || ! $apt; then
     S_C="missing: install with sudo apt-get install -y build-essential pkg-config"; note_missing
   elif ! sudo -n true 2>/dev/null && [ ! -t 0 ]; then
@@ -72,7 +72,7 @@ if $apt || $check; then
   else
     echo "C toolchain: installing build-essential and pkg-config (sudo)"
     if sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential pkg-config; then
-      S_C="ok ($(cc --version | head -1))"
+      S_C="ok ($(cc --version | sed -n '1p'))"
     else
       S_C="missing: apt-get failed (network?)"; note_missing
     fi
@@ -87,7 +87,7 @@ rust_ready() {
     && rustup run "$TOOLCHAIN" rustc --version >/dev/null 2>&1 \
     && rustup run "$TOOLCHAIN" cargo fmt --version >/dev/null 2>&1 \
     && rustup run "$TOOLCHAIN" cargo clippy --version >/dev/null 2>&1 \
-    && rustup target list --installed --toolchain "$TOOLCHAIN" 2>/dev/null | grep -qx wasm32-unknown-unknown
+    && rustup target list --installed --toolchain "$TOOLCHAIN" 2>/dev/null | grep -x wasm32-unknown-unknown >/dev/null
 }
 rust_state() { echo "ok ($(rustup run "$TOOLCHAIN" rustc --version), targets: $(rustup target list --installed --toolchain "$TOOLCHAIN" | tr '\n' ' '))"; }
 if ! $rust; then
@@ -161,7 +161,7 @@ lock_version() { # <lock key>
   fi
 }
 installed_version() { # <package>
-  sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$BINDINGS_DIR/node_modules/$1/package.json" 2>/dev/null | head -1
+  sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$BINDINGS_DIR/node_modules/$1/package.json" 2>/dev/null | sed -n '1p'
 }
 if ! $node; then
   S_BIND="skipped: $NODE_SKIP_WHY"

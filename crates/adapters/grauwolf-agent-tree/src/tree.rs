@@ -20,6 +20,7 @@ pub struct AgentTree {
     root_dir: PathBuf,
     nodes: Vec<AgentNode>,
     warnings: Vec<String>,
+    notes: Vec<String>,
 }
 
 /// One spec of the tree.
@@ -32,6 +33,8 @@ pub struct AgentNode {
     children: Vec<Child>,
     companions: Vec<PathBuf>,
     resolution: Option<Resolution>,
+    /// Entries of `agent_tools` whose `harness:` reference was resolved in `spec` (ADR-0128 H13).
+    linked: Vec<String>,
 }
 
 /// What the resolve phase made of a node (ADR-0115).
@@ -83,13 +86,18 @@ pub enum Child {
     Local { name: String, node: usize },
     /// A remote agent over A2A: a leaf with an address, no spec, no files.
     Remote { name: String, url: String },
+    /// A reference `harness:<harness>` that is not resolved (the read had no
+    /// [`ReadOptions::harness_links`]): a leaf like a remote agent, with no address yet.
+    Harness { name: String, harness: String },
 }
 
 impl Child {
     /// The name in `agent_tools`.
     pub fn name(&self) -> &str {
         match self {
-            Self::Local { name, .. } | Self::Remote { name, .. } => name,
+            Self::Local { name, .. } | Self::Remote { name, .. } | Self::Harness { name, .. } => {
+                name
+            }
         }
     }
 }
@@ -155,12 +163,37 @@ impl AgentTree {
         &self.nodes[index]
     }
 
+    /// The `harness:<name>` references that were not resolved (no [`ReadOptions::harness_links`]),
+    /// as the refusal for a program that runs or deploys a spec outside a workspace
+    /// (ADR-0128 H13): `<file>:<pointer>: …`, one per reference.
+    pub fn unresolved_harness_references(&self) -> Vec<String> {
+        self.nodes
+            .iter()
+            .flat_map(|node| {
+                node.children.iter().filter_map(move |child| match child {
+                    Child::Harness { name, harness } => Some(format!(
+                        "{}:/agent_tools/{}/url: `harness:{harness}` refers to a harness of a workspace and cannot be resolved outside a workspace: run, serve or deploy the agent through its harness (`grauwolf harness generate`); inside a workspace (a folder with a `*.harness.json` below the `grauwolf.toml` or git root) `spec run`, `serve` and the studio's Run use the target locally as a sub-agent",
+                        node.file.display(),
+                        grauwolf_spec::escape_pointer_token(name)
+                    )),
+                    _ => None,
+                })
+            })
+            .collect()
+    }
+
     /// The lockfile of the tree: `grauwolf.lock` next to the root spec. Its entries for tool
     /// packages and git skills of the root keep the keys they have in a lockfile of a spec alone;
     /// the entries of every other node carry the node's spec path relative to the root's
     /// directory in front: `<relative spec path>#<key>`, e.g. `agents/writer.json#git+…@v1`.
     pub fn lock_path(&self) -> PathBuf {
         self.nodes[0].base_dir().join(LOCKFILE)
+    }
+
+    /// What the read phase did that the user should see, one line each: the `harness:` references
+    /// that run locally as sub-agents (ADR-0128 H13, local runs).
+    pub fn notes(&self) -> &[String] {
+        &self.notes
     }
 
     /// The warnings of all nodes, as `warning: <file>:<pointer>: <message>`.
@@ -244,6 +277,12 @@ impl AgentNode {
             }
             document["skills"][skill.index] = entry;
         }
+        for name in &self.linked {
+            let tool = &self.spec.agent_tools[name];
+            document["agent_tools"][name]["url"] = serde_json::json!(tool.url);
+            document["agent_tools"][name]["auth"] =
+                serde_json::to_value(&tool.auth).map_err(|error| fail(&error))?;
+        }
         serde_json::to_string_pretty(&document)
             .map(|text| text + "\n")
             .map_err(|error| fail(&error))
@@ -266,6 +305,10 @@ pub struct ReadOptions {
     /// Check the local `skills` directories like loading them does (`SKILL.md`, names, sizes,
     /// symlinks).
     pub skill_dirs: bool,
+    /// The harnesses of the workspace: with them an `agent_tools` entry `harness:<name>` is
+    /// resolved to the target's address and SPIFFE ID in the tree (ADR-0128 H13); the files stay
+    /// as they are. `None`: the reference stays, as [`Child::Harness`].
+    pub harness_links: Option<crate::HarnessLinks>,
 }
 
 impl Default for ReadOptions {
@@ -274,6 +317,7 @@ impl Default for ReadOptions {
         Self {
             providers: None,
             skill_dirs: true,
+            harness_links: None,
         }
     }
 }
@@ -286,6 +330,7 @@ struct Reader<'a> {
     by_identity: HashMap<PathBuf, usize>,
     errors: Vec<String>,
     warnings: Vec<String>,
+    notes: Vec<String>,
 }
 
 impl<'a> Reader<'a> {
@@ -310,6 +355,7 @@ impl<'a> Reader<'a> {
             by_identity: HashMap::new(),
             errors: Vec::new(),
             warnings: Vec::new(),
+            notes: Vec::new(),
         })
     }
 
@@ -334,6 +380,7 @@ impl<'a> Reader<'a> {
                 root_dir: self.root_dir,
                 nodes: self.nodes,
                 warnings: self.warnings,
+                notes: self.notes,
             })
         } else {
             Err(ReadErrors {
@@ -414,12 +461,28 @@ impl<'a> Reader<'a> {
             children: Vec::new(),
             companions,
             resolution: None,
+            linked: Vec::new(),
         });
         chain.push(identity);
         let mut children = Vec::new();
         let mut signatures = std::collections::BTreeMap::new();
         for (name, tool) in &spec.agent_tools {
             match (&tool.spec, &tool.url) {
+                (None, Some(url)) if url.starts_with(grauwolf_spec::HARNESS_REFERENCE_PREFIX) => {
+                    let pointer = format!(
+                        "/agent_tools/{}/url",
+                        grauwolf_spec::escape_pointer_token(name)
+                    );
+                    let Some(child) = self.harness_child(index, file, name, tool, &pointer, chain)
+                    else {
+                        continue;
+                    };
+                    if let Child::Local { node, .. } = &child {
+                        let sub = &self.nodes[*node].spec;
+                        signatures.insert(name.clone(), (sub.input.clone(), sub.output.clone()));
+                    }
+                    children.push(child);
+                }
                 (Some(sub), _) => {
                     let pointer = format!(
                         "/agent_tools/{}/spec",
@@ -449,8 +512,150 @@ impl<'a> Reader<'a> {
                 .iter()
                 .map(|error| format!("{}:{error}", file.display())),
         );
+        // Deployed, `harness:<name>` is an A2A call: its types are checked against the target's
+        // root spec (a local run has checked them as sub-agent types above).
+        if let Some(links) = self
+            .options
+            .harness_links
+            .as_ref()
+            .filter(|l| !l.is_local())
+        {
+            self.errors.extend(
+                crate::check_harness_types(&spec, links)
+                    .into_iter()
+                    .filter(|problem| problem.severity == crate::TypeSeverity::Error)
+                    .map(|problem| {
+                        format!(
+                            "{}:/agent_tools/{}: {}",
+                            file.display(),
+                            grauwolf_spec::escape_pointer_token(&problem.tool),
+                            problem.message
+                        )
+                    }),
+            );
+        }
         self.nodes[index].children = children;
         Some(index)
+    }
+
+    /// The child for the reference `harness:<name>` of the entry `name`; with links the entry of
+    /// the node's spec is resolved (errors at `pointer`).
+    fn harness_child(
+        &mut self,
+        node: usize,
+        file: &Path,
+        name: &str,
+        tool: &grauwolf_spec::AgentToolSpec,
+        pointer: &str,
+        chain: &mut Vec<PathBuf>,
+    ) -> Option<Child> {
+        let reference = tool.url.as_deref().unwrap_or_default();
+        let Ok(harness) = grauwolf_spec::parse_harness_reference(reference).unwrap_or(Ok(""))
+        else {
+            // The validation of the spec reported the name.
+            return Some(Child::Remote {
+                name: name.to_owned(),
+                url: reference.to_owned(),
+            });
+        };
+        let unresolved = Child::Harness {
+            name: name.to_owned(),
+            harness: harness.to_owned(),
+        };
+        let Some(links) = &self.options.harness_links else {
+            return Some(unresolved);
+        };
+        if links.is_local() {
+            return self.local_harness_child(node, file, name, tool, pointer, chain);
+        }
+        let base = pointer.strip_suffix("/url").unwrap_or(pointer);
+        let linked = links
+            .resolve(harness)
+            .map_err(|message| (pointer.to_owned(), message))
+            .and_then(|link| {
+                let mut resolved = tool.clone();
+                crate::harness_links::apply(&mut resolved, &link)
+                    .map_err(|message| (format!("{base}/auth/spiffe/id"), message))?;
+                Ok((link, resolved))
+            });
+        match linked {
+            Ok((link, resolved)) => {
+                self.nodes[node]
+                    .spec
+                    .agent_tools
+                    .insert(name.to_owned(), resolved);
+                self.nodes[node].linked.push(name.to_owned());
+                Some(Child::Remote {
+                    name: name.to_owned(),
+                    url: link.url,
+                })
+            }
+            Err((at, message)) => {
+                self.errors
+                    .push(format!("{}:{at}: {message}", file.display()));
+                Some(unresolved)
+            }
+        }
+    }
+
+    /// A local run (ADR-0128 H13): the entry `harness:<name>` is read as if it were
+    /// `{ spec: <the target's root spec>, description }`; auth is ignored. Cycles through the
+    /// harnesses are refused by the chain of the nodes, at the entry's `url`.
+    fn local_harness_child(
+        &mut self,
+        node: usize,
+        file: &Path,
+        name: &str,
+        tool: &grauwolf_spec::AgentToolSpec,
+        pointer: &str,
+        chain: &mut Vec<PathBuf>,
+    ) -> Option<Child> {
+        let links = self.options.harness_links.clone()?;
+        let reference = tool.url.as_deref().unwrap_or_default();
+        let harness = grauwolf_spec::parse_harness_reference(reference)
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let target = match links.root_spec(harness) {
+            Ok(target) => target,
+            Err(message) => {
+                self.errors
+                    .push(format!("{}:{pointer}: {message}", file.display()));
+                return None;
+            }
+        };
+        let index =
+            self.child_file(file, pointer, &target, &target.display().to_string(), chain)?;
+        let target_name = links.relative(&target);
+        let mut note = format!(
+            "{name}: {reference} runs locally as a sub-agent ({target_name}); deployed it is an A2A call to {}",
+            links
+                .resolve(harness)
+                .map(|link| link.url)
+                .unwrap_or_else(|_| "the target's service".to_owned()),
+        );
+        if tool.auth.is_some() {
+            note.push_str(" (auth is ignored locally)");
+        }
+        self.notes.push(note);
+        let from = file
+            .parent()
+            .and_then(|dir| dir.canonicalize().ok())
+            .unwrap_or_else(|| self.root_dir.clone());
+        let local = grauwolf_spec::AgentToolSpec {
+            spec: Some(relative_path(&from, &self.nodes[index].identity)),
+            url: None,
+            auth: None,
+            headers: Default::default(),
+            ..tool.clone()
+        };
+        self.nodes[node]
+            .spec
+            .agent_tools
+            .insert(name.to_owned(), local);
+        Some(Child::Local {
+            name: name.to_owned(),
+            node: index,
+        })
     }
 
     /// The node of the sub-agent spec `sub` (as written in the spec `parent`, at `pointer`).
@@ -474,6 +679,25 @@ impl<'a> Reader<'a> {
                 format!("sub-agent spec outside the agent's directory: {sub}"),
             );
         }
+        self.child_file(parent, pointer, &file, sub, chain)
+    }
+
+    /// The node of the spec `file` that `parent` names at `pointer` (`sub` as it is written).
+    fn child_file(
+        &mut self,
+        parent: &Path,
+        pointer: &str,
+        file: &Path,
+        sub: &str,
+        chain: &mut Vec<PathBuf>,
+    ) -> Option<usize> {
+        let fail = |reader: &mut Self, message: String| {
+            reader
+                .errors
+                .push(format!("{}:{pointer}: {message}", parent.display()));
+            None
+        };
+        let file = file.to_path_buf();
         let Ok(identity) = file.canonicalize() else {
             // The usual words for a file that cannot be read.
             return match read_spec(&file) {
@@ -484,7 +708,7 @@ impl<'a> Reader<'a> {
                 Ok(_) => fail(self, format!("{}: not readable", file.display())),
             };
         };
-        if !identity.starts_with(&self.root_dir) {
+        if !identity.starts_with(&self.root_dir) && !self.in_local_workspace(&identity) {
             return fail(
                 self,
                 format!("sub-agent spec outside the agent's directory: {sub}"),
@@ -507,13 +731,51 @@ impl<'a> Reader<'a> {
         self.node(&file, identity, None, chain)
     }
 
+    /// In a local run (ADR-0128 H13) the specs of the workspace's other harnesses are inside the
+    /// boundary too.
+    fn in_local_workspace(&self, identity: &Path) -> bool {
+        self.options
+            .harness_links
+            .as_ref()
+            .filter(|links| links.is_local())
+            .and_then(|links| links.root().canonicalize().ok())
+            .is_some_and(|root| identity.starts_with(root))
+    }
+
     /// `path` relative to the root's directory, for messages.
     fn label(&self, path: &Path) -> String {
-        path.strip_prefix(&self.root_dir)
+        let workspace = self
+            .options
+            .harness_links
+            .as_ref()
+            .filter(|links| links.is_local())
+            .and_then(|links| links.root().canonicalize().ok());
+        // In a local run the specs of several harnesses are in the chain: name them from the
+        // workspace root.
+        let base = workspace.as_deref().unwrap_or(&self.root_dir);
+        path.strip_prefix(base)
             .unwrap_or(path)
             .display()
             .to_string()
     }
+}
+
+/// `to` as a path relative to the directory `from` (both absolute and canonical).
+fn relative_path(from: &Path, to: &Path) -> String {
+    let from: Vec<_> = from.components().collect();
+    let to_parts: Vec<_> = to.components().collect();
+    let common = from
+        .iter()
+        .zip(&to_parts)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut parts: Vec<String> = vec!["..".to_owned(); from.len() - common];
+    parts.extend(
+        to_parts[common..]
+            .iter()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned()),
+    );
+    parts.join("/")
 }
 
 /// The name of the lockfile (the one of `grauwolf_toolpkg`, which is optional here).

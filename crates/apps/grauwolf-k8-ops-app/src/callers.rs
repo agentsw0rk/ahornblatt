@@ -4,7 +4,7 @@
 //! when it changes; the NetworkPolicy `grauwolf-mtls-callers` lets only the namespaces of the
 //! callers reach the mTLS port.
 
-use grauwolf_k8s::{Cluster, kinds};
+use grauwolf_k8s::Cluster;
 use serde_json::{Value, json};
 
 use crate::agent;
@@ -14,20 +14,18 @@ use crate::services::Services;
 use crate::spire;
 pub use grauwolf_cluster_setup::callers::*;
 
-/// Writes the mapping; the outcome says whether anything changed.
+/// Writes the mapping; the outcome says whether anything changed. The marks of automatic grants
+/// stay (ADR-0128 H13) except those of the entries in `by_hand`: an entry written or confirmed
+/// by a person is never withdrawn automatically.
 async fn write_callers(
     cluster: &Cluster,
     namespace: &str,
     callers: &Callers,
+    by_hand: &[&str],
 ) -> Result<grauwolf_k8s::Outcome, String> {
-    cluster
-        .ensure(
-            &kinds::CONFIG_MAP,
-            Some(namespace),
-            &callers_object(namespace, callers),
-        )
-        .await
-        .map_err(|error| format!("ConfigMap {namespace}/{CALLERS_MAP}: {error}"))
+    let mut marks = read_marks(cluster, namespace).await?;
+    marks.retain(|id, _| !by_hand.contains(&id.as_str()));
+    grauwolf_cluster_setup::callers::write_callers(cluster, namespace, callers, &marks).await
 }
 
 /// Makes the NetworkPolicy of `agent` fit `callers` and the ports of its pod.
@@ -51,27 +49,7 @@ pub async fn sync_policy_with(
     callers: &Callers,
     (http, mtls): (u16, u16),
 ) -> Result<(), String> {
-    let desired = policy_object(agent, namespace, http, mtls, callers);
-    let mut outcome = cluster
-        .ensure(&kinds::NETWORK_POLICY, Some(namespace), &desired)
-        .await
-        .map_err(|error| format!("NetworkPolicy {NETWORK_POLICY}: {error}"))?;
-    // `ensure` trusts its hash annotation, which survives an edit by hand: the rules of a policy
-    // matter too much to leave a deviation in place.
-    if outcome == grauwolf_k8s::Outcome::Unchanged
-        && policy_state(cluster, namespace, &desired).await? == PolicyState::Differs
-    {
-        cluster
-            .patch(
-                &kinds::NETWORK_POLICY,
-                Some(namespace),
-                NETWORK_POLICY,
-                &json!({"spec": desired["spec"]}),
-            )
-            .await
-            .map_err(|error| format!("NetworkPolicy {NETWORK_POLICY}: {error}"))?;
-        outcome = grauwolf_k8s::Outcome::Updated;
-    }
+    let outcome = ensure_policy(cluster, agent, namespace, callers, (http, mtls)).await?;
     io.line(&format!(
         "NetworkPolicy {namespace}/{NETWORK_POLICY} (port {mtls} from {}; port {http} from anywhere): {}",
         describe_namespaces(callers),
@@ -116,7 +94,7 @@ pub async fn admit(
     io.line(&format!(
         "agent {agent} (namespace {namespace}) allows {id} as user {user}: {entry}"
     ));
-    let outcome = write_callers(cluster, namespace, &callers).await?;
+    let outcome = write_callers(cluster, namespace, &callers, &[id]).await?;
     io.line(&format!(
         "ConfigMap {namespace}/{CALLERS_MAP}: {}",
         report::k8s(outcome)
@@ -144,7 +122,7 @@ pub async fn release(
     io.line(&format!(
         "agent {agent} (namespace {namespace}) no longer allows {id}: removed"
     ));
-    let outcome = write_callers(cluster, namespace, &callers).await?;
+    let outcome = write_callers(cluster, namespace, &callers, &[]).await?;
     io.line(&format!(
         "ConfigMap {namespace}/{CALLERS_MAP}: {}",
         report::k8s(outcome)
@@ -177,7 +155,7 @@ pub async fn allow(
     io.line(&format!(
         "agent {target} (namespace {target_ns}) allows {id} as user {user}: {entry}"
     ));
-    let outcome = write_callers(cluster, &target_ns, &callers).await?;
+    let outcome = write_callers(cluster, &target_ns, &callers, &[id.as_str()]).await?;
     io.line(&format!(
         "ConfigMap {target_ns}/{CALLERS_MAP}: {}",
         report::k8s(outcome)
@@ -226,7 +204,7 @@ pub async fn deny(
             "agent {target} (namespace {target_ns}) does not allow {caller}: unchanged"
         ));
     }
-    let outcome = write_callers(cluster, &target_ns, &callers).await?;
+    let outcome = write_callers(cluster, &target_ns, &callers, &[]).await?;
     io.line(&format!(
         "ConfigMap {target_ns}/{CALLERS_MAP}: {}",
         report::k8s(outcome)
@@ -253,6 +231,7 @@ pub async fn list(
         .map(|policy| admitted_namespaces(&policy))
         .unwrap_or_default();
     let known = agent::agents(cluster).await?;
+    let marks = read_marks(cluster, &target_ns).await?;
     let rows: Vec<Value> = callers
         .iter()
         .map(|(id, user)| {
@@ -262,8 +241,13 @@ pub async fn list(
                     .iter()
                     .any(|(a, ns)| a == sa && Some(ns.as_str()) == namespace)
             });
-            json!({"id": id, "user": user, "agent": name,
-                "network_policy": namespace.is_some_and(|ns| admitted.contains(ns))})
+            let mut row = json!({"id": id, "user": user, "agent": name,
+                "network_policy": namespace.is_some_and(|ns| admitted.contains(ns))});
+            // Only entries made automatically (ADR-0128 H13) say so.
+            if let Some(mark) = marks.get(id) {
+                row["granted_by"] = json!(mark);
+            }
+            row
         })
         .collect();
     if json {
@@ -286,7 +270,7 @@ pub async fn list(
     }
     for row in &rows {
         io.line(&format!(
-            "  {}  user {}  {}  network policy: {}",
+            "  {}  user {}  {}  network policy: {}{}",
             row["id"].as_str().unwrap_or(""),
             row["user"].as_str().unwrap_or(""),
             match row["agent"].as_str() {
@@ -297,7 +281,11 @@ pub async fn list(
                 "admitted"
             } else {
                 "not admitted"
-            }
+            },
+            row["granted_by"]
+                .as_str()
+                .map(|mark| format!("  granted automatically by {mark}"))
+                .unwrap_or_default()
         ));
     }
     io.line(&format!(
@@ -338,7 +326,7 @@ pub async fn forget(
         return Ok(());
     };
     callers.retain(|id, _| !id.ends_with(&suffix));
-    write_callers(cluster, namespace, &callers).await?;
+    write_callers(cluster, namespace, &callers, &[]).await?;
     io.line(&format!(
         "ConfigMap {namespace}/{CALLERS_MAP}: {} removed from the callers of {agent}",
         removed.0

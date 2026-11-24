@@ -51,3 +51,29 @@ fn a_name_prefix_that_is_no_label_start_is_an_error_naming_file_and_key() {
         "{error}"
     );
 }
+
+#[test]
+fn the_ollama_host_is_read_with_its_scheme_and_checked() {
+    let dir = TestDir::new("harness-ollama-host");
+    let harness = config_in(
+        &dir,
+        "[harness]\nollama_host = \"http://ollama.ollama.svc:11434\"\n",
+    );
+    let config = grauwolf_agent_tree::harness_config(&harness).unwrap();
+    assert_eq!(
+        config.ollama_host.as_deref(),
+        Some("http://ollama.ollama.svc:11434")
+    );
+
+    let bad = TestDir::new("harness-ollama-host-bad");
+    let harness = config_in(
+        &bad,
+        "[harness]\nollama_host = \"http://localhost:11434\"\n",
+    );
+    let error = grauwolf_agent_tree::harness_config(&harness).unwrap_err();
+    assert!(
+        error.contains("grauwolf.toml: [harness] ollama_host 'http://localhost:11434'")
+            && error.contains("localhost inside a pod is the pod itself"),
+        "{error}"
+    );
+}

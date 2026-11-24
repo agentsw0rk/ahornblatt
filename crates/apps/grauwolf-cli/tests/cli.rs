@@ -1402,6 +1402,8 @@ async fn run_delegates_to_a_remote_agent_over_a2a() {
         .with_priority(3)
         .mount(&llm)
         .await;
+    // The service stores A2A contexts as conversations: keep them out of the repository.
+    let conversations = grauwolf_test::TestDir::new("cli-a2a-conversations");
     let mut translator = Command::new(env!("CARGO_BIN_EXE_grauwolf"))
         .args([
             "spec",
@@ -1409,7 +1411,9 @@ async fn run_delegates_to_a_remote_agent_over_a2a() {
             "examples/specs/translator.json",
             "--addr",
             "127.0.0.1:0",
+            "--conversations-dir",
         ])
+        .arg(conversations.path())
         .current_dir(workspace())
         .env("OLLAMA_HOST", llm.uri())
         .env("TRANSLATOR_TOKEN", "a2a-secret")

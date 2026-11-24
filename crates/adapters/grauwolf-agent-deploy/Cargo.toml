@@ -18,3 +18,4 @@ tokio = { workspace = true, features = ["rt", "time"] }
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
 grauwolf-k8s = { workspace = true, features = ["testing"] }
+grauwolf-test.workspace = true

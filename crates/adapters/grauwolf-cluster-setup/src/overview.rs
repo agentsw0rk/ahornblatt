@@ -13,6 +13,7 @@ use grauwolf_k8s::{Cluster, Kind, kinds};
 use serde_json::Value;
 
 use crate::agent::{AGENT_LABEL, MANAGED_BY, MANAGER};
+use crate::callers::{CALLERS_KEY, CALLERS_MAP, marks_of, namespace_of_id, parse_callers};
 
 /// One pod of an agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +63,19 @@ pub struct IngressRow {
     pub tls: bool,
 }
 
+/// Someone who may call an agent: one entry of its `grauwolf-callers` ConfigMap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallerRow {
+    pub spiffe_id: String,
+    pub user: String,
+    /// The agent whose namespace the ID names (an exact `ns/<ns>/sa/<sa>` ID of an agent
+    /// namespace of the cluster); `None` for a foreign ID or a prefix.
+    pub agent: Option<String>,
+    /// The harness path that granted the entry automatically (ADR-0128 H13 stage 2); `None` for
+    /// an entry made by hand with `agent allow`.
+    pub granted_by: Option<String>,
+}
+
 /// An agent of the cluster: its namespace (with the agent labels) and what runs in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentRow {
@@ -77,6 +91,10 @@ pub struct AgentRow {
     pub ingress: Option<IngressRow>,
     /// The NetworkPolicy `grauwolf-egress` exists.
     pub egress_policy: bool,
+    /// Who may call the agent, sorted by SPIFFE ID; empty without a `grauwolf-callers` map.
+    pub callers: Vec<CallerRow>,
+    /// Why `callers` could not be read (the list is empty then).
+    pub callers_note: Option<String>,
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -201,6 +219,8 @@ async fn agent_row(cluster: &Cluster, namespace: &Value) -> Result<Option<AgentR
                 .is_some_and(|tls| !tls.is_empty()),
         }),
         egress_policy,
+        callers: Vec::new(),
+        callers_note: None,
     }))
 }
 
@@ -220,7 +240,77 @@ pub async fn list(cluster: &Cluster) -> Result<Vec<AgentRow>, String> {
         rows.extend(agent_row(cluster, namespace).await?);
     }
     rows.sort_by(|a, b| (&a.agent, &a.namespace).cmp(&(&b.agent, &b.namespace)));
+    fill_callers(cluster, &mut rows).await;
     Ok(rows)
+}
+
+/// Reads the `grauwolf-callers` maps of all agent namespaces with one cluster-wide list (the maps
+/// carry the `managed-by` label) and keeps only those of the namespaces in `rows`. A failure or
+/// a map that cannot be read becomes a note on the rows concerned, never an error of the list.
+async fn fill_callers(cluster: &Cluster, rows: &mut [AgentRow]) {
+    if rows.is_empty() {
+        return;
+    }
+    let selector = format!("{MANAGED_BY}={MANAGER}");
+    let maps = match cluster
+        .list(&kinds::CONFIG_MAP, None, Some(&selector))
+        .await
+    {
+        Ok(maps) => maps,
+        Err(error) => {
+            for row in rows.iter_mut() {
+                row.callers_note = Some(format!("callers: {error}"));
+            }
+            return;
+        }
+    };
+    let agents: Vec<(String, String)> = rows
+        .iter()
+        .map(|row| (row.namespace.clone(), row.agent.clone()))
+        .collect();
+    for row in rows.iter_mut() {
+        let Some(map) = maps.iter().find(|map| {
+            map["metadata"]["name"] == CALLERS_MAP
+                && map["metadata"]["namespace"] == row.namespace.as_str()
+        }) else {
+            continue;
+        };
+        match caller_rows(map, &agents) {
+            Ok(callers) => row.callers = callers,
+            Err(error) => {
+                row.callers_note = Some(format!(
+                    "callers: ConfigMap {}/{CALLERS_MAP} {error}",
+                    row.namespace
+                ));
+            }
+        }
+    }
+}
+
+fn caller_rows(map: &Value, agents: &[(String, String)]) -> Result<Vec<CallerRow>, String> {
+    let mapping = map["data"][CALLERS_KEY]
+        .as_str()
+        .ok_or_else(|| format!("has no key {CALLERS_KEY}"))?;
+    let marks = marks_of(map);
+    Ok(parse_callers(mapping)?
+        .into_iter()
+        .map(|(spiffe_id, user)| {
+            let agent = (!spiffe_id.ends_with("/*"))
+                .then(|| namespace_of_id(&spiffe_id))
+                .flatten()
+                .and_then(|namespace| agents.iter().find(|(known, _)| known == namespace))
+                .map(|(_, agent)| agent.clone());
+            let granted_by = marks
+                .get(&spiffe_id)
+                .map(|mark| mark.strip_prefix("harness ").unwrap_or(mark).to_owned());
+            CallerRow {
+                spiffe_id,
+                user,
+                agent,
+                granted_by,
+            }
+        })
+        .collect())
 }
 
 /// The agent of `namespace` and the namespace's owner – `None` when the namespace does not

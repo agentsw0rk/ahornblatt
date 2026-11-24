@@ -1,6 +1,6 @@
 # ADR-0129: Building harness images in the cluster – kubeconfig, Kaniko from git, push to a registry
 
-- **Status:** Proposed (User, 2026-11-19: "in the system overview: the Kubernetes config, building the
+- **Status:** Accepted (2026-11-23; User, 2026-11-19: "in the system overview: the Kubernetes config, building the
   image and pushing it into a registry – I must enter a kubeconfig, build with Kaniko and push into
   a registry I define"; decisions B1–B4 of the same day)
 - **Date:** 2026-11-19

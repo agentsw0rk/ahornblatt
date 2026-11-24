@@ -165,7 +165,7 @@ run_local() {
     if [ "$DRY" = 0 ] && command -v kubectl >/dev/null 2>&1; then
       cluster_arch=$(kc get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}' 2>/dev/null || true)
       if [ -n "$cluster_arch" ] && [ "$(printf '%s\n' $cluster_arch | sort -u | wc -l | tr -d ' ')" = 1 ]; then
-        PLATFORM="linux/$(printf '%s\n' $cluster_arch | head -n1)"
+        PLATFORM="linux/$(printf '%s\n' $cluster_arch | sed -n '1p')"
         note "platform $PLATFORM (architecture of the cluster's nodes)"
       elif [ -n "$cluster_arch" ]; then
         note "the cluster's nodes have mixed architectures ($cluster_arch); defaulting to linux/amd64 (use --platform to choose)"

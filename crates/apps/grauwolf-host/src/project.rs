@@ -158,7 +158,9 @@ pub async fn generate_harness(
         }
         _ => {}
     }
-    let mut tree = crate::agent_tree::read(&spec_file).map_err(|errors| errors.to_string())?;
+    let links = grauwolf_agent_tree::HarnessLinks::for_harness_file(file)?;
+    let mut tree = crate::agent_tree::read_in_workspace(&spec_file, links)
+        .map_err(|errors| errors.to_string())?;
     let config = crate::config::RegistryConfig::from_env(&crate::config::ProcessEnv);
     tree.resolve(&ResolveOptions {
         builder,

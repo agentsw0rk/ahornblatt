@@ -610,9 +610,29 @@ pub fn derive(
     env: &[(String, String)],
     mapped: &BTreeMap<String, String>,
 ) -> Result<(Vec<Destination>, Vec<String>), String> {
-    let tree =
-        grauwolf_agent_tree::AgentTree::read(spec, &grauwolf_agent_tree::ReadOptions::default())
-            .map_err(|errors| errors.errors.join("\n"))?;
+    derive_in_workspace(spec, None, config, otel_endpoint, env, mapped)
+}
+
+/// Like [`derive`] for the spec of a harness: with `links` its `harness:<name>` references are
+/// resolved, so the call to the other harness's Service is a destination (ADR-0128 H13).
+pub fn derive_in_workspace(
+    spec: &std::path::Path,
+    links: Option<grauwolf_agent_tree::HarnessLinks>,
+    config: &str,
+    otel_endpoint: Option<&str>,
+    env: &[(String, String)],
+    mapped: &BTreeMap<String, String>,
+) -> Result<(Vec<Destination>, Vec<String>), String> {
+    let options = grauwolf_agent_tree::ReadOptions {
+        harness_links: links,
+        ..grauwolf_agent_tree::ReadOptions::default()
+    };
+    let tree = grauwolf_agent_tree::AgentTree::read(spec, &options)
+        .map_err(|errors| errors.errors.join("\n"))?;
+    tree.unresolved_harness_references()
+        .into_iter()
+        .next()
+        .map_or(Ok(()), Err)?;
     let all = grauwolf_egress::derive_tree(
         &tree,
         &grauwolf_egress::Options {
@@ -657,6 +677,37 @@ mod tests {
             service: service.map(str::to_owned),
             namespace: namespace.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn a_harness_reference_is_a_destination_once_it_is_resolved() {
+        let dir = grauwolf_test::TestDir::new("egress-harness-reference");
+        std::fs::write(
+            dir.join("caller.json"),
+            r#"{ "spec_version": 1, "name": "caller", "model": { "provider": "ollama", "id": "m" },
+                 "strategy": { "kind": "single_run" },
+                 "agent_tools": { "bill": { "url": "harness:billing" } } }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("billing.harness.json"),
+            r#"{ "version": 1, "name": "billing", "spec": "caller.json" }"#,
+        )
+        .unwrap();
+        let links =
+            grauwolf_agent_tree::HarnessLinks::in_workspace(dir.path(), None, "caller").unwrap();
+        let spec = dir.join("caller.json");
+
+        let (destinations, _) =
+            derive_in_workspace(&spec, Some(links), "", None, &[], &BTreeMap::new()).unwrap();
+        assert!(
+            format!("{destinations:?}").contains("billing.billing.svc"),
+            "{destinations:?}"
+        );
+        let refused = derive(&spec, "", None, &[], &BTreeMap::new()).unwrap_err();
+        assert!(refused.contains("harness:billing"), "{refused}");
+        let files = crate::agent_files::AgentFiles::read(&spec).err().unwrap();
+        assert!(files.contains("harness:billing"), "{files}");
     }
 
     #[test]

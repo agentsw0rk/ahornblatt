@@ -138,6 +138,45 @@ pub fn check_name_prefix(prefix: &str) -> Result<(), String> {
     }
 }
 
+/// Checks the address of the Ollama server for pods (`[harness] ollama_host` of `grauwolf.toml`,
+/// ADR-0128 H14): an `http` or `https` URL with a host, no path except `/`, and not the pod itself.
+pub fn check_ollama_host(text: &str) -> Result<(), String> {
+    let invalid = || {
+        format!(
+            "'{text}' must be an http or https URL (for example http://ollama.ollama.svc:11434)"
+        )
+    };
+    let rest = text
+        .strip_prefix("http://")
+        .or_else(|| text.strip_prefix("https://"))
+        .ok_or_else(invalid)?;
+    let (authority, path) = match rest.find('/') {
+        Some(at) => rest.split_at(at),
+        None => (rest, ""),
+    };
+    if authority.is_empty() || authority.chars().any(char::is_whitespace) {
+        return Err(invalid());
+    }
+    if path.len() > 1 {
+        return Err(format!(
+            "'{text}' must not have a path (only the host and port)"
+        ));
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    if host.is_empty() {
+        return Err(invalid());
+    }
+    if host.eq_ignore_ascii_case("localhost") || host == "::1" || host.starts_with("127.") {
+        return Err(format!(
+            "'{text}' is a loopback address: localhost inside a pod is the pod itself, give the address of the Ollama server as the cluster reaches it"
+        ));
+    }
+    Ok(())
+}
+
 impl Harness {
     /// The agent's name and namespace in the cluster (ADR-0128 H12): `cluster_name`, else
     /// `name_prefix` followed by `name` (the prefix is not applied to an explicit `cluster_name`);
@@ -288,6 +327,53 @@ fn split_scheme(image: &str) -> Option<(&str, &str)> {
         .then_some((scheme, rest))
 }
 
+/// Prefix of an `agent_tools` `url` that names another harness of the workspace (ADR-0128 H13).
+pub const HARNESS_REFERENCE_PREFIX: &str = "harness:";
+
+/// The port of an agent's mTLS listener in the cluster; the one the deployment renders
+/// (`GRAUWOLF_SPIFFE_PORT`, the Service port `mtls`).
+pub const DEFAULT_MTLS_PORT: u16 = 8443;
+
+/// What an `agent_tools` entry points at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentToolTarget<'a> {
+    /// A local sub-agent: the spec file, relative to the spec.
+    Local(&'a str),
+    /// A remote A2A agent: its address.
+    Remote(&'a str),
+    /// Another harness of the workspace: its name (not yet checked, see
+    /// [`parse_harness_reference`]).
+    Harness(&'a str),
+}
+
+impl crate::AgentToolSpec {
+    /// The target of the entry; `None` when it has neither or both of `spec` and `url` (the
+    /// validation reports that).
+    pub fn target(&self) -> Option<AgentToolTarget<'_>> {
+        match (self.spec.as_deref(), self.url.as_deref()) {
+            (Some(spec), None) => Some(AgentToolTarget::Local(spec)),
+            (None, Some(url)) => Some(match url.strip_prefix(HARNESS_REFERENCE_PREFIX) {
+                Some(name) => AgentToolTarget::Harness(name),
+                None => AgentToolTarget::Remote(url),
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// `None` if `url` is no harness reference (`harness:<name>`); else the harness name, or why it
+/// is not one.
+pub fn parse_harness_reference(url: &str) -> Option<Result<&str, String>> {
+    let name = url.strip_prefix(HARNESS_REFERENCE_PREFIX)?;
+    Some(if is_dns_label(name) {
+        Ok(name)
+    } else {
+        Err(format!(
+            "'{name}' is not a harness name (a-z, 0-9, '-', starting with a letter, at most 63 characters)"
+        ))
+    })
+}
+
 /// An RFC 1123 label that also starts with a letter, as Kubernetes namespaces and services need.
 fn is_dns_label(name: &str) -> bool {
     name.len() <= 63
@@ -301,6 +387,35 @@ fn is_dns_label(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_harness_url_is_a_distinct_agent_tool_target() {
+        let tool = |json: &str| serde_json::from_str::<crate::AgentToolSpec>(json).unwrap();
+
+        assert_eq!(
+            tool(r#"{ "url": "harness:billing" }"#).target(),
+            Some(AgentToolTarget::Harness("billing"))
+        );
+        assert_eq!(
+            tool(r#"{ "url": "https://a.example/agent" }"#).target(),
+            Some(AgentToolTarget::Remote("https://a.example/agent"))
+        );
+        assert_eq!(
+            tool(r#"{ "spec": "a.json" }"#).target(),
+            Some(AgentToolTarget::Local("a.json"))
+        );
+        assert_eq!(tool("{}").target(), None);
+    }
+
+    #[test]
+    fn a_harness_reference_needs_a_dns_label() {
+        assert_eq!(parse_harness_reference("https://x"), None);
+        assert_eq!(parse_harness_reference("harness:bot-2"), Some(Ok("bot-2")));
+        for bad in ["harness:", "harness:Bot", "harness:a b", "harness:2bot"] {
+            let reason = parse_harness_reference(bad).unwrap().unwrap_err();
+            assert!(reason.contains("harness name"), "{bad}: {reason}");
+        }
+    }
 
     #[test]
     fn a_minimal_harness_names_the_project_and_its_root_spec() {
@@ -635,6 +750,38 @@ mod tests {
             "{upper}"
         );
         assert!(dash.contains("must be the start of a DNS label"), "{dash}");
+    }
+
+    #[test]
+    fn an_ollama_host_must_be_a_reachable_http_url_not_localhost() {
+        for good in [
+            "http://ollama.ollama.svc:11434",
+            "http://192.168.178.10:11434",
+            "https://ollama.example.com/",
+        ] {
+            assert_eq!(check_ollama_host(good), Ok(()), "{good}");
+        }
+        for (bad, text) in [
+            (
+                "http://localhost:11434",
+                "localhost inside a pod is the pod itself",
+            ),
+            (
+                "http://127.0.0.1:11434",
+                "localhost inside a pod is the pod itself",
+            ),
+            (
+                "http://[::1]:11434",
+                "localhost inside a pod is the pod itself",
+            ),
+            ("ollama.svc:11434", "must be an http or https URL"),
+            ("ftp://ollama:11434", "must be an http or https URL"),
+            ("http://ollama:11434/api", "must not have a path"),
+            ("http://", "must be an http or https URL"),
+        ] {
+            let error = check_ollama_host(bad).unwrap_err();
+            assert!(error.contains(text), "{bad}: {error}");
+        }
     }
 
     #[test]

@@ -96,6 +96,9 @@ impl AgentFiles {
             lines.extend(errors.warnings);
             lines.join("\n")
         })?;
+        if let Some(refused) = tree.unresolved_harness_references().into_iter().next() {
+            return Err(refused);
+        }
         let mut files = BTreeMap::new();
         for node in tree.nodes() {
             refuse(node)?;

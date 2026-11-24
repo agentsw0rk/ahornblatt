@@ -84,7 +84,7 @@ throughout, and keeps its domain core free of I/O.
   run time), ready-built tool packages pulled from OCI registries, or built from a git repository at a pinned commit (`GIT_TOKEN` for private ones), and pinned in `grauwolf.lock` (`tool_packages`, `grauwolf tools pull|inspect|lock`, for OCI references and `git+<url>@<rev>|tag:…|branch:…`; publish your own with `tools pack|push`, logins from `GRAUWOLF_REGISTRY_AUTH` or the Docker configuration; a tool policy in `grauwolf.toml` restricts registries and git hosts and requires cosign-compatible signatures of OCI packages (`tools keygen`, `tools push --sign-key`) or SSH-signed git commits and tags; a **tool catalog** per registry – `grauwolf-tools catalog list|search|show|add|remove|sync`, kept current by `push`, judged per entry by the reader's tool policy, the index optionally signed – with package metadata as OCI annotations (description, licence, build date, source and revision) and sandbox limits per tool; `grauwolf-tools new` scaffolds a tool repository with tests and a CI workflow), skills (instruction folders the agent loads on demand with `load_skill`, from local directories or git repositories pinned in `grauwolf.lock`, copied into generated images; `skills`), tools the agent builds for itself, Rust tools with `#[grauwolf::tool]` and
   `#[grauwolf::toolset]`, built-in file and user tools, `think`, `fetch` (allow-listed hosts), a key-value store and a todo list, an opt-in `run_command` tool (allowlist of programs, cleared environment, timeout; shell mode only explicitly and with an approval per call), Jira, Confluence and git tools, MCP
   servers (stdio, Streamable HTTP and the older HTTP+SSE transport, including resources), and other agents as tools – local or remote via
-  A2A.
+  A2A (`"url": "harness:<name>"` calls another harness of the workspace; address and SPIFFE identity are resolved when the project is generated; deploying or preparing a harness grants the calls of its `harness:` targets automatically and withdraws removed ones; entries are type-checked against the target's root spec, text-only); grauwolf studio draws these calls as dashed edges between the harness frames of the Workspace tab, creates them by dragging one agent to another, draws failing ones red and runs them locally as sub-agents.
 * **Knowledge and memory:** RAG over your own documents and web pages (`urls`, fetched at start with conditional requests; text, Markdown, HTML), a minimum similarity, and the best sections injected as context (`inject`) instead of or besides the search tool; conversations across runs (per user),
   long-term memory with automatic recall and remember, and history compression – down to facts;
   knowledge and memory can live in PostgreSQL with pgvector (shared by replicas, facts that expire).
@@ -128,7 +128,7 @@ throughout, and keeps its domain core free of I/O.
   `/mcp` (Streamable HTTP, a token per start, a ready `claude mcp add` command in the studio) and reads,
   draws, saves and runs specs with tools of its own while you watch – both edit one working copy in the
   backend with invertible operations and live sync, the agent's changes light up on the canvas and
-  in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace. GitHub workspaces follow in part 2b.
+  in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace; its answers render as safe markdown and reasoning that local models leak into an answer is folded into a Reasoning block (the run transcript does the same). Build, deploy and cluster logs show their ANSI colours. GitHub workspaces follow in part 2b.
 * **Serving:** CLI, chat, HTTP service with streaming and per-user tokens (opt-in chat API
   `/api/chat` and `/api/signature` with `--chat-api`, used e.g. by AgentWeaver), Agent2Agent (A2A)
   server, and MCP server – an agent becomes a tool for Claude Desktop or your IDE.
@@ -144,12 +144,12 @@ throughout, and keeps its domain core free of I/O.
   `build/<name>/` – several harnesses, several projects – and `grauwolf-k8-ops agent deploy
   --harness` takes its image, port and environment from the same file; grauwolf studio frames a harness on the
   overview of its root spec, edits it in the inspector and lists all of them, with generating their projects, in its **Harnesses** side bar view, and the **Workspace** tab draws every harness as a frame around its root spec's overview on one canvas ([ADR-0128](docs/adr/0128-harness.md));
-  `cluster_name`, `namespace` and `[harness] name_prefix` give an agent its own name in the cluster, and `agent add`/`agent deploy` and the studio's Deploy mark its namespace with the owner (`grauwolf.io/owner`, the project repository and the harness path), refusing an agent of another owner unless `--adopt` or *Take over* ([ADR-0128](docs/adr/0128-harness.md) H12);
+  `[harness] ollama_host` is the Ollama address a deployed agent gets as `OLLAMA_HOST` when its spec uses Ollama and the harness sets none itself (studio: Settings > Deployment setup, shown in the harness inspector; [ADR-0128](docs/adr/0128-harness.md) H14); `cluster_name`, `namespace` and `[harness] name_prefix` give an agent its own name in the cluster, and `agent add`/`agent deploy` and the studio's Deploy mark its namespace with the owner (`grauwolf.io/owner`, the project repository and the harness path), refusing an agent of another owner unless `--adopt` or *Take over* ([ADR-0128](docs/adr/0128-harness.md) H12);
   `grauwolf-k8-ops agent build --harness` builds the committed and pushed project into its image in
   the cluster with Kaniko, no Docker needed ([ADR-0129](docs/adr/0129-building-harness-images-in-the-cluster.md)).
   The studio pushes each harness's project to a GitHub **project repository** on every save, one folder per
-  harness, with the publish state shown per harness ([ADR-0130](docs/adr/0130-project-repository.md)).
-  After a build the studio's **Deploy** button applies the harness's Kubernetes objects with the pushed image and follows the rollout in a KUBERNETES tab (Enterprise, [ADR-0128](docs/adr/0128-harness.md) H11).
+  harness, with the publish state shown per harness and kept across restarts ([ADR-0130](docs/adr/0130-project-repository.md)).
+  After a build the studio's **Deploy** button applies the harness's Kubernetes objects with the pushed image and follows the rollout in a KUBERNETES tab (Enterprise, [ADR-0128](docs/adr/0128-harness.md) H11); Deploy stays available with the last good image when the latest build failed or is running. The KUBERNETES tab lists every agent of the cluster with pods, logs, undeploy and a Callers column (who may call it, with the grant source), refreshed by silent polling.
 
 </details>
 
@@ -450,9 +450,58 @@ service (RKEV) are already done.
 
 ## Versioning
 
-grauwolf is a 1.0 pre-release (crate version 0.1.1): APIs may change between commits until the first
+grauwolf is a 1.0 pre-release (crate version 0.1.2): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.1.2 (A2A between harnesses)
+
+Adds agent-to-agent calls between harnesses, the Ollama address of a workspace, and many improvements of
+grauwolf studio (Enterprise). The spec format is unchanged; `auth.spiffe.id_path` is a new optional field.
+
+A2A between harnesses:
+
+- A `harness:` reference in `agent_tools` names another harness of the workspace. It is resolved when the
+  harness project is generated, checked against the target's root spec (step types and the text-only A2A
+  rule) and refused outside a workspace.
+- Deploying a harness admits it at the `harness:` targets of its spec tree with call grants; grants of
+  removed references are withdrawn, and callers that already reference a target are admitted when the
+  target is prepared. The studio streams the grants in the deploy and prepare log.
+- Local runs (`spec run`, `chat`, `serve`, `mcp`, and runs in the studio) resolve `harness:`
+  references as local sub-agents when the spec lies in a workspace and report them on stderr.
+- grauwolf studio (Enterprise) draws A2A calls as dashed edges between agent frames on the Workspace canvas:
+  create them by dragging an agent's Output to another agent's Input, select and remove them; failing
+  edges are red and the inspector lists the problems. Each agent node shows its own flow summary.
+
+Configuration:
+
+- `[harness] ollama_host` in `grauwolf.toml` is the `OLLAMA_HOST` (pod env and egress) of a deployed agent
+  whose spec uses Ollama; loopback addresses are refused. grauwolf studio (Enterprise) sets it in the
+  deployment setup and shows the derived value in the harness inspector.
+
+grauwolf studio (Enterprise):
+
+- KUBERNETES overview polls silently, keeps its rows and shows the time of the last update; a Callers
+  column lists who may call each agent.
+- Logs show ANSI colours; copying a log drops the escape codes.
+- Answers render as markdown (tables, code blocks, links in a new tab) in run transcripts and the
+  assistant; reasoning that local models leak into the answer is folded into a collapsed Reasoning block.
+- The last publication state of each harness, with its time, survives a studio restart.
+- Deploy stays enabled with the last good image when the latest build failed or still runs.
+- The deployment setup dialog keeps its tables inside the dialog.
+
+Other changes:
+
+- Frontend dependencies: `monaco-editor` 0.58.0 (with `dompurify` 3.4.17) and `tailwindcss` 4.3.5; unused
+  `zod` dropped.
+- `export-public.sh` no longer dies on SIGPIPE.
+- The German handbooks are translated again from the English state of 2026-11-23.
+
+Changed behaviour when you upgrade:
+
+- Specs with `harness:` references need the 0.1.2 runtime: build the images with the 0.1.2 builder image
+  (set `builder_image` in `grauwolf.toml` accordingly) and use the 0.1.2 CLI. Agents built with an older
+  builder reject `auth.spiffe.id_path` at start (`unknown field`).
 
 ### Release 0.1.1 (security update and deployment)
 

@@ -654,6 +654,146 @@ fn harness_generate_writes_the_project_into_a_folder_named_after_the_harness() {
     assert!(project.join("app").is_dir());
 }
 
+/// A workspace with the harness `caller` (its spec has the sub-agent `bill` = `harness:<target>`)
+/// and the harness `billing`.
+fn harness_pair(dir: &grauwolf_test::TestDir, target: &str) -> String {
+    let spec = |name: &str, tools: &str| {
+        format!(
+            r#"{{ "spec_version": 1, "name": "{name}", "model": {{ "provider": "ollama", "id": "m" }},
+                 "strategy": {{ "kind": "single_run" }}{tools} }}"#
+        )
+    };
+    std::fs::write(
+        dir.join("caller.json"),
+        spec(
+            "caller",
+            &format!(r#", "agent_tools": {{ "bill": {{ "url": "harness:{target}" }} }}"#),
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("billing.json"), spec("billing", "")).unwrap();
+    for name in ["caller", "billing"] {
+        std::fs::write(
+            dir.join(format!("{name}.harness.json")),
+            format!(r#"{{ "version": 1, "name": "{name}", "spec": "{name}.json" }}"#),
+        )
+        .unwrap();
+    }
+    dir.join("caller.harness.json").display().to_string()
+}
+
+#[test]
+fn spec_run_in_a_workspace_runs_a_harness_reference_locally_and_says_so() {
+    let dir = grauwolf_test::TestDir::new("harness-reference-run");
+    harness_pair(&dir, "billing");
+    std::fs::write(dir.join("grauwolf.toml"), "").unwrap();
+    let spec = dir.join("caller.json");
+
+    // No model answers here: the run fails after loading, which is where the line is printed.
+    let (_, output) = grauwolf(&["spec", "run", spec.to_str().unwrap(), "hi"]);
+
+    assert!(
+        output.stderr().contains(
+            "bill: harness:billing runs locally as a sub-agent (billing.json); deployed it is an A2A call to https://billing.billing.svc:8443"
+        ),
+        "{}",
+        output.stderr()
+    );
+    assert!(
+        !output.stderr().contains("outside a workspace"),
+        "{}",
+        output.stderr()
+    );
+}
+
+fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(files_below(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+#[test]
+fn harness_generate_writes_the_resolved_reference_and_keeps_the_original() {
+    let dir = grauwolf_test::TestDir::new("harness-reference");
+    let harness = harness_pair(&dir, "billing");
+    let build = dir.join("build");
+
+    let (code, output) = grauwolf(&[
+        "harness",
+        "generate",
+        &harness,
+        "--out-dir",
+        build.to_str().unwrap(),
+    ]);
+
+    assert_eq!(code, ExitCode::SUCCESS, "{}", output.stderr());
+    let generated: String = files_below(&build.join("caller"))
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .collect();
+    assert!(generated.contains("https://billing.billing.svc:8443"));
+    assert!(generated.contains("/ns/billing/sa/billing"));
+    assert!(!generated.contains("harness:billing"));
+    let original = std::fs::read_to_string(dir.join("caller.json")).unwrap();
+    assert!(original.contains("harness:billing"));
+}
+
+#[test]
+fn harness_generate_refuses_a_reference_to_an_unknown_harness() {
+    let dir = grauwolf_test::TestDir::new("harness-reference-unknown");
+    let harness = harness_pair(&dir, "shipping");
+    let build = dir.join("build");
+
+    let (code, output) = grauwolf(&[
+        "harness",
+        "generate",
+        &harness,
+        "--out-dir",
+        build.to_str().unwrap(),
+    ]);
+
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        output
+            .stderr()
+            .contains("/agent_tools/bill/url: unknown harness 'shipping'"),
+        "{}",
+        output.stderr()
+    );
+}
+
+#[test]
+fn a_spec_with_a_harness_reference_is_refused_outside_a_harness() {
+    let dir = grauwolf_test::TestDir::new("harness-reference-plain");
+    harness_pair(&dir, "billing");
+    let spec = dir.join("caller.json");
+
+    let out = dir.join("out");
+
+    let (code, output) = grauwolf(&[
+        "spec",
+        "generate",
+        spec.to_str().unwrap(),
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+
+    assert_eq!(code, ExitCode::FAILURE, "{}", output.stderr());
+    assert!(
+        output.stderr().contains("harness:billing")
+            && output.stderr().contains("outside a workspace"),
+        "{}",
+        output.stderr()
+    );
+}
+
 /// Runs `harness generate` in a harness workspace whose `grauwolf.toml` has `harness_section`.
 fn generate_with_config(
     name: &str,

@@ -3,7 +3,7 @@
 General information (purpose, setup, commands): see [README.md](README.md) (the only README; links the English and German handbooks).
 
 ## Orientation
-- Handbooks (ADR-0091): [User guide](docs/user-guide/README.md), [Developer guide](docs/developer-guide/README.md) – keep them up to date with new features; the example specs in `docs/user-guide/examples/` are tested. German versions `docs/handbuch/` and `docs/entwickler/` as an alternative, translated completely from the English state of 2026-11-15 (their examples are tested as well; update only when needed, by translating the changed English chapters again).
+- Handbooks (ADR-0091): [User guide](docs/user-guide/README.md), [Developer guide](docs/developer-guide/README.md) – keep them up to date with new features; the example specs in `docs/user-guide/examples/` are tested. German versions `docs/handbuch/` and `docs/entwickler/` as an alternative, translated completely from the English state of 2026-11-23 (their examples are tested as well; update only when needed, by translating the changed English chapters again).
 - Architecture and layers: [docs/architecture.md](docs/architecture.md)
 - Decisions: [docs/adr/](docs/adr/README.md) – read before design changes; record new decisions as an ADR
 - Feature catalog with IDs (`F13.5` …): [docs/features/](docs/features/README.md)
@@ -27,7 +27,7 @@ xtask/            development tools (`cargo xtask check-arch`)
 - Node kinds only via the node catalog in `grauwolf-graph` ([ADR-0018](docs/adr/0018-node-catalog.md)).
 - TDD: one test case per cycle; commit = test + implementation + docs.
 - Before every commit: `cargo fmt --all`, then `cargo xtask check --affected` (clippy `-D warnings` and the fast tests of the changed crates and everything that depends on them, plus the architecture test). Before every push: `cargo xtask check --full` (whole workspace including the slow tests, `#[ignore = "slow: …"]`). Owner's decision 2026-11-12, ADR-0108. **Owner's decision 2026-11-22: never start `check --full` on your own – always ask the owner first; while several tasks are open, collect the commits locally and run it (after asking) only when all are done.**
-- Language (ADR-0091): the guides in `docs/user-guide/` and `docs/developer-guide/`, `README.md`, ADRs, code comments, the crates' `AGENTS.md`, test data, all messages, the built-in instructions to the model and identifiers are English. Only `docs/handbuch/` and `docs/entwickler/` are German (the state of 2026-11-15, update only when needed). Add new features to `README.md`.
+- Language (ADR-0091): the guides in `docs/user-guide/` and `docs/developer-guide/`, `README.md`, ADRs, code comments, the crates' `AGENTS.md`, test data, all messages, the built-in instructions to the model and identifiers are English. Only `docs/handbuch/` and `docs/entwickler/` are German (the state of 2026-11-23, update only when needed). Add new features to `README.md`.
 - Sub-agents (owner's decision 2026-11-20): the main session plans, decides and reviews; coding (features, tests, refactoring, fixes) goes to sub-agents with model **Sonnet**. Heavy thinking (architecture, hard debugging) may use Opus, mechanical work (translation, renaming, searching) Haiku. Sub-agents start no further agents and write commit messages without footers.
 
 ## Repositories

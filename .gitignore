@@ -5,6 +5,9 @@
 # Default cache of `grauwolf spec build`
 /.grauwolf/
 
+# The owner's local studio workspace folder
+/workspace/
+
 # Local secrets (API keys)
 .env
 .kubeconfig

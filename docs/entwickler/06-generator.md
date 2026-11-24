@@ -202,7 +202,7 @@ Verzeichnis `app/` der Crate wird zu `/app` (Arbeitsverzeichnis und `GRAUWOLF_DA
 füllt der Generator nicht, der Aufrufer kopiert die Dateien, die die Spec nennt (die CLI tut das,
 Kapitel 11 des Nutzerhandbuchs: `AgentTree::copy_into` kopiert den ganzen aufgelösten Agenten-Baum
 einschließlich Tool-Cache und Lock-Datei der Unteragenten, damit sie offline laufen;
-[Abschnitt 4.12](04-tools-intern.md#412-der-vorbereitete-agenten-baum-adr-0115)). Der Generator
+[Abschnitt 4.12](04-tools-intern.md#412-der-vorbereitete-agentenbaum-adr-0115)). Der Generator
 erzwingt `full_facade` nicht; die vorgefertigten Abhängigkeiten passen nur zu Crates, die damit erzeugt
 wurden, deshalb setzen Aufrufer beides (die CLI tut das mit `--dockerfile`).
 

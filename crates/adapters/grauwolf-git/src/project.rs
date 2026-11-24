@@ -204,6 +204,36 @@ pub fn commit_folder(
     Ok(Some(id.to_string()))
 }
 
+/// The newest commit of the current branch that changed `folder` (relative to `dir`): its id and
+/// time (seconds since the epoch). Looks at the last `limit` commits only, reads the local
+/// repository and never the network; `None` when the folder is not in the last commit, no commit
+/// within `limit` changed it, or `dir` is no repository.
+pub fn last_commit_of_folder(dir: &Path, folder: &str, limit: usize) -> Option<(String, i64)> {
+    crate::init_libgit2();
+    let repository = git2::Repository::open(dir).ok()?;
+    let folder_id = |commit: &git2::Commit| {
+        commit
+            .tree()
+            .ok()?
+            .get_path(Path::new(folder))
+            .ok()
+            .map(|entry| entry.id())
+    };
+    let head = repository.head().ok()?.peel_to_commit().ok()?;
+    folder_id(&head)?;
+    let mut walk = repository.revwalk().ok()?;
+    walk.push(head.id()).ok()?;
+    for id in walk.take(limit) {
+        let commit = repository.find_commit(id.ok()?).ok()?;
+        let own = folder_id(&commit);
+        let changed = own.is_some() && commit.parents().all(|parent| folder_id(&parent) != own);
+        if changed {
+            return Some((commit.id().to_string(), commit.time().seconds()));
+        }
+    }
+    None
+}
+
 /// Pushes `refs/heads/<branch>` to `origin`. A refusal (not a fast-forward, rejected by the
 /// server) is an error with the server's message.
 pub fn push(dir: &Path, branch: &str, credentials: Option<&Credentials>) -> Result<(), String> {

@@ -196,6 +196,143 @@ fn a_remote_sub_agent_is_a_leaf() {
     );
 }
 
+/// A root spec whose only sub-agent is `harness:<target>`, in `dir`.
+fn harness_caller(dir: &Path, auth: serde_json::Value) -> PathBuf {
+    let mut tool = serde_json::json!({ "url": "harness:billing", "description": "d" });
+    if !auth.is_null() {
+        tool["auth"] = auth;
+    }
+    let root = serde_json::json!({
+        "spec_version": 1, "name": "root", "model": { "provider": "ollama", "id": "m" },
+        "strategy": { "kind": "single_run" }, "agent_tools": { "bill": tool }
+    });
+    std::fs::write(dir.join("root.json"), root.to_string()).unwrap();
+    dir.join("root.json")
+}
+
+fn links_for(dir: &Path, caller: &str) -> grauwolf_agent_tree::HarnessLinks {
+    for name in ["billing", "root-h"] {
+        std::fs::write(
+            dir.join(format!("{name}.harness.json")),
+            format!(r#"{{ "version": 1, "name": "{name}", "spec": "root.json" }}"#),
+        )
+        .unwrap();
+    }
+    grauwolf_agent_tree::HarnessLinks::in_workspace(dir, None, caller).unwrap()
+}
+
+fn options_with(links: grauwolf_agent_tree::HarnessLinks) -> ReadOptions {
+    ReadOptions {
+        harness_links: Some(links),
+        ..options()
+    }
+}
+
+#[test]
+fn a_harness_reference_without_links_is_a_leaf_of_its_own_kind() {
+    let dir = temp("harness-leaf");
+    let file = harness_caller(&dir, serde_json::Value::Null);
+
+    let tree = read(&file).unwrap();
+
+    assert_eq!(
+        tree.root().children(),
+        [Child::Harness {
+            name: "bill".into(),
+            harness: "billing".into()
+        }]
+    );
+    assert_eq!(
+        tree.root().spec().agent_tools["bill"].url.as_deref(),
+        Some("harness:billing")
+    );
+}
+
+#[test]
+fn with_links_the_reference_is_resolved_in_the_tree_and_the_image_document() {
+    let dir = temp("harness-resolved");
+    let file = harness_caller(&dir, serde_json::Value::Null);
+
+    let tree = AgentTree::read(&file, &options_with(links_for(&dir, "root-h"))).unwrap();
+
+    assert_eq!(
+        tree.root().children(),
+        [Child::Remote {
+            name: "bill".into(),
+            url: "https://billing.billing.svc:8443".into()
+        }]
+    );
+    let tool = &tree.root().image_spec().agent_tools["bill"];
+    assert_eq!(
+        tool.url.as_deref(),
+        Some("https://billing.billing.svc:8443")
+    );
+    assert_eq!(
+        tool.auth.as_ref().unwrap().spiffe.id_path.as_deref(),
+        Some("/ns/billing/sa/billing")
+    );
+    // The file the author wrote is untouched.
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("harness:billing")
+    );
+}
+
+#[test]
+fn an_explicit_id_must_match_the_target_and_is_kept() {
+    let dir = temp("harness-explicit");
+    let ok = harness_caller(
+        &dir,
+        serde_json::json!({ "spiffe": { "id": "spiffe://x.org/ns/billing/sa/billing" } }),
+    );
+    let links = links_for(&dir, "root-h");
+
+    let tree = AgentTree::read(&ok, &options_with(links.clone())).unwrap();
+    let spiffe = &tree.root().spec().agent_tools["bill"]
+        .auth
+        .as_ref()
+        .unwrap()
+        .spiffe;
+    assert_eq!(
+        spiffe.id.as_deref(),
+        Some("spiffe://x.org/ns/billing/sa/billing")
+    );
+    assert_eq!(spiffe.id_path, None);
+
+    let wrong = harness_caller(
+        &dir,
+        serde_json::json!({ "spiffe": { "id": "spiffe://x.org/ns/other/sa/other" } }),
+    );
+    let errors = AgentTree::read(&wrong, &options_with(links)).unwrap_err();
+    assert!(
+        errors.errors[0].contains("root.json:/agent_tools/bill/auth/spiffe/id")
+            && errors.errors[0].contains("/ns/billing/sa/billing"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn unknown_harness_and_self_reference_are_errors_at_the_entry_url() {
+    let dir = temp("harness-errors");
+    let file = harness_caller(&dir, serde_json::Value::Null);
+
+    let itself = AgentTree::read(&file, &options_with(links_for(&dir, "billing"))).unwrap_err();
+    assert!(
+        itself.errors[0].contains("root.json:/agent_tools/bill/url: "),
+        "{itself}"
+    );
+    assert!(itself.errors[0].contains("calls itself"), "{itself}");
+
+    let empty = temp("harness-none");
+    let missing = grauwolf_agent_tree::HarnessLinks::in_workspace(&empty, None, "x").unwrap();
+    let errors = AgentTree::read(&file, &options_with(missing)).unwrap_err();
+    assert!(
+        errors.errors[0].contains("unknown harness 'billing'"),
+        "{errors}"
+    );
+}
+
 #[test]
 fn companions_are_the_paths_below_the_spec_directory() {
     let dir = temp("companions");
@@ -290,4 +427,132 @@ fn providers_are_checked_only_when_the_program_names_them() {
 
     assert!(read(&dir.join("root.json")).is_err());
     assert!(AgentTree::read(&dir.join("root.json"), &ReadOptions::default()).is_ok());
+}
+
+/// A workspace with the caller `caller/root.json` (`reviewer: harness:reviewer`) and the
+/// harnesses `caller` and `reviewer`; the reviewer's root spec is `reviewer/review.json`, which
+/// calls `back` (a harness reference, if given).
+fn local_workspace(name: &str, reviewer_calls: Option<&str>) -> (grauwolf_test::TestDir, PathBuf) {
+    let dir = temp(name);
+    let caller = serde_json::json!({
+        "spec_version": 1, "name": "caller", "model": { "provider": "ollama", "id": "m" },
+        "strategy": { "kind": "single_run" },
+        "agent_tools": { "reviewer": { "url": "harness:reviewer", "description": "Reviews drafts" } }
+    });
+    std::fs::create_dir_all(dir.join("caller")).unwrap();
+    std::fs::write(dir.join("caller/root.json"), caller.to_string()).unwrap();
+    let mut reviewer = serde_json::json!({
+        "spec_version": 1, "name": "review", "model": { "provider": "ollama", "id": "m" },
+        "strategy": { "kind": "single_run" }
+    });
+    if let Some(back) = reviewer_calls {
+        reviewer["agent_tools"] = serde_json::json!({
+            "back": { "url": format!("harness:{back}"), "description": "d" }
+        });
+    }
+    std::fs::create_dir_all(dir.join("reviewer")).unwrap();
+    std::fs::write(dir.join("reviewer/review.json"), reviewer.to_string()).unwrap();
+    for (folder, name, spec) in [
+        ("caller", "caller", "root.json"),
+        ("reviewer", "reviewer", "review.json"),
+    ] {
+        std::fs::write(
+            dir.join(format!("{folder}/{name}.harness.json")),
+            format!(r#"{{ "version": 1, "name": "{name}", "spec": "{spec}" }}"#),
+        )
+        .unwrap();
+    }
+    std::fs::write(dir.join("grauwolf.toml"), "").unwrap();
+    let file = dir.join("caller/root.json");
+    (dir, file)
+}
+
+#[test]
+fn with_local_links_the_reference_is_a_local_sub_agent_of_the_targets_root_spec() {
+    let (dir, file) = local_workspace("harness-local", None);
+    let links = grauwolf_agent_tree::HarnessLinks::for_local_run(&file)
+        .unwrap()
+        .expect("the spec lies in a workspace");
+
+    let tree = AgentTree::read(&file, &options_with(links)).unwrap();
+
+    assert_eq!(tree.nodes().len(), 2);
+    assert_eq!(
+        tree.root().children(),
+        [Child::Local {
+            name: "reviewer".into(),
+            node: 1
+        }]
+    );
+    assert_eq!(tree.node(1).spec().name, "review");
+    let tool = &tree.root().spec().agent_tools["reviewer"];
+    assert_eq!(tool.description.as_deref(), Some("Reviews drafts"));
+    assert_eq!(
+        tree.notes(),
+        [
+            "reviewer: harness:reviewer runs locally as a sub-agent (reviewer/review.json); \
+             deployed it is an A2A call to https://reviewer.reviewer.svc:8443"
+        ]
+    );
+    // The file the author wrote is untouched.
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("harness:reviewer")
+    );
+    drop(dir);
+}
+
+#[test]
+fn a_cycle_through_harness_references_is_refused_at_the_entry_naming_the_chain() {
+    let (_dir, file) = local_workspace("harness-local-cycle", Some("caller"));
+    let links = grauwolf_agent_tree::HarnessLinks::for_local_run(&file)
+        .unwrap()
+        .unwrap();
+
+    let errors = AgentTree::read(&file, &options_with(links)).unwrap_err();
+
+    assert_eq!(errors.errors.len(), 1, "{errors}");
+    assert!(
+        errors.errors[0].contains("review.json:/agent_tools/back/url: sub-agents form a cycle: ")
+            && errors.errors[0].contains("caller/root.json → ")
+            && errors.errors[0].contains("reviewer/review.json → ")
+            && errors.errors[0].ends_with("caller/root.json"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn the_auth_of_a_locally_run_reference_is_ignored_and_the_note_says_so() {
+    let (dir, file) = local_workspace("harness-local-auth", None);
+    let mut caller: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    caller["agent_tools"]["reviewer"]["auth"] =
+        serde_json::json!({ "spiffe": { "id": "spiffe://x.org/ns/reviewer/sa/reviewer" } });
+    std::fs::write(&file, caller.to_string()).unwrap();
+    let links = grauwolf_agent_tree::HarnessLinks::for_local_run(&file)
+        .unwrap()
+        .unwrap();
+
+    let tree = AgentTree::read(&file, &options_with(links)).unwrap();
+
+    assert!(
+        tree.notes()[0].ends_with("(auth is ignored locally)"),
+        "{:?}",
+        tree.notes()
+    );
+    assert!(tree.root().spec().agent_tools["reviewer"].auth.is_none());
+    drop(dir);
+}
+
+#[test]
+fn a_spec_outside_a_workspace_has_no_local_links() {
+    let dir = temp("harness-local-none");
+    let file = harness_caller(&dir, serde_json::Value::Null);
+
+    assert!(
+        grauwolf_agent_tree::HarnessLinks::for_local_run(&file)
+            .unwrap()
+            .is_none()
+    );
 }

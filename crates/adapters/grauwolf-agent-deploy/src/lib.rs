@@ -12,6 +12,7 @@ pub mod gather;
 pub mod harness;
 pub mod names;
 pub mod objects;
+pub mod ollama;
 pub mod owner;
 mod render;
 pub mod rollout;

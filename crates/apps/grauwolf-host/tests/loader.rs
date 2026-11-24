@@ -254,3 +254,83 @@ async fn a_sub_agent_under_two_parents_is_provisioned_once() {
 
     assert_eq!(server.connections(), 1);
 }
+
+/// A workspace (`grauwolf.toml`) with the harnesses `caller` (root spec `caller/root.json`, which
+/// calls `harness:reviewer`) and `reviewer` (root spec `reviewer/review.json`).
+fn harness_workspace(name: &str) -> (grauwolf_test::TestDir, PathBuf) {
+    let dir = grauwolf_test::TestDir::new(name);
+    std::fs::write(dir.join("grauwolf.toml"), "").unwrap();
+    for (folder, spec, tools) in [
+        (
+            "caller",
+            "root",
+            r#","agent_tools":{"reviewer":{"url":"harness:reviewer","description":"Reviews drafts"}}"#,
+        ),
+        ("reviewer", "review", ""),
+    ] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+        std::fs::write(
+            dir.join(format!("{folder}/{spec}.json")),
+            format!(
+                r#"{{"spec_version":1,"name":"{spec}","model":{{"provider":"ollama","id":"m"}},"strategy":{{"kind":"single_run"}}{tools}}}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(format!("{folder}/{folder}.harness.json")),
+            format!(r#"{{"version":1,"name":"{folder}","spec":"{spec}.json"}}"#),
+        )
+        .unwrap();
+    }
+    let file = dir.join("caller/root.json");
+    (dir, file)
+}
+
+#[tokio::test]
+async fn a_harness_reference_in_a_workspace_runs_as_a_local_sub_agent_and_says_so() {
+    let (dir, file) = harness_workspace("loader-harness-local");
+    let notices = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = std::sync::Arc::clone(&notices);
+    let loader = AgentLoader::new(ToolBuilder::new(dir.join(".grauwolf/tools"))).with_notice(
+        std::sync::Arc::new(move |line: &str| {
+            seen.lock().unwrap().push(line.to_owned());
+        }),
+    );
+
+    let (_spec, _agent, provisioned) = loader.load_provisioned(&file, None).await.unwrap();
+    let tools = provisioned.tools_for(None).unwrap();
+
+    let reviewer = tools
+        .iter()
+        .find(|tool| tool.name() == "reviewer")
+        .expect("the reviewer is a tool of the caller");
+    assert_eq!(reviewer.descriptor().description, "Reviews drafts");
+    assert_eq!(
+        *notices.lock().unwrap(),
+        [
+            "reviewer: harness:reviewer runs locally as a sub-agent (reviewer/review.json); \
+          deployed it is an A2A call to https://reviewer.reviewer.svc:8443"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_harness_reference_outside_a_workspace_is_refused_and_names_the_local_run() {
+    let (dir, file) = harness_workspace("loader-harness-outside");
+    let lone = grauwolf_test::TestDir::new("loader-harness-lone");
+    std::fs::copy(&file, lone.join("root.json")).unwrap();
+
+    let error = AgentLoader::new(ToolBuilder::new(dir.join(".grauwolf/tools")))
+        .load(&lone.join("root.json"), None)
+        .await
+        .err()
+        .unwrap();
+
+    assert!(
+        error.contains("root.json:/agent_tools/reviewer/url: `harness:reviewer`")
+            && error.contains("outside a workspace")
+            && error.contains("inside a workspace")
+            && error.contains("use the target locally"),
+        "{error}"
+    );
+}

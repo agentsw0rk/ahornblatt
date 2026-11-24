@@ -1,6 +1,6 @@
 # ADR-0130: The project repository – generated harness projects pushed to GitHub on every change
 
-- **Status:** Proposed (User, 2026-11-19: "push the build folder as a project to a GitHub repository,
+- **Status:** Accepted (2026-11-23; User, 2026-11-19: "push the build folder as a project to a GitHub repository,
   with a token and the repository given – every change to an agent should be pushed; think about
   several agents in one project"; decisions P1–P4 of the same day)
 - **Date:** 2026-11-19
@@ -88,6 +88,15 @@ own on GitHub, kept current with every change.
   the committed and pushed project; the `queued` state in the status covers the waiting time.
 - Open: a push refused because the remote moved on is a `failed` state with the server's message
   (no rebase); the queue does not retry.
+
+**Note (2026-11-23): the last publication survives a restart.** The status used to come from the
+publisher's in-memory queues, so after a studio restart every harness was `idle` ("not published
+yet"). Every terminal state (`published`, `unchanged`, `failed`) is now also written to the harness's
+history (`<config dir>/history/…`, ADR-0129; field `publication`, atomic, errors already without the token) and
+read lazily when the status is asked or the harness is published again, so the last commit also stays
+through a failure after a restart. A harness with no record but a local clone of the project
+repository shows the last commit that touched its folder (`from_repository`, local read only, last 500
+commits, no fetch); without a clone it stays `idle`.
 
 ## Consequences
 - Every save may build tool code (generation resolves the agent tree) and pushes a commit: the

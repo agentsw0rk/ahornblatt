@@ -129,10 +129,10 @@
 | [0125](0125-grant-consent-through-the-identity-service.md) | Grant consent through the identity service as a confidential client | Proposed |
 | [0126](0126-grauwolf-studio.md) | grauwolf studio – the AgentWeaver frontend on a Rust backend | Accepted |
 | [0127](0127-mcp-authorization-tool-rules-and-boundary-exchange.md) | MCP authorization, tool access rules and a standard token exchange at the boundary | Accepted |
-| [0128](0128-harness.md) | Harnesses – the boundary of a generated, deployable project | Proposed |
-| [0129](0129-building-harness-images-in-the-cluster.md) | Building harness images in the cluster – kubeconfig, Kaniko from git, push to a registry | Proposed |
-| [0130](0130-project-repository.md) | The project repository – generated harness projects pushed to GitHub on every change | Proposed |
-| [0131](0131-deployment-setup-in-the-studio.md) | Deployment setup in grauwolf studio – a guided dialog from a new workspace to a prepared agent | Proposed |
-| [0132](0132-studio-assistant.md) | An assistant in grauwolf studio that builds the spec with an LLM | Proposed |
+| [0128](0128-harness.md) | Harnesses – the boundary of a generated, deployable project | Accepted |
+| [0129](0129-building-harness-images-in-the-cluster.md) | Building harness images in the cluster – kubeconfig, Kaniko from git, push to a registry | Accepted |
+| [0130](0130-project-repository.md) | The project repository – generated harness projects pushed to GitHub on every change | Accepted |
+| [0131](0131-deployment-setup-in-the-studio.md) | Deployment setup in grauwolf studio – a guided dialog from a new workspace to a prepared agent | Accepted |
+| [0132](0132-studio-assistant.md) | An assistant in grauwolf studio that builds the spec with an LLM | Accepted |
 
 New ADRs: next free number, same format (Status, Context, Decision, Consequences). Superseded ADRs are not deleted but set to `Superseded by ADR-XXXX`.

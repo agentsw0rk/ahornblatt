@@ -96,8 +96,17 @@ impl Rendered {
     }
 }
 
+/// The spec tree of a harness whose egress is derived: the root spec file and, to resolve its
+/// `harness:<name>` references, the links of the harness file (ADR-0128 H13).
+pub struct EgressSource<'a> {
+    /// The root spec.
+    pub spec_file: &'a std::path::Path,
+    /// The workspace's harnesses; `None` leaves references unresolved (an error if there are any).
+    pub links: Option<grauwolf_agent_tree::HarnessLinks>,
+}
+
 /// The egress policy of a harness with `egress: true` – what `agent deploy --egress` derives:
-/// the destinations of the agent tree at `spec_file` (the harness's `spec`, resolved by the
+/// the destinations of the agent tree at `source.spec_file` (the harness's `spec`, resolved by the
 /// caller), the harness's `env` and the OpenBao address of the agent's configuration, then the
 /// policy with what the cluster says about services and the `resolver`'s addresses, with the
 /// default settings of `agent deploy --egress`. `None` when the harness has no `egress`. An error
@@ -106,7 +115,7 @@ pub async fn gather_egress(
     cluster: &Cluster,
     resolver: &crate::egress::Resolver,
     harness: &Harness,
-    spec_file: &std::path::Path,
+    source: EgressSource<'_>,
     identity: &ClusterIdentity,
     facts: &ClusterFacts,
     openbao: &OpenBaoSettings,
@@ -128,9 +137,15 @@ pub async fn gather_egress(
     let mapped = variables_of(&mapping.config);
     let (env, _) =
         parse_env(&env_lines, &mapped, false, false).map_err(|error| format!("env: {error}"))?;
-    let (destinations, warnings) =
-        crate::egress::derive(spec_file, &mapping.config, None, &env, &mapped)
-            .map_err(|error| format!("egress: {error}"))?;
+    let (destinations, warnings) = crate::egress::derive_in_workspace(
+        source.spec_file,
+        source.links,
+        &mapping.config,
+        None,
+        &env,
+        &mapped,
+    )
+    .map_err(|error| format!("egress: {error}"))?;
     let namespace = facts
         .namespace
         .clone()
@@ -378,7 +393,10 @@ mod tests {
             &fake.cluster(),
             &crate::egress::Resolver::default(),
             &harness,
-            &spec,
+            EgressSource {
+                spec_file: &spec,
+                links: None,
+            },
             &identity,
             &facts,
             &openbao,
@@ -408,7 +426,10 @@ mod tests {
             &fake.cluster(),
             &crate::egress::Resolver::default(),
             &off,
-            &spec,
+            EgressSource {
+                spec_file: &spec,
+                links: None,
+            },
             &identity,
             &facts,
             &openbao,

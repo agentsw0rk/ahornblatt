@@ -1202,7 +1202,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-agents",
  "grauwolf-anthropic",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-a2a"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-prompt",
@@ -1245,13 +1245,14 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-agent-deploy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-agent-tree",
  "grauwolf-config",
  "grauwolf-egress",
  "grauwolf-k8s",
  "grauwolf-spec",
+ "grauwolf-test",
  "serde_json",
  "tokio",
  "toml",
@@ -1259,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-agent-tree"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-builtin-tools",
  "grauwolf-config",
@@ -1277,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-agents"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1294,7 +1295,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-anthropic"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-llm",
@@ -1309,7 +1310,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-atlassian"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-prompt",
@@ -1323,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-bedrock"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-llm",
@@ -1340,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-builder-agent"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1357,7 +1358,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-builtin-tools"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-prompt",
@@ -1370,7 +1371,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "clap",
@@ -1401,20 +1402,23 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-cluster-setup"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "clap",
  "getrandom 0.3.4",
  "grauwolf-agent-deploy",
+ "grauwolf-agent-tree",
  "grauwolf-k8s",
  "grauwolf-openbao",
+ "grauwolf-spec",
+ "grauwolf-test",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
 name = "grauwolf-codegen"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "indexmap",
  "prettyplease",
@@ -1424,11 +1428,11 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-config"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "grauwolf-credentials"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-config",
  "grauwolf-openbao",
@@ -1443,7 +1447,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-egress"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-agent-tree",
  "grauwolf-spec",
@@ -1454,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-gemini"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-llm",
@@ -1470,7 +1474,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-generator"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1496,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-git"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1514,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-graph"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1525,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-host"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "futures-executor",
@@ -1582,7 +1586,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-identity"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -1602,7 +1606,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-interpreter"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1622,7 +1626,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-k8-ops-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "clap",
  "getrandom 0.3.4",
@@ -1645,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-k8s"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1664,7 +1668,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-llm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1675,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-llm-http"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-llm",
@@ -1689,7 +1693,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-macros"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1698,7 +1702,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-mcp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "futures-util",
@@ -1716,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-oci"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1735,7 +1739,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-ollama"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-llm",
@@ -1751,7 +1755,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-openai"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-llm",
@@ -1767,7 +1771,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-openbao"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "reqwest",
@@ -1778,7 +1782,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-otel"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-agents",
  "grauwolf-prompt",
@@ -1789,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-planner"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1806,7 +1810,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-prompt"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1814,7 +1818,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-rag"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1827,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-sandbox"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1839,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "futures-executor",
@@ -1872,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-spec"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-graph",
  "grauwolf-spec-model",
@@ -1886,7 +1890,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-spec-model"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-graph",
  "schemars",
@@ -1898,7 +1902,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-spiffe"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -1920,7 +1924,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-store-pgvector"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-rag",
@@ -1932,7 +1936,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-store-sql"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-agents",
@@ -1946,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-strategies"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-graph",
  "grauwolf-spec-model",
@@ -1955,7 +1959,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-systemone"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-agents",
@@ -1968,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-test"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -1979,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-toolbuild"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "grauwolf-sandbox",
@@ -1994,7 +1998,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-toolpkg"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "grauwolf-config",
  "grauwolf-git",
@@ -2012,7 +2016,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-tools"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-executor",
  "futures-util",
@@ -2027,7 +2031,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-tools-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "clap",
  "grauwolf-agent-tree",
@@ -2043,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-tools-command"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-prompt",
@@ -2055,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-tools-git"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "git2",
@@ -2070,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "grauwolf-tools-web"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "grauwolf-prompt",
@@ -5495,7 +5499,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",

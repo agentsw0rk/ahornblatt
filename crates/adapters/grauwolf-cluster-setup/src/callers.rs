@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use grauwolf_k8s::{Cluster, kinds};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub use grauwolf_agent_deploy::callers::*;
 
@@ -108,4 +108,117 @@ pub fn admitted_namespaces(policy: &Value) -> BTreeSet<String> {
                 .map(str::to_owned)
         })
         .collect()
+}
+
+/// The annotation of `grauwolf-callers` that marks the entries made automatically (ADR-0128 H13
+/// stage 2): a JSON object of SPIFFE ID to `harness <caller harness path>`. `callers.json` stays
+/// the plain mapping the service reads; an entry without a mark was made by hand with
+/// `agent allow` and is never withdrawn automatically.
+pub const GRANTED_BY: &str = "grauwolf.io/granted-by";
+
+/// SPIFFE ID to the mark of the harness that granted it.
+pub type Marks = std::collections::BTreeMap<String, String>;
+
+/// [`callers_object`] with the marks as the annotation (none: no annotation).
+pub fn callers_object_marked(namespace: &str, callers: &Callers, marks: &Marks) -> Value {
+    let mut object = callers_object(namespace, callers);
+    if !marks.is_empty() {
+        object["metadata"]["annotations"] = json!({GRANTED_BY: json!(marks).to_string()});
+    }
+    object
+}
+
+/// The marks of a ConfigMap object; an unreadable annotation is no marks.
+pub fn marks_of(object: &Value) -> Marks {
+    object["metadata"]["annotations"][GRANTED_BY]
+        .as_str()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default()
+}
+
+/// Gather: the marks of the callers in `namespace`.
+pub async fn read_marks(cluster: &Cluster, namespace: &str) -> Result<Marks, String> {
+    Ok(cluster
+        .get(&kinds::CONFIG_MAP, Some(namespace), CALLERS_MAP)
+        .await
+        .map_err(|error| format!("ConfigMap {namespace}/{CALLERS_MAP}: {error}"))?
+        .map(|object| marks_of(&object))
+        .unwrap_or_default())
+}
+
+/// Writes the mapping with its marks (only those of entries that are still there); the outcome
+/// says whether anything changed.
+pub async fn write_callers(
+    cluster: &Cluster,
+    namespace: &str,
+    callers: &Callers,
+    marks: &Marks,
+) -> Result<grauwolf_k8s::Outcome, String> {
+    let marks: Marks = marks
+        .iter()
+        .filter(|(id, _)| callers.contains_key(*id))
+        .map(|(id, mark)| (id.clone(), mark.clone()))
+        .collect();
+    let fail =
+        |error: grauwolf_k8s::K8sError| format!("ConfigMap {namespace}/{CALLERS_MAP}: {error}");
+    let outcome = cluster
+        .ensure(
+            &kinds::CONFIG_MAP,
+            Some(namespace),
+            &callers_object_marked(namespace, callers, &marks),
+        )
+        .await
+        .map_err(fail)?;
+    // Without marks the annotation must be gone; an apply that leaves it out does not remove it
+    // everywhere, so say so.
+    if marks.is_empty()
+        && let Some(object) = cluster
+            .get(&kinds::CONFIG_MAP, Some(namespace), CALLERS_MAP)
+            .await
+            .map_err(fail)?
+        && object["metadata"]["annotations"].get(GRANTED_BY).is_some()
+    {
+        cluster
+            .patch(
+                &kinds::CONFIG_MAP,
+                Some(namespace),
+                CALLERS_MAP,
+                &json!({"metadata": {"annotations": {GRANTED_BY: null}}}),
+            )
+            .await
+            .map_err(fail)?;
+    }
+    Ok(outcome)
+}
+
+/// Makes the NetworkPolicy of `agent` fit `callers` and the ports of its pod (`http`, `mtls`).
+pub async fn ensure_policy(
+    cluster: &Cluster,
+    agent: &str,
+    namespace: &str,
+    callers: &Callers,
+    (http, mtls): (u16, u16),
+) -> Result<grauwolf_k8s::Outcome, String> {
+    let desired = policy_object(agent, namespace, http, mtls, callers);
+    let mut outcome = cluster
+        .ensure(&kinds::NETWORK_POLICY, Some(namespace), &desired)
+        .await
+        .map_err(|error| format!("NetworkPolicy {NETWORK_POLICY}: {error}"))?;
+    // `ensure` trusts its hash annotation, which survives an edit by hand: the rules of a policy
+    // matter too much to leave a deviation in place.
+    if outcome == grauwolf_k8s::Outcome::Unchanged
+        && policy_state(cluster, namespace, &desired).await? == PolicyState::Differs
+    {
+        cluster
+            .patch(
+                &kinds::NETWORK_POLICY,
+                Some(namespace),
+                NETWORK_POLICY,
+                &json!({"spec": desired["spec"]}),
+            )
+            .await
+            .map_err(|error| format!("NetworkPolicy {NETWORK_POLICY}: {error}"))?;
+        outcome = grauwolf_k8s::Outcome::Updated;
+    }
+    Ok(outcome)
 }

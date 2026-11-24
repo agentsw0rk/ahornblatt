@@ -1,6 +1,6 @@
 # grauwolf-Handbuch für Nutzer
 
-> **Deutsche Fassung, Stand 15.11.2026 – entspricht der englischen Fassung von diesem Tag.**
+> **Deutsche Fassung, Stand 23.11.2026 – entspricht der englischen Fassung von diesem Tag.**
 > Die gepflegte Fassung ist englisch: [User guide](../user-guide/README.md).
 > grauwolf gibt seine Meldungen und die eingebauten Anweisungen an das Modell auf Englisch aus; die Zitate in diesem Handbuch zeigen sie englisch.
 

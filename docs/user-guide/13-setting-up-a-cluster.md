@@ -415,7 +415,26 @@ after `agent add`. `grauwolf-callers` is left out of the folder when it already 
 Instead of `kubectl apply` the studio's **Deploy** button applies the same objects itself and follows the rollout in
 its KUBERNETES tab (chapter 16). It applies exactly what `agent deploy` applies (the callers ConfigMap only if
 missing, a hand-edited NetworkPolicy put back) and refuses an agent that `agent add` has not prepared, naming that
-command.
+command. The same tab lists, per agent, who may call it (the entries of `grauwolf-callers`, as `agent callers` shows them).
+
+### Calling another harness: `harness:<name>`
+
+An `agent_tools` entry `{ "url": "harness:billing" }` in a spec of this harness calls the harness named `billing` of the same workspace (the `*.harness.json` files below the folder of the nearest `grauwolf.toml`). `grauwolf harness generate` writes the resolved entry into the project: `https://<cluster name>.<namespace>.svc:8443` of the target (H12 identity, so `[harness] name_prefix`, `cluster_name` and `namespace` count; 8443 is the mTLS port every agent deployment uses) and `auth.spiffe` with the target's `/ns/<namespace>/sa/<cluster name>`, completed at start with the trust domain of the caller's own SVID – it is the same cluster, so no trust domain has to be configured. The egress policy of a caller with `egress: true` includes the target's Service. Deploying the caller allows the call automatically (below); see [chapter 8](08-external-tools-and-agents.md#another-harness-of-the-workspace-harnessname).
+
+**Automatic call grants (ADR-0128 H13).** `agent deploy --harness` admits the caller at every `harness:` target of its spec tree (the root and its local sub-agents) once the caller's own objects are applied: the target's `grauwolf-callers` gets the caller's SPIFFE ID (user: the caller's name) and its NetworkPolicy `grauwolf-mtls-callers` the caller's namespace – exactly what `agent allow` does. The deploy prints one line per target:
+
+```
+call grants of agent caller (harness: references):
+  granted: billing allows spiffe://example.org/ns/caller/sa/caller as user caller (ConfigMap billing/grauwolf-callers: created; NetworkPolicy billing/grauwolf-mtls-callers: created)
+  not granted: tax belongs to github.com/other/agents#tax.harness.json
+  pending: shipping is not prepared yet
+```
+
+- *Owner.* The target's namespace must carry the same project repository as the caller (the part of the owner before `#`); a target without an owner is granted and the line says so. A target of another owner is never changed (`--adopt` does not apply to other agents).
+- *Pending.* A target that is not prepared yet is not touched. When it is prepared (`agent add --harness`, the studio's Prepare) or deployed, it admits every prepared harness of the workspace that references it (the same lines are printed).
+- *Withdrawn.* Remove the `harness:` entry and deploy the caller again: the grants it made automatically at targets of the same owner are removed (`withdrawn: …`). Automatic entries carry the annotation `grauwolf.io/granted-by` on the target's `grauwolf-callers` (`agent callers` shows `granted automatically by harness <path>`); entries made with `agent allow` are never withdrawn, and `agent allow` of an automatic entry turns it into one of them.
+- A failing grant is reported on stderr and does not undo the deploy.
+
 
 ### Building a harness image: `agent build --harness`
 
@@ -451,13 +470,15 @@ one you built into your own registry:
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/grauwolf-builder:0.1.1"
+builder_image = "registry.example.com/grauwolf-builder:0.1.2"
 ```
 
 `grauwolf harness generate` and the studio's generate both read it. `registry` and `builder_image` are
 image references without a URL scheme: `registry = "https://registry.example.com"` is refused with
 `<file>: [harness] registry has no scheme: write registry.example.com without https://`.
 `[harness] name_prefix = "acme-"` is the third key of the section: it goes in front of every harness name to give the agent's name in the cluster ([above](#the-agents-name-in-the-cluster-and-its-owner)); it is not an image reference and has no effect on the image.
+
+**`[harness] ollama_host`** is the fourth key: the address of the Ollama server as the cluster reaches it, a URL such as `http://ollama.ollama.svc:11434` or `http://192.168.178.10:11434` (it keeps its scheme, unlike the image keys; no path; not `localhost`, `127.*` or `::1` – inside a pod that is the pod itself, so `<file>: [harness] ollama_host 'http://localhost:11434' …` is an error). A harness whose spec tree (the root spec and its local sub-agents) uses the `ollama` provider, for a model or for embeddings, gets it as `OLLAMA_HOST` in the pod's environment when `agent deploy --harness` or the studio renders it, and the egress policy of such a harness allows that address. Your own `OLLAMA_HOST` in the harness's `env` always wins (an empty one is refused); the harness file is not rewritten, so changing the default changes every such harness with its next deploy. Without a value anywhere, `agent deploy --harness` prints `the spec uses Ollama but OLLAMA_HOST is not set for the cluster: the agent would reach localhost inside its pod` on stderr; the deploy goes on.
 
 Credentials are Secrets of the build namespace, made by `build secret` and named with `--registry-secret`
 and `--git-secret` (a Secret that does not exist is an error naming it):

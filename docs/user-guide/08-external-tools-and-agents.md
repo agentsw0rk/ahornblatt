@@ -380,6 +380,24 @@ A2A over HTTP: no connection to https://reviewer.reviewer.svc:8443/.well-known/a
 
 The first names the identity the server really has: set `id` to it. The second means the port is not reachable (agent not deployed, or a NetworkPolicy keeps the caller out). See [chapter 9](09-operations.md#agents-calling-agents-with-spiffe), [chapter 13](13-setting-up-a-cluster.md#letting-agents-call-each-other) and the reference ([`auth.spiffe`](reference-spec.md#authspiffe-in-agent_toolsid-and-mcp_serversid)).
 
+### Another harness of the workspace (`harness:<name>`)
+
+When both agents are harnesses of one workspace ([chapter 13](13-setting-up-a-cluster.md#from-a-harness-file---harness)), name the target by its harness instead of typing its cluster address:
+
+```json
+"agent_tools": {
+  "billing": { "url": "harness:billing", "description": "Answers billing questions" }
+}
+```
+
+The spec stays free of cluster details. `grauwolf harness generate` and the studio's generate resolve the reference into the project's copy of the spec (`build/<name>/`, the files you wrote are not changed): the URL becomes `https://<cluster name>.<namespace>.svc:8443` of the target (its name and namespace as in [chapter 13](13-setting-up-a-cluster.md#the-agents-name-in-the-cluster-and-its-owner) – with `name_prefix`, `cluster_name` and `namespace` applied) and `auth.spiffe` expects the target's identity `/ns/<namespace>/sa/<cluster name>` in the trust domain of the calling agent (the same cluster); the agent completes the trust domain from its own SVID when it starts. `headers` are not allowed; `auth.spiffe` may be left out or give the target's full `id` (it must match).
+
+An unknown harness name, a harness that is the caller itself and a name that is no DNS label are errors at the entry's `url` (in the studio's validation, in `grauwolf harness generate`). `spec generate` and `agent deploy --spec` refuse a spec with a `harness:` reference ("cannot be resolved outside a workspace"); generate or deploy it through its harness. **Running it locally** – the studio's Run, `spec run`, `chat`, `serve` and `mcp` – works when the spec lies in a workspace (a folder tree with a `*.harness.json`, below the `grauwolf.toml` or the git root): the reference then stands for the target harness's root spec as a local sub-agent, as if you had written `{ "spec": "<path of that spec>", "description": … }`, because the cluster address is not reachable from your machine. One line per entry says so on stderr (in the studio: a note in the run): `billing: harness:billing runs locally as a sub-agent (agents/billing/billing.json); deployed it is an A2A call to https://billing.billing.svc:8443`. The entry's `description` is kept, `auth` is ignored locally (the line says so), and a harness that refers back to the running one (A → B → A) is refused with `sub-agents form a cycle: …` at the entry's `url`. Outside a workspace `spec run` refuses the reference and says that inside a workspace the run uses the target locally. Allowing the call in the cluster (`agent allow`) is still done by hand; the deployment will do it automatically in a later step.
+
+#### Types of a call to another harness
+
+The types of the target are checked against its root spec (read from its harness; only that file) in the studio's validation, in `grauwolf harness generate` and the studio's build, and on the Workspace tab. A flow step (an `agent` node, or a `for_each` whose body is an agent) that uses the entry declares the types it expects, and these must be the target's `input` and `output`, exactly as for a local sub-agent: `harness:billing (billing/billing.json) has the input type 'Invoice', but the node at /graph/nodes/0/params declares 'string'`. A call carries text only, so a flow step cannot pass or receive a typed value over A2A either: `harness:billing (billing/billing.json): an A2A call carries text only, but the node at /graph/nodes/0/params declares the input type 'Invoice'; declare 'string'` (a local run does not report this one, because there the target is a local sub-agent; deployed, the call would fail). Both are errors at `/agent_tools/<id>`. A target with a typed input is a warning for the model that calls the entry as a tool: `harness:billing (billing/billing.json) has the input type 'Invoice': over A2A the calling model sends it as JSON text in `request`, not as typed arguments`. Untyped (`string`) on both sides, or an entry that no flow step uses, is always fine.
+
 ### Typical errors
 
 ```text
@@ -407,6 +425,7 @@ The first names the identity the server really has: set `id` to it. The second m
 - MCP servers run outside the sandbox with your permissions.
 - `agent_tools` turns other agents into tools: locally with `spec` and a required `description`,
   remotely with `url` (A2A) and optional `headers`.
+- `"url": "harness:<name>"` calls another harness of the workspace; the address and identity are filled in when the project is generated.
 - Sub-agents work with their own, fresh history; argument `request` for text input.
 - Inside a cluster with SPIRE, `auth.spiffe` on a `url` entry replaces the token: `mtls` with `id`, or `jwt` with `audience`.
 - All tool names share one namespace.

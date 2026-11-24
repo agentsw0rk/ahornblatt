@@ -1,6 +1,6 @@
 # ADR-0131: Deployment setup in grauwolf studio – a guided dialog from a new workspace to a prepared agent
 
-- **Status:** Proposed – decisions taken 2026-11-21 (see "Decisions of 2026-11-21" below) (User, 2026-11-21: "when a new workspace is made I want to do the setup in a
+- **Status:** Accepted (2026-11-23) – decisions taken 2026-11-21 (see "Decisions of 2026-11-21" below) (User, 2026-11-21: "when a new workspace is made I want to do the setup in a
   modal window with all steps needed to deploy the agent: the agent's name, namespace and prefix,
   the OpenBao registration where I enter the token only once, `grauwolf-k8-ops agent add`, and
   before that a doctor check that everything is there")

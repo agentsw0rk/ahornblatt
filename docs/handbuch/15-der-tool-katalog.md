@@ -12,30 +12,30 @@ nicht einmal seine Repositories auflisten. Dieses Kapitel zeigt dir
 - wie du mit `grauwolf-tools new` ein eigenes Tool-Repository beginnst, mit einem CI-Workflow, der
   in den Katalog veröffentlicht.
 
-Alles hier sind Befehle des schlanken Programms `grauwolf-tools` (und von `grauwolf tools …`, das
+Alles hier ist ein Befehl des schlanken Programms `grauwolf-tools` (und von `grauwolf tools …`, das
 dieselben Befehle hat).
 
 ## Der Ablauf
 
 ```mermaid
 flowchart LR
-    author([Tool-Autorin]) -->|grauwolf-tools new| repo[Tool-Repository<br/>grauwolf-tools.json, src/, tests/]
+    author([Tool-Autor]) -->|grauwolf-tools new| repo[Tool-Repository<br/>grauwolf-tools.json, src/, tests/]
     repo -->|git tag v1.0.0| ci[CI: validate, test, pack]
     ci -->|push --sign-key| registry[(Registry<br/>Paket + Signatur)]
-    registry -->|push trägt ein| catalog[(grauwolf-catalog:latest<br/>Index, signiert)]
-    user([Agent-Autor]) -->|catalog list / search / show| catalog
-    user -->|Referenz in der Spec| spec[spec.json<br/>tool_packages]
-    spec -->|grauwolf tools lock| lock[grauwolf.lock<br/>festgelegter Digest]
+    registry -->|push fügt den Eintrag hinzu| catalog[(grauwolf-catalog:latest<br/>Index, signiert)]
+    user([Agenten-Autor]) -->|catalog list / search / show| catalog
+    user -->|Verweis in der Spec| spec[spec.json<br/>tool_packages]
+    spec -->|grauwolf tools lock| lock[grauwolf.lock<br/>festgenagelter Digest]
 ```
 
-Der Katalog hilft dir, ein Paket zu *finden*. Deine Spec nennt das Paket weiterhin über seine
-Referenz, und `grauwolf.lock` legt seinen Digest fest – ein „neuestes aus dem Katalog“ gibt es in
-einer Spec nicht.
+Der Katalog hilft dir, ein Paket zu *finden*. Deine Spec nennt das Paket weiterhin über seinen
+Verweis, und `grauwolf.lock` hält seinen Digest fest – in einer Spec gibt es kein „neuestes aus dem
+Katalog“.
 
 ## Was ein Paket über sich sagt
 
-`grauwolf-tools.json` kann neben Name, Version und Tools ein paar weitere Felder tragen. Alle sind
-optional:
+`grauwolf-tools.json` kann neben Name, Version und Tools noch ein paar weitere Felder tragen. Alle
+sind optional:
 
 ```json
 {
@@ -58,28 +58,27 @@ optional:
 ```
 
 - `limits` verlangt **strengere Sandbox-Grenzen** für ein Tool: den größten Speicher in MiB, das
-  Rechenbudget (Fuel) und die Laufzeit eines Aufrufs in Millisekunden. Die Laufzeitumgebung wendet
-  immer die strengeren aus den Grenzen des Pakets und ihren eigenen an; ein Paket kann sie also nur
-  senken. Ein Tool, das seine Zeitgrenze überschreitet, wird mit „ran longer than its time limit“
-  angehalten.
-- `capabilities` nennt, was ein Tool vom Host braucht. Tools bekommen heute nichts – kein Netz,
+  Rechenbudget (Fuel) und die Echtzeit eines Aufrufs in Millisekunden. Die Laufzeit wendet immer die
+  strengere von den Grenzen des Pakets und seinen eigenen an, ein Paket kann sie also nur senken. Ein
+  Tool, das seine Zeitgrenze überschreitet, wird mit „ran longer than its time limit“ gestoppt.
+- `capabilities` listet auf, was ein Tool vom Host braucht. Tools bekommen heute nichts – kein Netz,
   keine Dateien –, deshalb muss die Liste leer bleiben; `pack` und `validate` lehnen alles andere ab.
 - Ohne `source` nimmt `pack` das Remote `origin` des Git-Checkouts, in dem der Ordner liegt, und in
   jedem Fall den ausgecheckten Commit als Revision.
 
-`pack` schreibt all das, dazu das Build-Datum, die grauwolf-Version und die `rustc`-Version, als
-**Standard-OCI-Annotationen** an das Paket-Manifest (`org.opencontainers.image.created`,
-`.description`, `.source`, `.revision`, `.licenses`, `.authors`, `.version`, `.title` sowie
+`pack` schreibt all das sowie das Build-Datum, die grauwolf-Version und die `rustc`-Version als
+**Standard-OCI-Annotationen** in das Paketmanifest (`org.opencontainers.image.created`,
+`.description`, `.source`, `.revision`, `.licenses`, `.authors`, `.version`, `.title`, dazu
 grauwolfs eigene `vnd.grauwolf.tools.abi`, `…built-with`, `…rustc`). Andere Registry-Werkzeuge
-zeigen sie ebenfalls an. Das Build-Datum ist der Zeitpunkt des Packens; setzt du
-`SOURCE_DATE_EPOCH` (Sekunden seit 1970, zum Beispiel die Commit-Zeit), ergibt derselbe Ordner
-wieder denselben Digest:
+zeigen sie ebenfalls an. Das Build-Datum ist die Zeit des Packens; setze `SOURCE_DATE_EPOCH`
+(Sekunden seit 1970, zum Beispiel die Commit-Zeit), dann ergibt derselbe Ordner wieder denselben
+Digest:
 
 ```sh
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) grauwolf-tools pack .
 ```
 
-`grauwolf-tools inspect <ref>` zeigt die Metadaten eines veröffentlichten Pakets:
+`grauwolf-tools inspect <ref>` zeigt die Metadaten eines hochgeladenen Pakets:
 
 ```text
 registry.example.com/team/text-tools:1.2.0
@@ -103,32 +102,32 @@ tools:
     limits: memory 16 MiB, fuel 10000000, time 500 ms
 ```
 
-Pakete, die gepackt wurden, bevor es diese Felder gab, lassen sich weiterhin holen und ansehen; sie
-zeigen nur weniger.
+Pakete, die vor diesen Feldern gepackt wurden, lassen sich weiterhin holen und inspizieren; sie zeigen
+nur weniger an.
 
 ## Der Katalog
 
-Der Katalog ist ein kleiner JSON-Index, der **in der Registry selbst** liegt, als OCI-Artefakt
-neben den Paketen: standardmäßig `<registry>/grauwolf-catalog:latest`. Er hat einen Eintrag pro
-Paketversion mit der Referenz (per Digest festgelegt), der Beschreibung, den Tools mit ihren
-Argumenten, Modulgrößen und Grenzen, Build-Datum, Quelle und Revision, Lizenz, Autoren, den
-grauwolf- und rustc-Versionen und den Signaturen des Pakets.
+Der Katalog ist ein kleiner JSON-Index, der **in der Registry selbst** liegt, als OCI-Artefakt neben
+den Paketen: standardmäßig `<registry>/grauwolf-catalog:latest`. Er hat einen Eintrag pro Paketversion
+mit dem Verweis (festgenagelt auf den Digest), der Beschreibung, den Tools mit ihren Argumenten,
+Modulgrößen und Grenzen, Build-Datum, Quelle und Revision, Lizenz, Autoren, den grauwolf- und
+rustc-Versionen sowie den Signaturen des Pakets.
 
 ### Welcher Katalog
 
-Jeder Katalog-Befehl nimmt `--catalog`: entweder eine Registry (`registry.example.com`, also
-`registry.example.com/grauwolf-catalog:latest`) oder eine volle Referenz
-(`registry.example.com/team/tools-index:latest`). Ohne die Option entscheidet die
-Umgebungsvariable `GRAUWOLF_TOOLS_CATALOG`; `catalog add` und `push` fallen auf den Katalog der
-Registry des Pakets zurück. Setz die Variable einmal, dann brauchen die Befehle unten keine Option:
+Jeder Katalog-Befehl nimmt `--catalog` entgegen: entweder eine Registry (`registry.example.com`, das
+meint `registry.example.com/grauwolf-catalog:latest`) oder einen vollständigen Verweis
+(`registry.example.com/team/tools-index:latest`). Ohne ihn entscheidet die Umgebungsvariable
+`GRAUWOLF_TOOLS_CATALOG`; `catalog add` und `push` greifen auf den Katalog der Registry des Pakets
+selbst zurück. Setze die Variable einmal, dann brauchen die folgenden Befehle keine Option:
 
 ```sh
 export GRAUWOLF_TOOLS_CATALOG=registry.example.com
 ```
 
-Die Zugangsdaten sind die aller Registry-Befehle (`GRAUWOLF_REGISTRY_AUTH` oder die
-Docker-Konfiguration). Lesen braucht Lesezugriff, Schreiben Push-Rechte auf das Katalog-Repository –
-die eigenen Rechte der Registry entscheiden, wer den Katalog ändern darf.
+Die Zugangsdaten sind dieselben wie bei allen Registry-Befehlen (`GRAUWOLF_REGISTRY_AUTH` oder die
+Docker-Konfiguration). Lesen braucht Leserechte, Schreiben braucht Push-Rechte auf das
+Katalog-Repository – die Berechtigungen der Registry selbst entscheiden, wer den Katalog ändern darf.
 
 ### Tools finden: `catalog list`, `search`, `show`
 
@@ -145,9 +144,9 @@ text-tools  1.1.0    1      Counting and cleaning text   allowed
 text-tools  1.2.0    1      Counting and cleaning text   refused: unsigned, and the policy requires signatures
 ```
 
-`catalog search <text>` listet die Einträge, deren Name, Beschreibung oder Tool-Namen und
--Beschreibungen den Text enthalten (ohne Rücksicht auf Groß- und Kleinschreibung).
-`catalog show <name>` zeigt die neueste Version vollständig, `--version 1.1.0` eine andere:
+`catalog search <text>` listet die Einträge auf, deren Name, Beschreibung oder Tool-Namen und
+-Beschreibungen den Text enthalten (ohne Groß-/Kleinschreibung). `catalog show <name>` zeigt die
+neueste Version vollständig, `--version 1.1.0` eine andere:
 
 ```sh
 grauwolf-tools catalog search words
@@ -177,12 +176,12 @@ tools:
     capabilities: none (no network, no files)
 ```
 
-Alle drei nehmen `--json` für Skripte: `list` und `search` geben
+Alle drei nehmen `--json` für Skripte entgegen: `list` und `search` geben
 `{ "catalog", "digest", "updated", "signature": { "status": "valid|invalid|unsigned|unchecked|none", … }, "entries": [ … ] }`
 aus, `show` den Eintrag; jeder Eintrag trägt `"policy": { "allowed": true }` oder
 `{ "allowed": false, "reason": "…" }`.
 
-Um ein Paket zu benutzen, kopier seine Referenz in die Spec und leg sie fest wie in
+Um ein Paket zu nutzen, kopiere seinen Verweis in die Spec und nagele es fest wie in
 [Kapitel 3](03-tools.md#tool-pakete-aus-einer-registry-tool_packages):
 
 ```json
@@ -191,24 +190,24 @@ Um ein Paket zu benutzen, kopier seine Referenz in die Spec und leg sie fest wie
 
 ### Deine Richtlinie entscheidet, bei jedem Lesen
 
-Die Spalte **POLICY** steht nicht im Katalog. Jedes Mal, wenn du ihn liest, wendet grauwolf *deine*
-Tool-Richtlinie (`[tool_packages]` einer `grauwolf.toml` im Arbeitsverzeichnis oder die Datei aus
-`GRAUWOLF_TOOL_POLICY`; siehe [Kapitel 3](03-tools.md#vertrauen-die-tool-richtlinie-und-signaturen))
-auf jeden Eintrag an: `allowed_registries` und mit `require_signatures` eine Signatur eines deiner
-`oci_keys`. Der Eintrag speichert die Signaturen des Pakets selbst, also prüfen deine Schlüssel sie –
+Die Spalte **POLICY** wird nicht im Katalog gespeichert. Bei jedem Lesen wendet grauwolf *deine*
+Tool-Richtlinie an (`[tool_packages]` einer `grauwolf.toml` im Arbeitsverzeichnis oder die Datei, die
+`GRAUWOLF_TOOL_POLICY` nennt; siehe [Kapitel 3](03-tools.md#vertrauen-die-tool-richtlinie-und-signaturen))
+auf jeden Eintrag an: `allowed_registries` und, mit `require_signatures`, eine Signatur eines deiner
+`oci_keys`. Der Eintrag speichert die Signaturen des Pakets selbst, also prüfen *deine* Schlüssel sie –
 nicht die Schlüssel dessen, der den Eintrag geschrieben hat. Dasselbe Paket kann für ein Team
 „allowed“ und für ein anderes „refused“ sein. Das Urteil ist eine Vorschau: Wenn eine Spec das Paket
-benutzt, wird die Richtlinie am echten Paket erneut geprüft.
+verwendet, wird die Richtlinie am echten Paket erneut geprüft.
 
 Der **Index** selbst kann signiert sein (siehe unten). Die zweite Zeile von `catalog list` sagt
 `index: signed by <fingerprint>: valid`, `signed: invalid (…)`, `unsigned` oder „not checked“, wenn
-du keinen Schlüssel hast. Die Schlüssel sind die `oci_keys` deiner Richtlinie plus jedes
-`--key <datei.pub>`. Hat deine Richtlinie `require_signatures = true`, wird ein Katalog, dessen Index
-nicht gültig von einem deiner Schlüssel signiert ist, als Ganzes abgelehnt.
+du keinen Schlüssel hast. Die Schlüssel sind die `oci_keys` deiner Richtlinie plus alle
+`--key <datei.pub>`. Wenn deine Richtlinie `require_signatures = true` setzt, wird ein Katalog, dessen
+Index nicht gültig von einem deiner Schlüssel signiert ist, als Ganzes abgelehnt.
 
 ### Schreiben: `push`, `catalog add`, `remove`, `sync`
 
-`push` trägt die hochgeladene Version standardmäßig in den Katalog ein:
+`push` fügt die hochgeladene Version standardmäßig dem Katalog hinzu:
 
 ```sh
 grauwolf-tools push dist registry.example.com/team/text-tools:1.2.0 --sign-key signing.key
@@ -220,10 +219,10 @@ signed
 catalog registry.example.com/grauwolf-catalog:latest: added text-tools@1.2.0
 ```
 
-Mit `--sign-key` signiert der Schlüssel das Paket **und** den geänderten Index. `--catalog` nennt
-einen anderen Katalog, `--no-catalog` lässt ihn aus. Wurde das Paket hochgeladen, der Katalog aber
-nicht geändert (zum Beispiel ohne Push-Rechte auf `grauwolf-catalog`), sagt der Befehl das und
-endet mit 1; trag es später mit `catalog add` ein.
+Mit `--sign-key` signiert der Schlüssel das Paket **und** den aktualisierten Index. `--catalog` nennt
+einen anderen Katalog, `--no-catalog` überspringt ihn. Wenn das Paket hochgeladen wurde, der Katalog
+aber nicht aktualisiert werden konnte (zum Beispiel ohne Push-Rechte auf `grauwolf-catalog`), sagt der
+Befehl das und endet mit 1; füge den Eintrag später mit `catalog add` hinzu.
 
 ```sh
 grauwolf-tools catalog add registry.example.com/team/math:1.0.0      # einen Eintrag hinzufügen oder auffrischen
@@ -232,40 +231,40 @@ grauwolf-tools catalog sync                                           # aus der 
 grauwolf-tools catalog sync --repository team/math --repository team/text-tools
 ```
 
-`catalog add` liest Manifest, Metadaten und Signaturen des Pakets aus der Registry; dieselbe Version
-noch einmal hinzuzufügen frischt ihren Eintrag auf. `catalog remove` entfernt einen Eintrag; das
-Paket bleibt in der Registry. `catalog sync` **baut den Index neu auf**: Jedes Tag jedes
-Repositorys, das ein Tool-Paket enthält, wird ein Eintrag, andere Artefakte (gewöhnliche Container-Images,
-Multi-Arch-Indizes, Docker-Manifestlisten) werden übersprungen und nur in der Zusammenfassung gezählt
-(`3 not tool packages`); `--verbose` nennt jedes mit seinem Medientyp (`skipped …: not a tool package
-(<Medientyp>)`). Ein Tag, das aus anderem Grund scheitert, etwa durch einen echten Digest-Fehler
-eines Tool-Pakets, wird immer genannt. Registries, die ihre Repositories auflisten
-(`/v2/_catalog`, z. B. eine `registry:2` oder Harbor), brauchen nichts weiter; für die anderen
-(ghcr.io) nennst du die Repositories mit `--repository`. Weil die Metadaten mit jedem Paket reisen,
-lässt sich ein verlorener oder beschädigter Index so immer wieder aufbauen.
+`catalog add` liest Manifest, Metadaten und Signaturen des Pakets aus der Registry; wenn du dieselbe
+Version erneut hinzufügst, wird ihr Eintrag aufgefrischt. `catalog remove` entfernt einen Eintrag; das
+Paket bleibt in der Registry. `catalog sync` **baut den Index neu auf**: Jeder Tag jedes Repositorys,
+das ein Tool-Paket enthält, wird ein Eintrag; andere Artefakte (gewöhnliche Container-Images,
+Multi-Arch-Indizes, Docker-Manifest-Listen) werden übersprungen und nur in der Zusammenfassungszeile
+gezählt (`3 not tool packages`). Mit `--verbose` nennt jedes einzelne mit seinem Medientyp
+(`skipped …: not a tool package (<media type>)`). Ein Tag, der aus einem anderen Grund fehlschlägt,
+etwa ein echter Digest-Mismatch eines Tool-Pakets, wird immer genannt. Registries, die ihre
+Repositories auflisten (`/v2/_catalog`, zum Beispiel `registry:2` oder Harbor), brauchen nichts
+weiter; bei denen, die das nicht tun (ghcr.io), nenne die Repositories mit `--repository`. Weil die
+Metadaten mit jedem Paket reisen, wird ein verlorener oder beschädigter Index immer auf diesem Weg
+neu aufgebaut.
 
-`add`, `remove` und `sync` nehmen `--sign-key`, um den geschriebenen Index zu signieren. Ein
-Schreiben ohne hinterlässt einen unsignierten Index – wenn du signierst, signier also jedes
-Schreiben.
+`add`, `remove` und `sync` nehmen `--sign-key`, um den geschriebenen Index zu signieren. Ein Schreiben
+ohne ihn hinterlässt einen unsignierten Index – wenn du also signierst, signiere jedes Schreiben.
 
-**Mehrere Schreiber gleichzeitig.** Zwei Pipelines, die im selben Moment pushen, ändern beide den
-Index. grauwolf liest den Index mit seinem Digest, macht seine Änderung und schreibt ihn unter der
-Bedingung zurück, dass der Digest noch derselbe ist. War ein anderer Schreiber schneller, liest es
-erneut und wendet seine Änderung noch einmal an – bis zu fünfmal, dann gibt es mit „the catalog …
-kept changing“ auf, und du führst den Befehl einfach noch einmal aus. Viele Registries (auch die CNCF-
-distribution `registry:2`) ignorieren die Bedingung. grauwolf merkt das beim ersten Schreiben und
-gibt `note: <registry> ignores conditional writes; concurrent catalog writers are checked after the
-fact` aus. Dann wartet es kurz zufällig (0,3 bis 1 s; mit `GRAUWOLF_TOOLS_CATALOG_SETTLE_MS` setzt du
-eine feste Zahl Millisekunden), liest den Index erneut und prüft, ob *seine eigene Änderung*
-darin ist: bei `add` und `sync` der Eintrag mit seinem Digest, bei `remove` kein Eintrag. Hat ein
-anderer Schreiber ihn inzwischen überschrieben, wiederholt es die Runde. Die Prüfung ist nicht
-lückenlos: Ein Schreiber, der den Index erst nach der Prüfung überschreibt, nimmt deinen Eintrag
-unbemerkt wieder weg. Lass auf solchen Registries nur einen Schreiber zur Zeit arbeiten (etwa einen
-CI-Job für alle Pushes) und repariere einen verlorenen Eintrag mit `catalog sync`.
+**Mehrere Schreiber gleichzeitig.** Zwei Pipelines, die im selben Moment hochladen, aktualisieren beide
+den Index. grauwolf liest den Index mit seinem Digest, nimmt seine Änderung vor und schreibt ihn nur
+zurück, wenn der Digest noch derselbe ist. War ein anderer Schreiber schneller, liest es erneut und
+wendet seine Änderung noch einmal an – bis zu fünfmal, dann gibt es mit „the catalog … kept changing“
+auf; führe den Befehl dann einfach erneut aus. Viele Registries (darunter die CNCF-Distribution
+`registry:2`) ignorieren die Bedingung. grauwolf merkt das beim ersten Schreiben und gibt aus:
+`note: <registry> ignores conditional writes; concurrent catalog writers are checked after the fact`.
+Dann wartet es eine kurze Zufallszeit (0,3 bis 1 s; mit `GRAUWOLF_TOOLS_CATALOG_SETTLE_MS` setzt du eine
+feste Zahl von Millisekunden), liest den Index erneut und prüft, dass *seine eigene Änderung* darin
+steht: der Eintrag mit seinem Digest nach `add` und `sync`, kein Eintrag nach `remove`. Hat ein anderer
+Schreiber den Index inzwischen überschrieben, wiederholt es die Runde. Die Prüfung ist nicht
+lückenlos: Ein Schreiber, der den Index erst nach der Prüfung und nur dann überschreibt, verliert
+deinen Eintrag unbemerkt. Lass bei solchen Registries nur einen Schreiber gleichzeitig arbeiten (zum
+Beispiel einen CI-Job für alle Pushes) und repariere einen verlorenen Eintrag mit `catalog sync`.
 
 ## Ein Repository für deine Tools: `grauwolf-tools new`
 
-`new` legt einen Paketordner an, der sich so, wie er ist, prüfen, packen und testen lässt:
+`new` legt einen Paketordner an, der sofort validiert, packt und testet:
 
 ```sh
 grauwolf-tools new text-tools --tool count_words
@@ -273,23 +272,23 @@ grauwolf-tools new text-tools --tool count_words
 
 ```text
 text-tools/
-  grauwolf-tools.json                  Name, Version, Beschreibung, Lizenz, Autoren; das Tool
-                                       count_words mit Argumenten, Grenzen und Capabilities
-  src/count_words.rs                   der Code-Rumpf des Beispiel-Tools
-  tests/count_words.rs                 Tests des Code-Rumpfs (`cargo test`)
-  Cargo.toml, tests/support/           nur für `cargo test`; grauwolf ignoriert sie
-  README.md                            Schritte zum Bauen, Prüfen, Testen, Packen, Pushen und Katalog
-  .github/workflows/grauwolf-tools.yml CI: validate, test, pack; bei einem Tag v* signieren und pushen
+  grauwolf-tools.json                  name, version, description, license, authors; the tool
+                                       count_words with arguments, limits and capabilities
+  src/count_words.rs                   the code body of the example tool
+  tests/count_words.rs                 tests of the code body (`cargo test`)
+  Cargo.toml, tests/support/           only for `cargo test`; grauwolf ignores them
+  README.md                            build, validate, test, pack, push and catalog steps
+  .github/workflows/grauwolf-tools.yml CI: validate, test, pack; on a tag v* sign and push
   .gitignore
 ```
 
 Das Beispiel-Tool ist nur ein Platzhalter: Seine Beschreibung lautet „What `<tool>` does, in one
-sentence“, und sein Code setzt das Argument `input` in Großbuchstaben; ersetze beides durch dein
-eigenes Tool. Ohne `--tool` heißt es `hello`; `--dir` schreibt woandershin als nach `./<name>`.
-Der Ordner darf noch nicht existieren oder muss leer sein.
+sentence“, und sein Code schreibt ein Argument `input` in Großbuchstaben; ersetze beides durch dein
+eigenes Tool. Ohne `--tool` heißt es `hello`; `--dir` schreibt woanders hin als nach
+`./<name>`. Der Ordner darf noch nicht existieren oder muss leer sein.
 
-Der Test führt den Code-Rumpf als gewöhnliche Rust-Funktion aus, so wie grauwolf ihn einbettet; du
-testest deine Tools also mit `cargo test`, ohne WASM zu bauen:
+Der Test führt den Code-Körper als gewöhnliche Rust-Funktion aus, so wie grauwolf ihn einbettet. Du
+kannst deine Tools also mit `cargo test` prüfen, ohne WASM zu bauen:
 
 ```rust
 fn count_words(args: Value) -> Result<String, String> {
@@ -300,31 +299,31 @@ fn count_words(args: Value) -> Result<String, String> {
 ### Der CI-Workflow
 
 `.github/workflows/grauwolf-tools.yml` läuft im Image `ghcr.io/agentsw0rk/grauwolf-tools`, das die
-Rust-Toolchain mit dem WASM-Ziel enthält – die CI braucht kein Rust-Setup. Bei jedem Push und Pull
-Request prüft, testet und packt er (mit `SOURCE_DATE_EPOCH` auf der Commit-Zeit). Bei einem Tag
-`v<version>` – die Version muss zu `grauwolf-tools.json` passen – pusht er das Paket außerdem,
-signiert es und trägt es so in den Katalog ein. Richte in den Repository-Einstellungen ein:
+Rust-Toolchain mit dem WASM-Target enthält – CI braucht keine Rust-Einrichtung. Bei jedem Push und jeder
+Pull Request validiert, testet und packt er (mit `SOURCE_DATE_EPOCH` auf die Commit-Zeit gesetzt). Bei
+einem Tag `v<version>` – die Version muss zu `grauwolf-tools.json` passen – veröffentlicht er außerdem
+das Paket, signiert es und fügt es so dem Katalog hinzu. Konfiguriere in den Repository-Einstellungen:
 
 | Einstellung | Art | Inhalt |
 |---|---|---|
 | `GRAUWOLF_REGISTRY_AUTH` | Secret | `{"registry.example.com": "user:token"}`, ein Token mit Push-Rechten auf das Paket-Repository und auf `grauwolf-catalog` |
 | `GRAUWOLF_TOOLS_SIGNING_KEY` | Secret | der Inhalt des privaten Schlüssels aus `grauwolf-tools keygen signing` |
-| `TOOLS_REGISTRY` | Variable | die Registry, z. B. `registry.example.com` |
+| `TOOLS_REGISTRY` | Variable | die Registry, zum Beispiel `registry.example.com` |
 | `TOOLS_REPOSITORY` | Variable | optional; Standard `<owner>/<name>` |
 
-Gib den öffentlichen Schlüssel (`signing.pub`) den Leuten, die deine Tools benutzen: Sie tragen ihn
-unter `oci_keys` in ihre Tool-Richtlinie ein, und der Katalog zeigt deine Pakete dann als signiert
-und erlaubt.
+Gib den öffentlichen Schlüssel (`signing.pub`) den Leuten, die deine Tools benutzen: Sie tragen ihn unter
+`oci_keys` in ihre Tool-Richtlinie ein, und der Katalog zeigt deine Pakete dann als signiert und
+erlaubt.
 
 ## Das Wichtigste
 
-- `grauwolf-tools.json` kann ein Paket beschreiben (`description`, `license`, `authors`, `source`)
-  und pro Tool strengere Sandbox-`limits` verlangen; `pack` hält das als OCI-Annotationen fest, mit
-  Build-Datum (`SOURCE_DATE_EPOCH`) und Git-Revision.
+- `grauwolf-tools.json` kann ein Paket beschreiben (`description`, `license`, `authors`, `source`) und
+  pro Tool strengere Sandbox-`limits` verlangen; `pack` schreibt das als OCI-Annotationen zusammen mit
+  dem Build-Datum (`SOURCE_DATE_EPOCH`) und der Git-Revision.
 - Der Katalog ist ein Index in der Registry, standardmäßig `<registry>/grauwolf-catalog:latest`
-  (`--catalog`, `GRAUWOLF_TOOLS_CATALOG`). `push` hält ihn aktuell, `catalog sync` baut ihn neu auf.
-- `catalog list|search|show` beurteilen jeden Eintrag beim Lesen mit *deiner* Tool-Richtlinie; ein
-  signierter Index wird gegen deine Schlüssel geprüft.
-- Specs nennen Pakete weiterhin über ihre Referenz, und `grauwolf.lock` legt ihre Digests fest.
-- `grauwolf-tools new` liefert ein Tool-Repository mit Tests und einem CI-Workflow, der in den
-  Katalog veröffentlicht.
+  (`--catalog`, `GRAUWOLF_TOOLS_CATALOG`). `push` hält ihn aktuell; `catalog sync` baut ihn neu auf.
+- `catalog list|search|show` beurteilen jeden Eintrag mit *deiner* Tool-Richtlinie in dem Moment, in dem
+  du liest; ein signierter Index wird gegen deine Schlüssel geprüft.
+- Specs nennen Pakete weiterhin über ihren Verweis, und `grauwolf.lock` hält ihre Digests fest.
+- `grauwolf-tools new` liefert ein Tool-Repository mit Tests und einem CI-Workflow, der in den Katalog
+  veröffentlicht.

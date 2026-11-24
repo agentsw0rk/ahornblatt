@@ -34,3 +34,7 @@ ADR-0120, ADR-0121, ADR-0128 (addendum H11), ADR-0110 (egress), ADR-0109 (caller
 - `cargo test -p grauwolf-agent-deploy`; before the commit `cargo fmt --all` and `cargo xtask check --affected`; before a push `cargo xtask check --full`.
 - A new object or a new setting of `agent deploy` goes through `DeployInput`/`DeploySettings` and `render`; apply code in the app picks it from the result by kind and name.
 - Update this file when purpose, API, dependencies or invariants change.
+
+ADR-0128 H14: `ollama` (`decide`, `uses_ollama`, `with_default`, `for_harness_file`, `MISSING`): the default `OLLAMA_HOST` of `[harness] ollama_host` is added to the `env` of a copy of the harness whose spec tree uses Ollama and that sets none itself (own value wins, an empty one is an error); callers (studio Deploy and `k8s/`, `agent deploy --harness`) pass the copy to `render_harness` and `gather_egress`, so the Deployment and the egress policy agree; `OllamaHost::Missing` is the warning for Ollama without an address.
+
+ADR-0128 H13 (stage 1): `egress::derive_in_workspace(spec, links, …)` resolves `harness:` references (the target's Service becomes a destination); `harness::gather_egress` takes an `EgressSource { spec_file, links: Option<HarnessLinks> }` (the studio passes the links of the harness file); `egress::derive` and `AgentFiles::read` refuse unresolved references. Dev-dependency grauwolf-test.

@@ -44,20 +44,7 @@ fn parent_of(file: &Path) -> PathBuf {
     }
 }
 
-/// The workspace root of the harness path in the owner: the folder of the nearest `grauwolf.toml`,
-/// else the top of the git checkout the harness file lies in, else the harness file's folder.
-fn workspace_root(file: &Path, config_root: Option<PathBuf>) -> PathBuf {
-    let folder = parent_of(file);
-    config_root
-        .or_else(|| {
-            let absolute = folder.canonicalize().ok()?;
-            absolute
-                .ancestors()
-                .find(|dir| dir.join(".git").exists())
-                .map(Path::to_path_buf)
-        })
-        .unwrap_or(folder)
-}
+use grauwolf_agent_tree::workspace_root;
 
 /// `file` relative to `root`, `/`-separated (the file name alone if it is not below `root`).
 fn relative(file: &Path, root: &Path) -> String {

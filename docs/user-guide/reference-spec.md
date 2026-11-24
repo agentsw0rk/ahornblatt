@@ -169,7 +169,7 @@ Exactly one of `spec` (local) and `url` (remote, A2A). The key is the tool name.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `spec` | path | – | Spec file of the sub-agent |
-| `url` | text | – | Agent card or base URL of an A2A agent |
+| `url` | text | – | Agent card or base URL of an A2A agent, or `harness:<name>`: another harness of the workspace (ADR-0128 H13; see [chapter 8](08-external-tools-and-agents.md#another-harness-of-the-workspace-harnessname)). No `headers`; `auth.spiffe` only as the plain `id` |
 | `headers` | object `name → text` | `{}` | Headers for `url`; `${VAR}` from the environment |
 | `description` | text | with `url`: from the agent card | Description for the LLM; required with `spec` |
 | `auth` | `{ spiffe: … }` | – | Workload identity towards `url` instead of a secret in `headers`; see `auth.spiffe` below; an error for a local (`spec`) agent and together with an `Authorization` header (ADR-0109) |
@@ -184,9 +184,10 @@ Authenticates this agent towards a remote agent (A2A) or MCP server with its SPI
 | `id` | SPIFFE ID | – | The server must have exactly this ID, e.g. `spiffe://agentswork.de/ns/reviewer/sa/reviewer` |
 | `ids` | list of SPIFFE IDs | – | The server must have one of these IDs |
 | `trust_domain` | text | – | The server may have any ID of this trust domain |
+| `id_path` | text | – | The server's ID path (`/ns/<namespace>/sa/<name>`) in the trust domain of this agent's own SVID; the runtime builds the exact ID from its own identity. Written by the resolution of `harness:` references into the generated project; you rarely write it yourself |
 | `audience` | text | – | Audience of the JWT-SVID; required with `mode: "jwt"`, an error with `mtls` |
 
-With `mtls`, exactly one of `id`, `ids` and `trust_domain` is required; with `jwt`, one of them is optional (then the TLS connection is verified against the SPIFFE bundle instead of the web PKI). The target URL must be `https://`. Without `SPIFFE_ENDPOINT_SOCKET`, loading the spec fails and names the tool or server.
+With `mtls`, exactly one of `id`, `ids`, `trust_domain` and `id_path` is required; with `jwt`, one of them is optional (then the TLS connection is verified against the SPIFFE bundle instead of the web PKI). The target URL must be `https://`. Without `SPIFFE_ENDPOINT_SOCKET`, loading the spec fails and names the tool or server.
 
 ### `knowledge`
 
@@ -412,6 +413,10 @@ and the result of the node.
 | `WorkloadApiWithoutStdio` | `` `workload_api` only applies to a local MCP server with `command` (stdio) `` | `mcp_servers.<id>.workload_api` on a server with `url` |
 | `WorkloadApiWithShell` | `` `workload_api` is refused in shell mode: … `` | `builtin_tools.command.workload_api` with `shell: true` |
 | `InvalidSpiffe` | `invalid SPIFFE value: …` | `…/auth/spiffe/id`, `…/ids/<i>`, `…/trust_domain` that is not a SPIFFE ID (`spiffe://<trust domain>/<path>`, path segments without `.`/`..`/empty) or a trust domain (`a-z 0-9 . - _`) |
+| `InvalidHarnessReference` | `invalid harness reference: '<name>' is not a harness name (…)` | `agent_tools.<id>.url` starts with `harness:` but the rest is no DNS label (at `…/url`) |
+| `HarnessReferenceWithHeaders` | `` `headers` do not apply to a `harness:` reference… `` | `headers` next to a `harness:` url (at `…/headers`) |
+| (harness type check) | `harness:<name> (<root spec>) has the input type 'X', but the node at <pointer> declares 'Y'` | A flow step that uses a `harness:` entry declares types other than the target's root spec has, or a typed one (text only over A2A); reported at `/agent_tools/<id>` by the studio and `harness generate`, not by `spec validate` (see chapter 8) |
+| `HarnessReferenceAuth` | `with a \`harness:\` reference \`auth.spiffe\` may only give the target's \`id\` (mTLS)…` | `jwt`, `ids`, `trust_domain` or `id_path` next to a `harness:` url (at `…/auth/spiffe`) |
 | `MissingAgentDescription` | `` local sub-agent needs a `description` `` | `agent_tools.<id>` with `spec` but without `description` |
 | `UnusedMemory` | `` memory without tools needs `auto_recall`, `auto_remember` or `remember_compressed` `` | `long_term_memory.tools: false` without automatic memory |
 | `InvalidLimit` | `invalid limit: …` | `limits.max_steps`, `max_tokens` or `max_prompt_tokens` 0, or `max_cost` ≤ 0 |

@@ -46,12 +46,14 @@ pub fn observed_loader(
 ) -> Result<AgentLoader, String> {
     // The process environment enters here, at the outermost entry point (ADR-0114).
     let skipped = io.clone();
+    let notices = io.clone();
     let mut loader = AgentLoader::new(options.build.tool_builder())
         .with_locked(options.build.locked)
         .with_env(Arc::new(grauwolf_host::config::ProcessEnv))
         .with_skipped_tool_report(Arc::new(move |skipped_tool: &str| {
             errln!(skipped, "tool folder: {skipped_tool}");
-        }));
+        }))
+        .with_notice(Arc::new(move |line: &str| errln!(notices, "{line}")));
     if let Some(dir) = &options.llm_cache {
         loader = loader.with_llm_cache(Arc::new(grauwolf_host::cache::FilePromptCache::new(dir)));
     }

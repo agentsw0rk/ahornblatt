@@ -12,6 +12,7 @@ mod consumers;
 mod deploy;
 mod doctor;
 mod egress;
+mod grants;
 mod harness;
 mod hcl;
 mod identity;

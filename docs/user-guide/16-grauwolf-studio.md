@@ -256,7 +256,12 @@ shows the current state.
 3. **Registry and builder image** – registry server, user and token (sent once), where harness
    images go, the builder image and an optional name prefix. **Save & check** looks the builder
    image up through the registry API with the stored credentials and tells whether its manifest
-   exists and, for an image index, whether it has the architecture of the cluster's nodes.
+   exists and, for an image index, whether it has the architecture of the cluster's nodes. While
+   **Save & check** is greyed out, the reason is written below it. A stored token counts only for
+   the server and user it was stored for (the server compared without regard to case): change
+   either one and the studio asks for a token again and says so. A pasted URL in the server field
+   loses its `https://` and trailing `/` when you leave the field; a path is refused. The builder
+   image is written without a scheme (`ghcr.io/me/grauwolf-builder:1.0`, not `https://…`).
 
 4. **OpenBao token** – one token per kubeconfig context, because every cluster has its own OpenBao.
    Enter it once and **Save**; it is stored in the studio's configuration folder (mode 0600) and
@@ -300,6 +305,7 @@ shows the current state.
 8. **Done** – every step done, open or failed and every harness prepared or not.
    **Build & push next** closes the dialog and shows the pipeline bar of the first harness; nothing
    is built or deployed by itself.
+   When a prepared harness is the target of other harnesses' `harness:` references, Prepare also admits those callers (the log shows `[<harness>] call grant: granted: …`).
 
 **The workspace configuration.** Everything the dialog saves is the `deployment` section of the
 workspace's metadata (an own workspace's `.grauwolf-studio/workspace.json`, a registered
@@ -392,14 +398,40 @@ step of the spec it changes (Undo and Redo follow the spec you last touched):
 
 - **Connect**: drag from a resource's *Agent* output to the matching port of the agent in the same
   frame; the resource is written into the spec. Only fitting ports light up, a socket that does not
-  fit is refused with a message, and so is a connection between nodes of two different specs
-  (agent-to-agent edges between harnesses come later).
+  fit is refused with a message, and so is a resource dropped on the agent of another spec.
+  Two agents are connected as an [A2A call](#a2a-edges-between-harnesses).
 - **Add**: pick an entry of the [menu bar](#the-menu-bar) or click a resource in the **Palette** to add it, unconnected, next to the agent of the
   spec you last selected (click a node or a frame first), or drag it into a frame to drop it there.
   Dragging a spec of the workspace from the palette into a frame adds it as an agent tool (local
   sub-agent) of that frame's spec.
 - **Park and delete**: right-click a resource for *Disconnect* (it stays on the canvas, dashed),
   *Connect* or *Delete*, a connection for *Disconnect*; **Delete** removes the selected resource.
+
+#### A2A edges between harnesses
+
+An `agent_tools` entry whose `url` is `harness:<name>` (ADR-0128 H13: it calls the agent of
+another harness of the workspace) is drawn as a **dashed amber edge** labelled `A2A <tool name>`, from the agent of the
+spec that has the entry to the agent of the target harness's frame; it is not drawn as a resource node. An entry whose harness is
+not in the workspace (or whose spec cannot be loaded, or that names the spec's own harness) has no
+edge: the caller's agent shows a red marker, and hovering it says why.
+
+- **Create**: drag from the *Output* of one agent to the *Input* of the agent in another frame. The spec of the
+  first frame gets `agent_tools.<harness name> = { "url": "harness:<name>", "description": … }` – the description
+  is the target spec's description, else its name, and the tool name is the harness name, made unique against the
+  tools already there (`name_2`) – as one undo step *add A2A agent <name>*. Refused with a message: a target frame
+  without a harness (use **New harness** on its frame first), an agent to itself, a call of that harness the spec already has,
+  a target whose harness has the caller's spec as its root, and a call whose types do not fit the target's
+  root spec (the backend's check, `POST …/a2a/check`: the same message as in the validation, naming both types; a
+  warning – a typed target input – does not refuse).
+- **Check**: an existing edge whose types do not fit the target's root spec is drawn **red** (and the caller's agent
+  shows the message), and the inspector lists the problems under *Types*; the rule is in
+  [chapter 8](08-external-tools-and-agents.md#types-of-a-call-to-another-harness).
+- **Select**: click the edge or its label; the inspector shows the tool name (editing it renames the entry), the
+  description the calling model sees, the resolved target (agent name, namespace and the `https://<name>.<namespace>.svc:8443` address, from
+  the cluster rows of the deployment setup when they are known, else computed with the default naming) and the call grant the caller's
+  last deploy reported.
+- **Remove**: **Delete** on the selected edge, the *Remove A2A call* button, or right-click the edge for
+  *Remove A2A call* – one undo step.
 
 **New harness** (the Harness menu, the Harness section of a spec's inspector, command *New harness…*) asks
 for the root spec – a spec of the workspace – and a name, suggested from the spec's name as a DNS
@@ -449,7 +481,7 @@ Each harness shows where its last publication stands – on its frame on the ove
 BUILD tab (and, short, in the inspector's status line) and next to it in the Harness section of the spec inspector:
 *queued*, *publishing…*, *published* with the short commit (a link to it on GitHub), *unchanged*
 (the project did not change, so there is no commit), *failed* (the reason on hover and in the
-inspector) or *not set up*. The states follow live. **Build & push** then builds from the project
+inspector) or *not set up*, each with how long ago it happened (*published a1b2c3d · 2 h ago*, the full date on hover). The last state is kept across restarts of the studio; where it kept none, the last commit of the harness's folder in the local project clone is shown as *last commit …*, and only a harness nothing is known of says *not published yet*. The states follow live. **Build & push** then builds from the project
 repository: Kaniko clones it at the pushed commit and builds the folder of the harness.
 
 **Build & push** (step ② of the pipeline bar, the Harness menu, the harness frame's context menu, or the command *Build & push harness image* for the selected harness)
@@ -469,7 +501,7 @@ dialog. The inspector shows only the status line; *Show build log* (Harness menu
 for the selected harness (else the one whose build or deploy is shown), each with its state underneath: the time,
 the short digest, `ready x/y` or the failure. A click starts the step and shows its tab. A step is disabled, with the
 reason as tooltip, while the harness has unsaved changes or an error, while a step runs or the project is still
-being published, for Deploy until a build succeeded (*build & push first*), and after a deploy was refused as not
+being published, for Deploy until a build succeeded (*build & push first*; once one has, Deploy stays enabled although the latest build failed or a new one runs, and deploys the newest successful build – the button's tooltip and the first line of the deploy log name the image), and after a deploy was refused as not
 prepared (*agent add first* – run the command shown in the KUBERNETES tab, then **Deploy again**). **Deploy never
 starts by itself**, not after a build and not after a save. The same three steps, **Show build log** and **Show
 deployment** are in the Harness menu under each harness's name and in the context menu (right click) of a
@@ -508,13 +540,17 @@ log (*Jump to end*); all of this is the **Last deploy** of the harness's row. Th
 runs and a red one after a failed or timed-out last deploy. A deploy ends *succeeded* (the pod is ready and `/health` answers), *failed* (an object was refused, a pod
 cannot start – `ImagePullBackOff`, `CrashLoopBackOff` – or `/health` is not ok) or *timed out* (five minutes).
 
+**Call grants (ADR-0128 H13).** When the harness calls other harnesses (`"url": "harness:<name>"` in an `agent_tools` entry), Deploy also admits it at each target, as `grauwolf-k8-ops agent allow` would, and the **Last deploy** lists one line per target above the log: `granted: …`, `unchanged: …`, `pending: <target> is not prepared yet`, `not granted: <target> belongs to <owner>` (a target of another project is never changed) or `withdrawn: …` (a grant made earlier whose reference is gone). A target that is not prepared yet admits the caller when it is prepared or deployed. A grant that fails is shown in the log and does not fail the deploy.
+
 **The KUBERNETES tab is an overview of the cluster.** Besides the deploy it shows *every agent in the workspace's
 cluster* – every namespace that `agent add` made – as a table: **Agent** (its name in the cluster, and the harness of
 this workspace it belongs to), **Namespace**, **Owner** (*this project*, another project with the owner in the tooltip, or
 *unmarked*), **Image** (the short digest, the full reference on hover), **Ready** (`1/1`, green when ready, amber while it
 starts, red when a pod crashes), **Pods** (one line per pod, e.g. `acme-656c964f97-cnf45: Running, 0 restarts`, the
-waiting reason such as `CrashLoopBackOff` in red), **Ingress** (a link, `https` when it has TLS), **Age** and the
-**Actions**. The list is read again every 10 seconds while the tab is shown, and with *Refresh*; *only this workspace* shows
+waiting reason such as `CrashLoopBackOff` in red), **Callers** (who may call the agent: the count and the first names – the agent's name when the caller is an agent of the
+cluster, else the user; the tooltip has the SPIFFE IDs and whether a harness's deploy granted the entry automatically or it
+was made by hand with `agent allow`; the expanded row lists them in full), **Ingress** (a link, `https` when it has TLS),
+**Age** and the **Actions**. The list is read again every 10 seconds while the tab is shown, and with *Refresh*; *only this workspace* shows
 just the agents of this project. **Logs** expands the row: the last 500 lines of a pod (a select when there are several),
 *Follow* streams new lines, *Previous container* shows the log before a restart. For an agent of one of your harnesses the
 expanded row also has **Last deploy** (the objects, the rollout and the deploy log shown below), and **Deploy** starts the
@@ -524,6 +560,8 @@ removes what `agent deploy` made – Deployment, Service, Ingress, the agent's f
 stay, so Deploy brings the agent back. An agent that belongs to another project is undone only by **Take over and undeploy**,
 which asks twice. The tab label has a blue dot while a deploy runs and a red one when an agent of this workspace is not ready
 or crashes.
+
+**Ollama.** A harness whose spec tree uses the Ollama provider needs `OLLAMA_HOST` in its pod, or the agent reaches `localhost:11434` inside the pod. Enter the address of your Ollama server (`http://ollama.ollama.svc:11434`, not localhost) once in *Settings > Deployment setup* (the Kubernetes step, field *ollama host*; it is `[harness] ollama_host` of the workspace's `grauwolf.toml`, so `grauwolf-k8-ops` uses it as well). The harness inspector then lists `OLLAMA_HOST` under *Environment* in muted type with the note *default from workspace* – Deploy and the `k8s/` objects set it. *Override* turns the row into an entry of the harness's own `env` (one undo step) with the default as its value to edit; removing that entry returns to the default. If the spec uses Ollama and there is no address at all, the inspector shows *the spec uses Ollama but OLLAMA_HOST is not set for the cluster: the agent would reach localhost inside its pod* with a link to the setup, and the build and deploy logs repeat it as a warning; Deploy is not blocked. The inspector reads the status when the harness is selected, so select it again after changing the spec's provider.
 
 **The name in the cluster and the owner.** Build and Deploy name the agent in the cluster as `agent add` does
 ([chapter 13](13-setting-up-a-cluster.md#the-agents-name-in-the-cluster-and-its-owner)): the harness's `cluster_name`,
@@ -681,7 +719,7 @@ run`, inside the studio process. Type an input and press **Run** (or Enter); *Ru
 (Ctrl+↵) repeats the last one:
 
 - **The saved file runs.** With unsaved changes the button says **Save & run** and saves first.
-- **The transcript** shows your input, the answer, the tool calls (folded: click to see the
+- **The transcript** shows your input, the answer (rendered as markdown; a structured JSON output stays as text; reasoning that a local model leaks into the answer, such as `<think>…</think>`, is folded above it as a collapsed *Reasoning* – display only; for Ollama models the clean way is the model setting `think` (`"think": false`, [chapter 2](02-models.md#temperature-and-thinking-temperature-think))), the tool calls (folded: click to see the
   arguments and the result, cut to 4000 characters) and notes such as a fallback model or
   `say_to_user`. EVENTS lists the run event by event, TOOLS its tool calls. Text appears piece by piece where the spec streams (`llm_request_streaming`); a
   strategy such as `single_run` answers in one piece when it is done.
@@ -703,6 +741,7 @@ run`, inside the studio process. Type an input and press **Run** (or Enter); *Ru
   for your next message (**Send**) until you stop it; the marks on the canvas are cleared when each
   turn starts, so every turn shows its own path. Other specs answer once; the next input starts a new
   run.
+- **A2A edges run locally.** A spec with an A2A edge (`"url": "harness:reviewer"` in `agent_tools`, drawn dashed on the Workspace tab) runs the target harness's root spec as a sub-agent inside the run: the cluster address is not reachable from your machine, and the call needs no mTLS. The transcript starts with a note `reviewer: harness:reviewer runs locally as a sub-agent (reviewer/review.json); deployed it is an A2A call to https://reviewer.reviewer.svc:8443`. The `auth` of the entry is ignored in the run (the note says so); a harness that leads back to the running spec is refused as a cycle. Generate and Deploy still use the cluster address.
 - `ask_user` is not available in studio runs yet; the agent is told to answer without asking.
 
 The run uses the workspace as its working directory: relative paths of the spec resolve inside it as
@@ -1007,7 +1046,7 @@ node catalog, the spec format, the workspace and the open spec, so it only uses 
 
 **The panel.** The header button **Assistant** (or the command *Assistant*) opens a panel between the
 canvas and the inspector; the canvas stays visible and shows every change as it happens, the
-inspector keeps working. Drag its left edge to resize it; open state and width are remembered. At the
+inspector keeps working. The assistant's answers are shown as formatted text (lists, tables, code blocks with a copy button, links that open in a new tab); raw HTML and images are never shown. Drag its left edge to resize it; open state and width are remembered. At the
 top: the conversation (a list, and *+* for a new one; the last one is reopened), the provider and the
 model of the next message (*Make default* stores them for the studio; *Settings → Assistant…* sets the
 same default and shows whether the provider's key is set) and a chip naming the spec it works on – the
@@ -1029,6 +1068,19 @@ them), the validation result, saves, notices and errors, then its answer as plai
 used. Undo takes back exactly that batch through the same path as *Undo* in EVENTS, so your later
 changes stay; if a later change touched the same place, or this page did not see the change (the spec
 was opened afterwards or reloaded), the button is disabled and says why – use *Undo* in the header then.
+
+**Where it works, what stays unsaved.** The chip under the model names the spec the assistant is told you
+are looking at: the shown spec on a spec tab, the spec you last selected on the Workspace tab, none on a
+file tab (then the assistant is told no spec is open and names the spec it changed). A resource it adds
+appears next to the agent on the overview and lights up; when you look at the flow, or at another spec,
+a notice above the canvas says what changed and has a button to show the overview or open the spec. The
+assistant's changes live in the working copy and stay unsaved until you save: under its answer the
+panel says "N unsaved change(s) in agent.json" with a **Save** button (the same Save as the toolbar's;
+the assistant itself only saves after you approve `save_spec`). The assistant is told to ask you for
+values only you know (repository URLs, hosts, tokens, model names) instead of inventing them; a value
+it still wrote that points at an example host (`example.com`, `example.org`, `example.net`) or at a
+repository of an owner called `example` or `your…` is shown as a notice, "placeholder value at
+<pointer>, please replace".
 
 **Approvals.** The assistant works on your files only with your agreement, which the studio enforces:
 *save_spec*, *write_harness* (the studio then regenerates the harness's project and **pushes it to

@@ -77,6 +77,15 @@ pub async fn client_auth(
     let parse = |id: &str| SpiffeId::parse(id).map_err(|error| format!("{what}: {error}"));
     let expected = if let Some(id) = &spiffe.id {
         Some(SpiffeMatch::Id(parse(id)?))
+    } else if let Some(path) = &spiffe.id_path {
+        // The trust domain is the agent's own (same cluster): no network call, no setting.
+        let own = identity
+            .id()
+            .ok_or_else(|| format!("{what}: the agent's own SPIFFE ID is not known yet"))?;
+        Some(SpiffeMatch::Id(parse(&format!(
+            "spiffe://{}{path}",
+            own.trust_domain()
+        ))?))
     } else if !spiffe.ids.is_empty() {
         Some(SpiffeMatch::Ids(
             spiffe
@@ -142,6 +151,27 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("sub-agent 'reviewer'"), "{error}");
         assert!(error.contains("SPIFFE_ENDPOINT_SOCKET"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn an_id_path_is_completed_with_the_trust_domain_of_the_own_identity() {
+        let dir = TestDir::new("host-spiffe-id-path");
+        let api = FakeWorkloadApi::start_denying(&dir.join("agent.sock"), ID, 0);
+        let env = MapEnv::new([("SPIFFE_ENDPOINT_SOCKET", api.endpoint().as_str())]);
+
+        let mtls = client_auth(
+            &env,
+            "sub-agent 'billing'",
+            &auth(serde_json::json!({ "spiffe": { "id_path": "/ns/billing/sa/billing" } })),
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            format!("{mtls:?}").contains("spiffe://agentswork.de/ns/billing/sa/billing"),
+            "{mtls:?}"
+        );
+        assert!(mtls.tls_config().unwrap().is_some());
     }
 
     #[tokio::test]

@@ -119,6 +119,150 @@ async fn a_deployed_agent_is_listed_with_deployment_pods_and_service() {
     assert!(!row.egress_policy);
 }
 
+fn callers_map(
+    fake: &FakeCluster,
+    namespace: &str,
+    mapping: serde_json::Value,
+    marks: Option<serde_json::Value>,
+) {
+    let mut object = json!({"kind": "ConfigMap", "metadata": {"name": "grauwolf-callers",
+        "namespace": namespace,
+        "labels": {"app.kubernetes.io/managed-by": "grauwolf-k8-ops"}},
+        "data": {"callers.json": mapping.to_string()}});
+    if let Some(marks) = marks {
+        object["metadata"]["annotations"] = json!({"grauwolf.io/granted-by": marks.to_string()});
+    }
+    fake.insert(
+        &format!("/api/v1/namespaces/{namespace}/configmaps/grauwolf-callers"),
+        object,
+    );
+}
+
+#[tokio::test]
+async fn the_callers_of_an_agent_are_listed_with_their_agent_and_who_granted_them() {
+    let fake = FakeCluster::new();
+    deployed(&fake, "acme");
+    deployed(&fake, "caller");
+    callers_map(
+        &fake,
+        "acme",
+        json!({
+            "spiffe://example.org/ns/caller/sa/caller": "caller-user",
+            "spiffe://example.org/ns/ops/sa/tool": "ops-user",
+            "spiffe://example.org/ns/gone/sa/gone": "gone-user"}),
+        Some(json!({"spiffe://example.org/ns/caller/sa/caller": "harness caller.harness.json"})),
+    );
+
+    let rows = list(&fake.cluster()).await.unwrap();
+
+    let acme = rows.iter().find(|row| row.agent == "acme").unwrap();
+    let summary: Vec<_> = acme
+        .callers
+        .iter()
+        .map(|caller| {
+            (
+                caller.spiffe_id.as_str(),
+                caller.user.as_str(),
+                caller.agent.as_deref(),
+                caller.granted_by.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (
+                "spiffe://example.org/ns/caller/sa/caller",
+                "caller-user",
+                Some("caller"),
+                Some("caller.harness.json")
+            ),
+            (
+                "spiffe://example.org/ns/gone/sa/gone",
+                "gone-user",
+                None,
+                None
+            ),
+            (
+                "spiffe://example.org/ns/ops/sa/tool",
+                "ops-user",
+                None,
+                None
+            ),
+        ]
+    );
+    assert_eq!(acme.callers_note, None);
+}
+
+#[tokio::test]
+async fn an_agent_without_a_callers_map_has_no_callers_and_no_note() {
+    let fake = FakeCluster::new();
+    deployed(&fake, "acme");
+
+    let rows = list(&fake.cluster()).await.unwrap();
+
+    assert!(rows[0].callers.is_empty());
+    assert_eq!(rows[0].callers_note, None);
+}
+
+#[tokio::test]
+async fn an_unreadable_callers_map_is_a_note_on_its_row_and_the_list_still_works() {
+    let fake = FakeCluster::new();
+    deployed(&fake, "acme");
+    deployed(&fake, "other");
+    fake.insert(
+        "/api/v1/namespaces/acme/configmaps/grauwolf-callers",
+        json!({"kind": "ConfigMap", "metadata": {"name": "grauwolf-callers", "namespace": "acme",
+            "labels": {"app.kubernetes.io/managed-by": "grauwolf-k8-ops"}},
+            "data": {"callers.json": "[1, 2"}}),
+    );
+    callers_map(
+        &fake,
+        "other",
+        json!({"spiffe://example.org/ns/x/sa/x": "x"}),
+        None,
+    );
+
+    let rows = list(&fake.cluster()).await.unwrap();
+
+    let acme = rows.iter().find(|row| row.agent == "acme").unwrap();
+    assert!(acme.callers.is_empty());
+    assert!(
+        acme.callers_note
+            .as_deref()
+            .is_some_and(|note| note.contains("grauwolf-callers") && note.contains("JSON")),
+        "{:?}",
+        acme.callers_note
+    );
+    let other = rows.iter().find(|row| row.agent == "other").unwrap();
+    assert_eq!(other.callers.len(), 1);
+    assert_eq!(other.callers_note, None);
+}
+
+#[tokio::test]
+async fn a_callers_map_outside_an_agent_namespace_is_not_attributed_to_any_agent() {
+    let fake = FakeCluster::new();
+    deployed(&fake, "acme");
+    callers_map(
+        &fake,
+        "kube-system",
+        json!({"spiffe://example.org/ns/x/sa/x": "x"}),
+        None,
+    );
+    callers_map(
+        &fake,
+        "acme",
+        json!({"spiffe://example.org/ns/acme/sa/acme": "me"}),
+        None,
+    );
+
+    let rows = list(&fake.cluster()).await.unwrap();
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].callers.len(), 1);
+    assert_eq!(rows[0].callers[0].user, "me");
+}
+
 #[tokio::test]
 async fn the_digest_comes_from_the_pod_when_the_image_is_a_tag() {
     let fake = FakeCluster::new();

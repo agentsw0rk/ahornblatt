@@ -2417,3 +2417,56 @@ async fn deploy_refuses_ingress_flags_the_harness_sets_and_tls_without_a_host() 
     );
     assert!(env.fake.object(DEPLOYMENT).is_none());
 }
+
+#[tokio::test]
+async fn deploy_with_a_harness_adds_the_workspace_s_ollama_host_for_an_ollama_spec() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-ollama-host");
+    std::fs::write(
+        dir.join("reviewer.json"),
+        r#"{ "spec_version": 1, "name": "reviewer", "model": { "provider": "ollama", "id": "m" },
+            "strategy": { "kind": "single_run" } }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("grauwolf.toml"),
+        "[harness]\nollama_host = \"http://ollama.ollama.svc:11434\"\n",
+    )
+    .unwrap();
+    let harness = write_harness(&dir, json!({"image": IMAGE}));
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness, "--render"], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.out.contains("http://ollama.ollama.svc:11434"),
+        "{}",
+        run.all()
+    );
+}
+
+#[tokio::test]
+async fn deploy_with_a_harness_warns_when_ollama_is_used_without_an_address() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-ollama-missing");
+    std::fs::write(
+        dir.join("reviewer.json"),
+        r#"{ "spec_version": 1, "name": "reviewer", "model": { "provider": "ollama", "id": "m" },
+            "strategy": { "kind": "single_run" } }"#,
+    )
+    .unwrap();
+    let harness = write_harness(&dir, json!({"image": IMAGE}));
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness, "--render"], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.err.contains("OLLAMA_HOST is not set for the cluster"),
+        "{}",
+        run.all()
+    );
+}
