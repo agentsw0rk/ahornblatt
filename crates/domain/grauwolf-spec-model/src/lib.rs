@@ -15,6 +15,7 @@ mod harness;
 mod mermaid;
 mod namespace;
 mod oci;
+mod variables;
 
 pub use builtin_groups::{BUILTIN_GROUPS, BuiltinGroup, BuiltinGroupInfo};
 pub use code::{
@@ -24,12 +25,14 @@ pub use for_each::{ForEachBody, ForEachOnError, ForEachParams, MAX_PARALLEL_LIMI
 pub use git::{GitRef, GitSource, GitSourceProblem};
 pub use grauwolf_graph::{FINISH, START};
 pub use harness::{
-    AgentToolTarget, ClusterIdentity, DEFAULT_MTLS_PORT, HARNESS_REFERENCE_PREFIX, Harness,
-    Ingress, Resources, SUPPORTED_HARNESS_VERSION, check_name_prefix, check_ollama_host,
+    AgentToolTarget, ClusterIdentity, DEFAULT_MTLS_PORT, DEFAULT_OTEL_ENDPOINT,
+    HARNESS_REFERENCE_PREFIX, Harness, Ingress, Observability, Resources,
+    SUPPORTED_HARNESS_VERSION, check_name_prefix, check_ollama_host, check_otel_endpoint,
     is_host_name, is_quantity, parse_harness_reference,
 };
 pub use namespace::{ToolCollision, ToolEntry, ToolNamespace, ToolOrigin};
 pub use oci::{OciReference, is_sha256_digest};
+pub use variables::placeholder_names;
 
 /// Complete description of an agent as a JSON document.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -407,6 +410,13 @@ pub struct FetchSpec {
     /// and need `https://`; other hosts get no identity.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub auth: BTreeMap<String, AuthSpec>,
+    /// Headers the host adds to requests to a host: the key is an entry of `allowed_hosts`, the
+    /// value maps header names to values, which may contain `${NAME}` placeholders resolved from
+    /// the environment at start (so a token comes from a credential source). The model never sees
+    /// them; a header of the same name from the model is replaced. They are not sent on a
+    /// redirect to another host. A host with `auth` cannot also set `Authorization` here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// An Atlassian Cloud site; credentials come from `ATLASSIAN_EMAIL` and `ATLASSIAN_API_TOKEN`.

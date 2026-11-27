@@ -10,6 +10,9 @@ use serde_json::{Value, json};
 
 pub const DOMAIN: &str = "agentswork.de";
 
+/// The `updated_time` the fake OpenBao reports for every secret.
+pub const UPDATED_TIME: &str = "2026-11-24T10:00:00.000000Z";
+
 pub struct BaoState {
     pub sealed: bool,
     pub initialized: bool,
@@ -339,7 +342,9 @@ pub fn bao_call(state: &mut BaoState, method: &str, path: &str, body: &str) -> (
         }
         ("GET", [mount, "metadata", rest @ ..]) => {
             match state.kv.get(&format!("{mount}/{}", rest.join("/"))) {
-                Some(versions) => ok(json!({"data": {"current_version": versions.len()}})),
+                Some(versions) => ok(json!({"data": {
+                    "current_version": versions.len(),
+                    "updated_time": UPDATED_TIME}})),
                 None => missing(),
             }
         }

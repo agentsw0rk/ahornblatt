@@ -11,11 +11,15 @@ pub mod grants;
 pub mod hcl;
 pub mod netpol_check;
 pub mod overview;
+pub mod secrets;
+pub mod server_token;
 pub mod services;
 pub mod settings;
 pub mod spire;
+pub mod test_call;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod users;
 pub mod workload;
 
 pub use services::{AnyTransport, ProxyTransport, Services};

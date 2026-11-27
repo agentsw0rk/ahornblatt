@@ -1,23 +1,19 @@
 //! Conversations in SQL (F07.3, ADR-0048), tested against SQLite.
 
-use std::path::PathBuf;
-
 use grauwolf_agents::memory::ChatHistoryStore;
 use grauwolf_prompt::Message;
 use grauwolf_store_sql::SqlChatHistoryStore;
 
-/// URL of a fresh SQLite file under `target/store-sql-tests`.
-fn database(name: &str) -> String {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../target/store-sql-tests");
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join(format!("{name}.db"));
-    let _ = std::fs::remove_file(&file);
-    format!("sqlite://{}", file.display())
+/// A fresh test directory and the URL of an SQLite file in it.
+fn database(name: &str) -> (grauwolf_test::TestDir, String) {
+    let dir = grauwolf_test::TestDir::new(name);
+    let url = format!("sqlite://{}", dir.join("store.db").display());
+    (dir, url)
 }
 
 #[tokio::test]
 async fn saves_replaces_and_loads_conversations_across_connections() {
-    let url = database("roundtrip");
+    let (_dir, url) = database("roundtrip");
     let store = SqlChatHistoryStore::connect(&url).await.unwrap();
     let first = [
         Message::user("My name is Arek."),

@@ -1,7 +1,7 @@
 //! Access to the service: shared token (ADR-0053), user tokens (ADR-0068), callers with a SPIFFE
 //! identity (ADR-0109) and delegation by Txn-Tokens (ADR-0111).
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{StatusCode, header};
@@ -61,15 +61,86 @@ impl Delegated {
     }
 }
 
-/// Users and the SHA-256 hashes of their tokens (ADR-0068).
+/// Users and the SHA-256 hashes of their tokens (ADR-0068). A copy shares the users: with
+/// [`Users::watch`] every copy sees a change of the file.
 #[derive(Debug, Clone, Default)]
 pub struct Users {
-    hashes: Vec<(String, String)>,
+    hashes: Arc<RwLock<Vec<(String, String)>>>,
+    _watcher: Option<Arc<Watcher>>,
+}
+
+/// The task that rereads the users file; it ends with the last copy of the users.
+#[derive(Debug)]
+struct Watcher(tokio::task::JoinHandle<()>);
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 impl Users {
     /// Reads `{ "<user>": "sha256:<hex>" }`.
     pub fn from_json(text: &str) -> Result<Self, String> {
+        Self::parse(text).map(|hashes| Self {
+            hashes: Arc::new(RwLock::new(hashes)),
+            _watcher: None,
+        })
+    }
+
+    /// Reads the file now (an error stops the start) and again when it changes, checked every
+    /// `interval` (F11.12, ADR-0136): a user added or removed with `grauwolf-k8-ops agent user`
+    /// takes effect without a restart. A changed file that cannot be read or is invalid is
+    /// reported and the old users stay. Outside a tokio runtime the file is only read once.
+    pub fn watch(path: &std::path::Path, interval: std::time::Duration) -> Result<Self, String> {
+        let read = |path: &std::path::Path| {
+            std::fs::read_to_string(path)
+                .map_err(|error| format!("{}: {error}", path.display()))
+                .and_then(|text| {
+                    Self::parse(&text).map_err(|error| format!("{}: {error}", path.display()))
+                })
+        };
+        let hashes = Arc::new(RwLock::new(read(path)?));
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            // No runtime to poll in (a plain start): the file is read once.
+            return Ok(Self {
+                hashes,
+                _watcher: None,
+            });
+        };
+        let (shared, path) = (Arc::clone(&hashes), path.to_owned());
+        let task = runtime.spawn(async move {
+            let mut seen = crate::spiffe::fingerprint(&path);
+            loop {
+                tokio::time::sleep(interval).await;
+                let now = crate::spiffe::fingerprint(&path);
+                if now == seen {
+                    continue;
+                }
+                seen = now;
+                match read(&path) {
+                    Ok(fresh) => {
+                        *shared.write().unwrap() = fresh;
+                        eprintln!("grauwolf: users file {} reloaded", path.display());
+                    }
+                    Err(error) => eprintln!(
+                        "grauwolf: users file not reloaded, keeping the old users: {error}"
+                    ),
+                }
+            }
+        });
+        Ok(Self {
+            hashes,
+            _watcher: Some(Arc::new(Watcher(task))),
+        })
+    }
+
+    /// No user has a token.
+    pub fn is_empty(&self) -> bool {
+        self.hashes.read().unwrap().is_empty()
+    }
+
+    fn parse(text: &str) -> Result<Vec<(String, String)>, String> {
         let entries: serde_json::Map<String, Value> =
             serde_json::from_str(text).map_err(|error| format!("users file: {error}"))?;
         let mut hashes = Vec::with_capacity(entries.len());
@@ -83,16 +154,18 @@ impl Users {
                 .ok_or_else(|| format!("users file: entry for '{user}' is not \"sha256:<hex>\""))?;
             hashes.push((hash.to_ascii_lowercase(), user));
         }
-        Ok(Self { hashes })
+        Ok(hashes)
     }
 
     /// User for `token`; compares all hashes in constant time.
-    fn user(&self, token: &str) -> Option<&str> {
+    fn user(&self, token: &str) -> Option<String> {
         let presented = token_hash(token);
         self.hashes
+            .read()
+            .unwrap()
             .iter()
             .filter(|(hash, _)| equal(hash.as_bytes(), presented.as_bytes()))
-            .map(|(_, user)| user.as_str())
+            .map(|(_, user)| user.clone())
             .next_back()
     }
 }
@@ -381,7 +454,7 @@ async fn check(State(auth): State<Arc<Auth>>, mut request: Request, next: Next) 
     // 3. the token rules; without any configured token or user the port is open as before.
     if auth.spiffe.as_ref().is_some_and(|gate| gate.anonymous)
         && auth.service_token.is_none()
-        && auth.users.hashes.is_empty()
+        && auth.users.is_empty()
         && presented.is_none()
     {
         return next.run(request).await;
@@ -390,9 +463,7 @@ async fn check(State(auth): State<Arc<Auth>>, mut request: Request, next: Next) 
         if shared(presented) {
             Some(Caller::Service)
         } else {
-            auth.users
-                .user(presented)
-                .map(|user| Caller::User(user.to_owned()))
+            auth.users.user(presented).map(Caller::User)
         }
     });
     match caller {

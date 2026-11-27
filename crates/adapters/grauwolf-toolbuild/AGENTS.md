@@ -8,6 +8,8 @@ Tool sources (ADR-0095): `guest_crate(&ToolSpec)` returns the guest crate as tex
 
 Toolchain stand-in (ADR-0115): the cache key contains `rustc --version`; where there is no `rustc` (the image of a generated service, which carries a copy of the cache) the key uses the file `<cache>/toolchain` (`TOOLCHAIN_FILE`) instead, which `ToolBuilder::export_toolchain(dir)` writes on the build machine; without `rustc` and without the file the result is `BuildError::ToolchainMissing` as before.
 
+Missing wasm32 target: a compile error that contains rustc's "can't find crate for `core`" is shown with `MISSING_TARGET_HINT` (`rustup target add wasm32-unknown-unknown`; a Rust without rustup, e.g. Homebrew's, cannot add targets); `missing_target_hint(output)` is the pure mapping, `wasm_target_installed()` / `target_installed_in(rustc)` probe the sysroot (`lib/rustlib/wasm32-unknown-unknown`; `None` when `rustc` cannot be asked). Tests `tests/missing_target.rs` (a stand-in cargo through the wrapper).
+
 `ToolBuilder::rustc_version()` → `rustc --version` of the toolchain (or the exported `toolchain` file), recorded in packed tool packages (ADR-0124).
 
 

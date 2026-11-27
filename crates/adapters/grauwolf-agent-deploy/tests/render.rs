@@ -28,6 +28,7 @@ fn input() -> DeployInput {
         tree: None,
         identity: None,
         callers: None,
+        users: None,
         pull_secret: None,
         egress_policy: None,
     }
@@ -137,4 +138,149 @@ fn a_given_memory_leaves_the_cpu_request_and_has_no_cpu_limit() {
             "limits": {"memory": "1Gi"}
         })
     );
+}
+
+#[test]
+fn a_stopping_pod_gets_time_to_finish_its_requests_and_a_new_one_gets_traffic_only_when_ready() {
+    let objects = render(&input());
+    let deployment = objects.iter().find(|o| o["kind"] == "Deployment").unwrap();
+    let pod = &deployment["spec"]["template"]["spec"];
+    // The service waits a few seconds after SIGTERM and then drains (ADR-0133); runs take minutes.
+    assert_eq!(pod["terminationGracePeriodSeconds"], 120);
+    let container = container_of(&objects);
+    assert_eq!(container["readinessProbe"]["httpGet"]["path"], "/health");
+}
+
+fn strategy_of_input(mutate: impl FnOnce(&mut DeployInput)) -> serde_json::Value {
+    let mut input = input();
+    mutate(&mut input);
+    let objects = render(&input);
+    let deployment = objects.iter().find(|o| o["kind"] == "Deployment").unwrap();
+    deployment["spec"]["strategy"].clone()
+}
+
+#[test]
+fn without_a_volume_a_new_pod_is_ready_before_the_old_one_leaves() {
+    // One replica, an emptyDir: nothing stops two pods from running side by side (ADR-0133).
+    let expected = serde_json::json!({"type": "RollingUpdate",
+        "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}});
+    assert_eq!(
+        strategy_of_input(|input| input.settings.replicas = 1),
+        expected
+    );
+    assert_eq!(
+        strategy_of_input(|input| input.settings.replicas = 3),
+        expected
+    );
+}
+
+#[test]
+fn with_a_data_volume_the_old_pod_goes_first() {
+    // The claim is ReadWriteOnce: a second pod could hang in ContainerCreating on another node.
+    let strategy = strategy_of_input(|input| {
+        input.settings.replicas = 1;
+        input.settings.data_size = Some("1Gi".to_owned());
+    });
+    assert_eq!(strategy, serde_json::json!({"type": "Recreate"}));
+}
+
+#[test]
+fn only_a_deployment_that_stops_the_old_pod_first_has_a_note_about_it() {
+    use grauwolf_agent_deploy::objects::strategy_note;
+    let mut with_volume = input();
+    with_volume.settings.replicas = 1;
+    with_volume.settings.data_size = Some("1Gi".to_owned());
+    assert_eq!(
+        strategy_note(&render(&with_volume)),
+        Some(
+            "recreate: the data volume is ReadWriteOnce, so the old pod stops before the new one starts (a short gap)"
+        )
+    );
+    assert_eq!(strategy_note(&render(&input())), None);
+}
+
+fn deployment_of(objects: &[serde_json::Value]) -> serde_json::Value {
+    objects
+        .iter()
+        .find(|o| o["kind"] == "Deployment")
+        .cloned()
+        .unwrap()
+}
+
+#[test]
+fn the_users_file_is_mounted_like_the_callers_and_named_by_the_environment() {
+    let objects = render(&input());
+    let pod = &deployment_of(&objects)["spec"]["template"]["spec"];
+    let container = &pod["containers"][0];
+    assert!(
+        container["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["name"] == "GRAUWOLF_USERS_FILE"
+                && e["value"] == "/etc/grauwolf/users/users.json")
+    );
+    assert!(
+        container["volumeMounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["name"] == "users"
+                && m["mountPath"] == "/etc/grauwolf/users"
+                && m.get("subPath").is_none())
+    );
+    assert!(
+        pod["volumes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "users" && v["configMap"]["name"] == "grauwolf-users")
+    );
+}
+
+#[test]
+fn an_empty_users_map_is_made_only_when_missing_and_is_not_part_of_the_pod_hash() {
+    let missing = render(&input());
+    let map = missing
+        .iter()
+        .find(|o| o["metadata"]["name"] == "grauwolf-users")
+        .unwrap();
+    assert_eq!(map["data"]["users.json"].as_str().unwrap().trim(), "{}");
+
+    let mut existing = input();
+    let mut users = grauwolf_agent_deploy::users::Users::new();
+    users.insert("anna".to_owned(), "sha256:00".to_owned());
+    existing.users = Some(users);
+    let objects = render(&existing);
+    assert!(
+        objects
+            .iter()
+            .all(|o| o["metadata"]["name"] != "grauwolf-users")
+    );
+    assert_eq!(deployment_of(&objects), deployment_of(&missing));
+}
+
+#[test]
+fn a_service_started_from_a_tree_gets_the_users_file_as_a_flag() {
+    let mut with_tree = input();
+    with_tree.tree = Some(grauwolf_agent_deploy::agent_files::TreeMap {
+        object: serde_json::json!({"apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"name": "grauwolf-agent", "namespace": "reviewer"}}),
+        root_path: "/agent/root.json".to_owned(),
+        mounts: vec![],
+        size: 0,
+        files: 1,
+        writable: vec![],
+    });
+    let command =
+        deployment_of(&render(&with_tree))["spec"]["template"]["spec"]["containers"][0]["command"]
+            .clone();
+    let words: Vec<&str> = command
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|w| w.as_str())
+        .collect();
+    let at = words.iter().position(|w| *w == "--users").expect("--users");
+    assert_eq!(words[at + 1], "/etc/grauwolf/users/users.json");
 }

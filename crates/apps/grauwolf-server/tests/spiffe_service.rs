@@ -3,6 +3,7 @@
 #![cfg(feature = "service")]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use grauwolf_a2a::{A2aClient, AuthMode, ClientAuth, DEFAULT_READ_TIMEOUT};
 use grauwolf_agents::memory::MemoryChatHistoryStore;
@@ -24,10 +25,19 @@ struct Running {
     plain: String,
     mtls: String,
     ca: TestCa,
+    /// What `serve` sets when the mTLS listener is bound.
+    mtls_up: Arc<AtomicBool>,
 }
 
 /// A service as `serve` builds it with `GRAUWOLF_SPIFFE=1`, listening on ephemeral ports.
 async fn running(env: &[(&str, &str)]) -> Running {
+    let service = running_down(env).await;
+    service.mtls_up.store(true, Ordering::SeqCst);
+    service
+}
+
+/// The same, but `serve` has not yet reported the mTLS listener as up.
+async fn running_down(env: &[(&str, &str)]) -> Running {
     let spec = AgentSpec::from_json(
         &json!({
             "spec_version": 1, "name": "reviewer",
@@ -86,6 +96,7 @@ async fn running(env: &[(&str, &str)]) -> Running {
     .await
     .unwrap();
     let main = routers.main;
+    let mtls_up = routers.mtls_up;
     tokio::spawn(async move { axum::serve(plain, main).await.unwrap() });
     let mtls = routers.mtls.expect("routes for the mTLS port");
     tokio::spawn(async move {
@@ -98,6 +109,7 @@ async fn running(env: &[(&str, &str)]) -> Running {
         plain: plain_base,
         mtls: mtls_base,
         ca,
+        mtls_up,
     }
 }
 
@@ -157,6 +169,19 @@ async fn a2a_is_reachable_over_mtls_and_the_cards_of_both_ports_name_their_own_e
     .unwrap();
     let error = client.send("Review this.").await.unwrap_err().to_string();
     assert!(error.contains("403"), "{error}");
+}
+
+#[tokio::test]
+async fn health_is_ready_only_once_the_mtls_listener_is_up() {
+    // A new pod gets traffic when /health answers: callers over mTLS must not meet a closed port.
+    let service = running_down(&[]).await;
+    let health = format!("{}/health", service.plain);
+    assert_eq!(reqwest::get(&health).await.unwrap().status(), 503);
+    // The other routes are not touched by the gate.
+    let card = format!("{}/.well-known/agent-card.json", service.plain);
+    assert_eq!(reqwest::get(&card).await.unwrap().status(), 200);
+    service.mtls_up.store(true, Ordering::SeqCst);
+    assert_eq!(reqwest::get(&health).await.unwrap().status(), 200);
 }
 
 #[tokio::test]

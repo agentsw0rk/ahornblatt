@@ -31,6 +31,7 @@ fn input(callers: Option<grauwolf_agent_deploy::callers::Callers>) -> DeployInpu
         tree: None,
         identity: None,
         callers,
+        users: None,
         pull_secret: None,
         egress_policy: None,
     }
@@ -63,6 +64,7 @@ async fn applies_in_order_then_reports_unchanged() {
         [
             "ConfigMap",
             "ConfigMap",
+            "ConfigMap",
             "Deployment",
             "Service",
             "NetworkPolicy"
@@ -88,6 +90,15 @@ async fn existing_callers_are_left_alone() {
     callers.clear();
     let done = run(&fake, &input(Some(callers))).await;
     assert!(!done.iter().any(|(_, name, _)| name == "grauwolf-callers"));
+}
+
+#[tokio::test]
+async fn existing_users_are_left_alone() {
+    let fake = FakeCluster::new();
+    let mut input = input(None);
+    input.users = Some(grauwolf_agent_deploy::users::Users::new());
+    let done = run(&fake, &input).await;
+    assert!(!done.iter().any(|(_, name, _)| name == "grauwolf-users"));
 }
 
 #[tokio::test]
@@ -167,6 +178,131 @@ async fn a_pod_that_never_gets_ready_times_out() {
         "reviewer",
         8080,
         Duration::from_millis(600),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    assert!(matches!(waited, Waited::TimedOut(_)), "{waited:?}");
+}
+
+const DEPLOYMENT_PATH: &str = "/apis/apps/v1/namespaces/reviewer/deployments/reviewer";
+
+fn surge_pod(name: &str, created: &str, ready: bool) -> serde_json::Value {
+    json!({"kind": "Pod",
+        "metadata": {"name": name, "creationTimestamp": created,
+            "labels": {"app.kubernetes.io/name": "grauwolf", "grauwolf.io/agent": "reviewer"}},
+        "status": {"phase": "Running", "containerStatuses": [{"ready": ready, "restartCount": 0,
+            "state": {"running": {}}}]}})
+}
+
+fn surge_deployment(status: serde_json::Value) -> serde_json::Value {
+    json!({"kind": "Deployment", "metadata": {"name": "reviewer", "generation": 2},
+        "spec": {"replicas": 1}, "status": status})
+}
+
+#[tokio::test]
+async fn a_rolling_update_is_ready_only_when_the_new_pod_is_ready_and_the_old_one_is_gone() {
+    let fake = FakeCluster::new();
+    fake.on_proxy(|_, _, _, _| (200, "ok".into()));
+    fake.insert(
+        "/api/v1/namespaces/reviewer/pods/reviewer-old",
+        surge_pod("reviewer-old", "2026-11-24T10:00:00Z", true),
+    );
+    fake.insert(
+        "/api/v1/namespaces/reviewer/pods/reviewer-new",
+        surge_pod("reviewer-new", "2026-11-24T10:05:00Z", false),
+    );
+    let cluster = fake.cluster();
+
+    // The surge: the old pod still serves (readyReplicas 1), the new one is not updated-and-ready.
+    fake.insert(
+        DEPLOYMENT_PATH,
+        surge_deployment(
+            json!({"observedGeneration": 2, "replicas": 2, "updatedReplicas": 1,
+            "readyReplicas": 1, "availableReplicas": 1}),
+        ),
+    );
+    let waited = wait(
+        &cluster,
+        "reviewer",
+        "reviewer",
+        8080,
+        Duration::from_millis(400),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    assert!(matches!(waited, Waited::TimedOut(_)), "{waited:?}");
+
+    // The new pod is ready, the old one is not yet stopped: still rolling.
+    fake.insert(
+        DEPLOYMENT_PATH,
+        surge_deployment(
+            json!({"observedGeneration": 2, "replicas": 2, "updatedReplicas": 1,
+            "readyReplicas": 2, "availableReplicas": 2}),
+        ),
+    );
+    let waited = wait(
+        &cluster,
+        "reviewer",
+        "reviewer",
+        8080,
+        Duration::from_millis(400),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    assert!(matches!(waited, Waited::TimedOut(_)), "{waited:?}");
+
+    // The old pod is gone.
+    fake.remove("/api/v1/namespaces/reviewer/pods/reviewer-old");
+    fake.insert(
+        DEPLOYMENT_PATH,
+        surge_deployment(
+            json!({"observedGeneration": 2, "replicas": 1, "updatedReplicas": 1,
+            "readyReplicas": 1, "availableReplicas": 1}),
+        ),
+    );
+    let mut steps = Vec::new();
+    let waited = wait(
+        &cluster,
+        "reviewer",
+        "reviewer",
+        8080,
+        Duration::from_secs(5),
+        &mut |step| steps.push(step),
+    )
+    .await
+    .unwrap();
+    assert_eq!(waited, Waited::Ready);
+    let Some(Step::State(state)) = steps.last() else {
+        panic!("{steps:?}")
+    };
+    assert_eq!((state.ready, state.wanted, state.pods.len()), (1, 1, 1));
+}
+
+#[tokio::test]
+async fn a_rolling_update_waits_for_the_controller_to_see_the_new_generation() {
+    let fake = FakeCluster::new();
+    fake.on_proxy(|_, _, _, _| (200, "ok".into()));
+    fake.insert(
+        "/api/v1/namespaces/reviewer/pods/reviewer-old",
+        surge_pod("reviewer-old", "2026-11-24T10:00:00Z", true),
+    );
+    // The old status of the old generation looks fine, but generation 2 is not observed yet.
+    fake.insert(
+        DEPLOYMENT_PATH,
+        surge_deployment(
+            json!({"observedGeneration": 1, "replicas": 1, "updatedReplicas": 1,
+            "readyReplicas": 1, "availableReplicas": 1}),
+        ),
+    );
+    let waited = wait(
+        &fake.cluster(),
+        "reviewer",
+        "reviewer",
+        8080,
+        Duration::from_millis(400),
         &mut |_| {},
     )
     .await

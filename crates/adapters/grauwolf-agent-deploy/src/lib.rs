@@ -15,7 +15,10 @@ pub mod objects;
 pub mod ollama;
 pub mod owner;
 mod render;
+pub mod rights;
 pub mod rollout;
+pub mod studio;
+pub mod users;
 pub mod yaml;
 
 pub use render::{DeployInput, DeploySettings, OtelSettings, render};

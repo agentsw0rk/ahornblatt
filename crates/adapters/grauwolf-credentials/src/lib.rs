@@ -7,6 +7,7 @@ mod env;
 mod openbao;
 
 pub use config::{CredentialsConfig, DEFAULT_REFRESH, OpenBaoConfig, Source, SpiffeLogin};
+pub use env::SpecVariables;
 pub use env::{
     CREDENTIALS_FILE, CREDENTIALS_VARIABLE, CredentialEnv, CredentialError, VariableCheck,
 };

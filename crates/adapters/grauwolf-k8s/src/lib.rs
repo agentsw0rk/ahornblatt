@@ -5,6 +5,7 @@ mod error_text;
 mod image_build;
 mod kind;
 mod kubeconfig;
+mod portforward;
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -15,3 +16,4 @@ pub use image_build::{
 };
 pub use kind::{Kind, kinds};
 pub use kubeconfig::{KubeconfigContexts, kubeconfig_contexts};
+pub use portforward::ForwardedPort;

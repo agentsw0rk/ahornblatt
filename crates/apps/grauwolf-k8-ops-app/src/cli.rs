@@ -71,10 +71,78 @@ pub enum Command {
         #[command(subcommand)]
         command: ScheduleCommand,
     },
+    /// grauwolf studio in the cluster (ADR-0137, stage 1: one replica): deploy, undeploy and the
+    /// Secret with its tokens.
+    Studio {
+        #[command(subcommand)]
+        command: StudioCommand,
+    },
     /// The trust domain of SPIRE and everything that holds it.
     TrustDomain {
         #[command(subcommand)]
         command: TrustDomainCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum StudioCommand {
+    /// Make or update the namespace, the service account and its rights, the volume, the Secret
+    /// (only when missing), the Deployment, the Service and the NetworkPolicy of the studio.
+    Deploy {
+        /// The studio image (built with scripts/build-studio-image.sh), e.g. registry.example.com/grauwolf-studio:0.1.2.
+        #[arg(long)]
+        image: String,
+        #[arg(long, default_value = grauwolf_agent_deploy::studio::DEFAULT_NAMESPACE)]
+        namespace: String,
+        /// Size of the volume with the workspaces, the configuration and the build cache.
+        #[arg(long, default_value = "10Gi")]
+        storage_size: String,
+        /// Storage class of the volume.
+        #[arg(long, default_value = "local-path")]
+        storage_class: String,
+        /// 0 (stopped) or 1; more needs stage 2 (ownership and forwarding).
+        #[arg(long, default_value_t = 1)]
+        replicas: u32,
+        /// Memory limit of the pod (cargo builds run in it).
+        #[arg(long, default_value = "8Gi")]
+        memory_limit: String,
+        /// A Secret of the namespace to pull the image with.
+        #[arg(long)]
+        pull_secret: Option<String>,
+        /// Print the objects as YAML and write nothing.
+        #[arg(long)]
+        render: bool,
+        /// Give up waiting for the pod after this many seconds.
+        #[arg(long, default_value_t = 300, value_name = "SECONDS")]
+        timeout: u64,
+    },
+    /// Remove the studio's objects; the volume and the Secret stay unless --purge-data.
+    Undeploy {
+        #[arg(long, default_value = grauwolf_agent_deploy::studio::DEFAULT_NAMESPACE)]
+        namespace: String,
+        /// Also delete the volume (the workspaces) and the Secret, by deleting the namespace.
+        #[arg(long)]
+        purge_data: bool,
+        /// Do not ask before --purge-data.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// The Secret with the studio's tokens.
+    Secret {
+        #[command(subcommand)]
+        command: StudioSecretCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum StudioSecretCommand {
+    /// Store one value in the studio's Secret; the value is read from stdin (or a hidden prompt),
+    /// never from an argument and never printed. The studio reads it within about a minute.
+    Set {
+        /// github-login, github-token, registry-server, registry-username, registry-token or openbao-token.
+        name: String,
+        #[arg(long, default_value = grauwolf_agent_deploy::studio::DEFAULT_NAMESPACE)]
+        namespace: String,
     },
 }
 
@@ -230,6 +298,16 @@ pub enum AgentCommand {
         #[arg(long)]
         json: bool,
     },
+    /// The server token of an agent (`GRAUWOLF_SERVER_TOKEN`, F14.37).
+    Token {
+        #[command(subcommand)]
+        command: TokenCommand,
+    },
+    /// The user tokens of an agent (the ConfigMap `grauwolf-users`, F11.12, F14.37).
+    User {
+        #[command(subcommand)]
+        command: UserCommand,
+    },
     /// Run the credentials check of ADR-0110 as a Job in the agent's namespace.
     Check {
         name: String,
@@ -338,11 +416,13 @@ pub enum AgentCommand {
         #[arg(long)]
         otel: bool,
         /// The OTLP/HTTP base URL of the collector (the SDK adds `/v1/traces`).
-        #[arg(long, default_value = crate::deploy::DEFAULT_OTEL_ENDPOINT, value_name = "URL", requires = "otel")]
-        otel_endpoint: String,
+        /// Without it `http://lgtm.lgtm.svc:4318`; needs `--otel` (or `observability.otel` of the
+        /// harness file).
+        #[arg(long, value_name = "URL")]
+        otel_endpoint: Option<String>,
         /// Also record the contents of prompts and answers in the spans (`spec serve --otel-content`,
         /// an image: `GRAUWOLF_OTEL_CONTENT=1`).
-        #[arg(long, requires = "otel")]
+        #[arg(long)]
         otel_content: bool,
         /// Write every event of the agent's runs as a JSON line to stderr, so it is in the pod
         /// log (`agent logs --events-only`): runs `spec serve --events` (an image without
@@ -457,6 +537,26 @@ pub enum BuildSecretCommand {
         #[arg(long, default_value = grauwolf_k8s::BUILD_NAMESPACE, value_name = "NAMESPACE")]
         namespace: String,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum UserCommand {
+    /// Give a user a token: only its hash is stored; the token is printed once. A running agent of
+    /// a release that watches its users file takes the user at once, an older one after a restart.
+    Add { agent: String, user: String },
+    /// The users of an agent (names only).
+    List { agent: String },
+    /// Remove a user: the token stops working.
+    Remove { agent: String, user: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TokenCommand {
+    /// Write a new random server token (the next version of `<kv>/agents/<agent>/server-token`).
+    /// The agent reads its token only when it starts: the new one is in use after the next
+    /// restart or deploy, and callers that use the old token are refused from then on. Read the
+    /// new token with `secret get <agent> server-token --reveal`.
+    Rotate { agent: String },
 }
 
 #[derive(Debug, Subcommand)]

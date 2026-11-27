@@ -12,6 +12,7 @@ use crate::objects::{
     Plan, claim_object, config_map_object, deployment_object, ingress_object,
     service_account_object, service_object,
 };
+use crate::users::{self, Users};
 
 /// `--otel`: where the traces go and whether contents are recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +60,9 @@ pub struct DeployInput {
     /// rendered **only then** (as `{}`): `agent allow` owns it and a deploy never replaces it.
     /// The NetworkPolicy of the mTLS port follows these callers.
     pub callers: Option<Callers>,
+    /// The current `grauwolf-users` (F11.12); `None` when the ConfigMap does not exist yet. Like the
+    /// callers it is rendered **only then** (as `{}`): `agent user` owns it. Not part of the pod hash.
+    pub users: Option<Users>,
     /// The name of an image pull Secret of the namespace (copied there by `agent deploy
     /// --pull-secret`; the Secret itself is never rendered): the service account names it.
     pub pull_secret: Option<String>,
@@ -83,6 +87,9 @@ pub fn render(input: &DeployInput) -> Vec<Value> {
     if input.callers.is_none() {
         objects.push(callers::callers_object(namespace, &Callers::new()));
     }
+    if input.users.is_none() {
+        objects.push(users::users_object(namespace, &Users::new()));
+    }
     if let Some(tree) = &input.tree {
         objects.push(tree.object.clone());
     }
@@ -97,6 +104,9 @@ pub fn render(input: &DeployInput) -> Vec<Value> {
             tree.root_path.clone(),
             "--addr".to_owned(),
             format!("0.0.0.0:{}", settings.port),
+            // `spec serve` reads the users from a flag, a generated service from the variable.
+            "--users".to_owned(),
+            format!("{}/{}", users::USERS_DIR, users::USERS_KEY),
         ];
         if let Some(otel) = &settings.otel {
             command.push("--otel".to_owned());

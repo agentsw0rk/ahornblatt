@@ -1,0 +1,368 @@
+//! The objects of `grauwolf-k8-ops studio deploy` (ADR-0137, stage 1): the golden render, the apply
+//! against the fake cluster, the owner checks, the Secret that is never overwritten and undeploy.
+//! Set `UPDATE_GOLDEN=1` to write the golden file.
+
+use grauwolf_agent_deploy::apply::ApplyOutcome;
+use grauwolf_agent_deploy::studio::{self, StudioSettings};
+use grauwolf_agent_deploy::yaml::to_yaml;
+use grauwolf_k8s::testing::{DeploymentOutcome, FakeCluster};
+use serde_json::{Value, json};
+
+fn settings() -> StudioSettings {
+    StudioSettings {
+        image: "registry.example.com/team/grauwolf-studio:0.1.2".to_owned(),
+        namespace: "grauwolf-studio".to_owned(),
+        storage_size: "10Gi".to_owned(),
+        storage_class: Some("local-path".to_owned()),
+        replicas: 1,
+        memory_limit: "8Gi".to_owned(),
+        pull_secret: None,
+    }
+}
+
+fn kinds_of(objects: &[Value]) -> Vec<String> {
+    objects
+        .iter()
+        .map(|object| {
+            format!(
+                "{}/{}",
+                object["kind"].as_str().unwrap(),
+                object["metadata"]["name"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_studio_renders_the_stable_yaml_of_the_golden_file() {
+    let yaml = to_yaml(&studio::render(&settings()));
+    let golden = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/studio.yaml");
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(golden, &yaml).unwrap();
+    }
+    assert_eq!(yaml, std::fs::read_to_string(golden).unwrap());
+}
+
+#[test]
+fn the_cluster_role_grants_every_right_the_doctor_checks_or_reads() {
+    use grauwolf_agent_deploy::rights::{DOCTOR_READS, OPENBAO_PROXY, REQUIRED_RIGHTS};
+    let objects = studio::render(&settings());
+    let role = objects.iter().find(|o| o["kind"] == "ClusterRole").unwrap();
+    let rules = role["rules"].as_array().unwrap();
+    let granted = |group: &str, resource: &str, verb: &str| {
+        rules.iter().any(|rule| {
+            let has =
+                |key: &str, value: &str| rule[key].as_array().unwrap().iter().any(|v| v == value);
+            has("apiGroups", group) && has("resources", resource) && has("verbs", verb)
+        })
+    };
+    let mut missing = Vec::new();
+    for right in REQUIRED_RIGHTS
+        .iter()
+        .chain(std::iter::once(&OPENBAO_PROXY))
+        .chain(DOCTOR_READS)
+    {
+        for verb in right.verbs {
+            if !granted(right.group, right.resource, verb) {
+                missing.push(format!(
+                    "{verb} {}/{} ({})",
+                    right.group, right.resource, right.why
+                ));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the studio's ClusterRole lacks: {missing:#?}"
+    );
+}
+
+#[test]
+fn the_deployment_switches_the_cluster_mode_on_with_a_value_clap_accepts_from_the_environment() {
+    let objects = studio::render(&settings());
+    let deployment = objects.iter().find(|o| o["kind"] == "Deployment").unwrap();
+    let env = &deployment["spec"]["template"]["spec"]["containers"][0]["env"];
+    let cluster = env
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "GRAUWOLF_STUDIO_CLUSTER")
+        .unwrap();
+    // The studio's flag took only true/false from the environment (a pod crashed on "1").
+    assert_eq!(cluster["value"], "true");
+}
+
+#[test]
+fn the_objects_come_in_the_order_they_depend_on_each_other() {
+    assert_eq!(
+        kinds_of(&studio::render(&settings())),
+        [
+            "Namespace/grauwolf-studio",
+            "ServiceAccount/grauwolf-studio",
+            "ClusterRole/grauwolf-studio",
+            "ClusterRoleBinding/grauwolf-studio",
+            "Role/grauwolf-studio-leases",
+            "RoleBinding/grauwolf-studio-leases",
+            "PersistentVolumeClaim/grauwolf-studio-data",
+            "Secret/grauwolf-studio-secrets",
+            "Deployment/grauwolf-studio",
+            "Service/grauwolf-studio",
+            "NetworkPolicy/grauwolf-studio-ingress",
+        ]
+    );
+}
+
+#[test]
+fn the_pod_is_restricted_and_writes_only_to_the_volume_and_tmp() {
+    let objects = studio::render(&settings());
+    let deployment = objects.iter().find(|o| o["kind"] == "Deployment").unwrap();
+    let pod = &deployment["spec"]["template"]["spec"];
+    let container = &pod["containers"][0];
+    assert_eq!(deployment["spec"]["strategy"]["type"], "Recreate");
+    assert_eq!(pod["securityContext"]["runAsNonRoot"], true);
+    assert_eq!(container["securityContext"]["readOnlyRootFilesystem"], true);
+    assert_eq!(
+        container["securityContext"]["allowPrivilegeEscalation"],
+        false
+    );
+    let mounts: Vec<(&str, bool)> = container["volumeMounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["mountPath"].as_str().unwrap(), m["readOnly"] == true))
+        .collect();
+    assert!(mounts.contains(&("/data", false)));
+    assert!(mounts.contains(&("/tmp", false)));
+    assert!(mounts.contains(&("/etc/grauwolf-studio/secrets", true)));
+    let namespace = objects.iter().find(|o| o["kind"] == "Namespace").unwrap();
+    assert_eq!(
+        namespace["metadata"]["labels"]["pod-security.kubernetes.io/enforce"],
+        "restricted"
+    );
+}
+
+#[test]
+fn the_network_policy_admits_the_tunnel_namespace_and_the_studio_pods_only() {
+    let objects = studio::render(&settings());
+    let policy = objects
+        .iter()
+        .find(|o| o["kind"] == "NetworkPolicy")
+        .unwrap();
+    let from: Vec<&Value> = policy["spec"]["ingress"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|rule| rule["from"].as_array().unwrap())
+        .collect();
+    assert_eq!(from.len(), 2);
+    assert_eq!(
+        from[0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"],
+        "cloudflared"
+    );
+    assert!(from[1]["podSelector"]["matchLabels"].is_object());
+    assert_eq!(policy["spec"]["policyTypes"], json!(["Ingress"]));
+}
+
+#[tokio::test]
+async fn apply_creates_everything_marks_the_namespace_and_a_second_run_changes_nothing() {
+    let fake = FakeCluster::new();
+    let first = studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap();
+    assert!(
+        first
+            .iter()
+            .all(|applied| applied.outcome == ApplyOutcome::Created),
+        "{first:?}"
+    );
+    assert_eq!(first.len(), 11);
+    let namespace = fake.object("/api/v1/namespaces/grauwolf-studio").unwrap();
+    assert_eq!(
+        namespace["metadata"]["annotations"]["grauwolf.io/owner"],
+        studio::OWNER
+    );
+    assert_eq!(
+        namespace["metadata"]["labels"]["grauwolf.io/component"],
+        "studio"
+    );
+    let second = studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap();
+    assert!(
+        second
+            .iter()
+            .all(|applied| applied.outcome == ApplyOutcome::Unchanged),
+        "{second:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_existing_secret_with_tokens_is_never_overwritten_by_a_deploy() {
+    let fake = FakeCluster::new();
+    studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap();
+    studio::set_secret(
+        &fake.cluster(),
+        "grauwolf-studio",
+        "github-token",
+        "ghp_secret",
+    )
+    .await
+    .unwrap();
+    let again = studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap();
+    let secret = again.iter().find(|a| a.kind == "Secret").unwrap();
+    assert_eq!(secret.outcome, ApplyOutcome::Unchanged);
+    let stored = fake
+        .object("/api/v1/namespaces/grauwolf-studio/secrets/grauwolf-studio-secrets")
+        .unwrap();
+    assert_eq!(stored["stringData"]["github-token"], "ghp_secret");
+}
+
+#[tokio::test]
+async fn set_secret_refuses_a_missing_secret_and_an_unknown_name() {
+    let fake = FakeCluster::new();
+    let missing = studio::set_secret(&fake.cluster(), "grauwolf-studio", "github-token", "x")
+        .await
+        .unwrap_err();
+    assert!(missing.contains("studio deploy"), "{missing}");
+    studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap();
+    let unknown = studio::set_secret(&fake.cluster(), "grauwolf-studio", "password", "x")
+        .await
+        .unwrap_err();
+    assert!(unknown.contains("github-token"), "{unknown}");
+}
+
+#[tokio::test]
+async fn a_namespace_that_is_not_the_studios_is_refused_before_anything_is_written() {
+    let fake = FakeCluster::new();
+    fake.insert(
+        "/api/v1/namespaces/grauwolf-studio",
+        json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "grauwolf-studio"}}),
+    );
+    let error = studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap_err();
+    assert!(error.contains("not made by"), "{error}");
+    assert!(fake.writes().is_empty(), "{:?}", fake.writes());
+}
+
+#[tokio::test]
+async fn a_namespace_owned_by_someone_else_is_refused() {
+    let fake = FakeCluster::new();
+    fake.insert(
+        "/api/v1/namespaces/grauwolf-studio",
+        json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "grauwolf-studio",
+            "labels": {"grauwolf.io/component": "studio"},
+            "annotations": {"grauwolf.io/owner": "somebody-else"}}}),
+    );
+    let error = studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap_err();
+    assert!(error.contains("somebody-else"), "{error}");
+}
+
+#[tokio::test]
+async fn undeploy_keeps_the_volume_and_the_secret_and_purge_removes_them_with_the_namespace() {
+    let fake = FakeCluster::new();
+    studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap();
+    let steps = studio::undeploy(&fake.cluster(), "grauwolf-studio", false)
+        .await
+        .unwrap();
+    let names: Vec<String> = steps
+        .iter()
+        .map(|s| format!("{} {}", s.kind, s.name))
+        .collect();
+    assert!(
+        names.contains(&"Deployment grauwolf-studio".to_owned()),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"ClusterRole grauwolf-studio".to_owned()),
+        "{names:?}"
+    );
+    assert!(
+        fake.object("/apis/rbac.authorization.k8s.io/v1/clusterroles/grauwolf-studio")
+            .is_none()
+    );
+    assert!(
+        fake.object("/apis/apps/v1/namespaces/grauwolf-studio/deployments/grauwolf-studio")
+            .is_none()
+    );
+    assert!(
+        fake.object(
+            "/api/v1/namespaces/grauwolf-studio/persistentvolumeclaims/grauwolf-studio-data"
+        )
+        .is_some()
+    );
+    assert!(
+        fake.object("/api/v1/namespaces/grauwolf-studio/secrets/grauwolf-studio-secrets")
+            .is_some()
+    );
+
+    let purged = studio::undeploy(&fake.cluster(), "grauwolf-studio", true)
+        .await
+        .unwrap();
+    assert!(purged.iter().any(|s| s.kind == "Namespace"), "{purged:?}");
+    assert!(fake.object("/api/v1/namespaces/grauwolf-studio").is_none());
+    assert!(
+        fake.object(
+            "/api/v1/namespaces/grauwolf-studio/persistentvolumeclaims/grauwolf-studio-data"
+        )
+        .is_none()
+    );
+}
+
+#[tokio::test]
+async fn undeploy_refuses_a_namespace_that_is_not_the_studios() {
+    let fake = FakeCluster::new();
+    fake.insert(
+        "/api/v1/namespaces/other",
+        json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "other"}}),
+    );
+    let error = studio::undeploy(&fake.cluster(), "other", true)
+        .await
+        .unwrap_err();
+    assert!(error.contains("not made by"), "{error}");
+    assert!(fake.deleted().is_empty());
+}
+
+#[tokio::test]
+async fn wait_ready_follows_the_rollout_and_reports_a_pod_that_cannot_pull_its_image() {
+    let fake = FakeCluster::new();
+    fake.on_proxy(|_, _, _, _| (200, "ok".to_owned()));
+    fake.set_deployment_outcome(DeploymentOutcome::Ready(String::new()));
+    studio::apply(&fake.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap();
+    let ready = studio::wait_ready(
+        &fake.cluster(),
+        "grauwolf-studio",
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ready, studio::Waited::Ready);
+
+    let broken = FakeCluster::new();
+    broken.set_deployment_outcome(DeploymentOutcome::ImagePullFails);
+    studio::apply(&broken.cluster(), &settings(), &mut |_| {})
+        .await
+        .unwrap();
+    let failed = studio::wait_ready(
+        &broken.cluster(),
+        "grauwolf-studio",
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(failed, studio::Waited::Failed(reason) if reason.contains("ImagePullBackOff"))
+    );
+}

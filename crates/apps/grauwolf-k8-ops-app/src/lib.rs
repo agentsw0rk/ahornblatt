@@ -2,6 +2,7 @@
 //! The commands are functions over [`Services`] (a cluster and an OpenBao client) and [`Io`], so
 //! tests run them against a fake API server; `main` only connects and prints.
 
+mod access;
 mod agent;
 mod build;
 mod caller_spec;
@@ -25,6 +26,7 @@ mod schedule;
 mod secret;
 mod services;
 mod spire;
+mod studio;
 mod trust_domain;
 mod x509;
 
@@ -32,7 +34,8 @@ use grauwolf_cluster_setup::netpol_check::LiveOptions;
 
 pub use cli::{
     AgentCommand, BuildCommand, BuildSecretCommand, Cli, Command, IdentityCommand, OidcCommand,
-    OpenbaoCommand, SecretCommand, Settings, TrustDomainCommand,
+    OpenbaoCommand, SecretCommand, Settings, StudioCommand, StudioSecretCommand,
+    TrustDomainCommand,
 };
 pub use egress::Resolver;
 pub use hcl::{trust_domain_of_hcl, trust_domain_of_yaml};
@@ -102,6 +105,7 @@ pub async fn execute(command: Command, services: &Services, io: &mut Io<'_>) -> 
         Command::Agent { command } => agent::run(services, io, command).await,
         Command::Build { command } => build::run_secret(services, io, command).await.map(|()| 0),
         Command::Secret { command } => secret::run(services, io, command).await.map(|()| 0),
+        Command::Studio { command } => studio::run(services, io, command).await,
         Command::TrustDomain { command } => trust_domain::run(services, io, command).await,
         Command::Identity { command } => identity::run(services, io, command).await,
         Command::Schedule { command } => schedule::run(services, io, command).await,

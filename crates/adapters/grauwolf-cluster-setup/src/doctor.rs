@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use grauwolf_agent_deploy::agent_files::AGENT_MAP;
 use grauwolf_agent_deploy::egress;
+use grauwolf_agent_deploy::rights::{OPENBAO_PROXY, REQUIRED_RIGHTS};
 use grauwolf_k8s::{Cluster, kinds};
 use grauwolf_openbao::{jwt_role, kv_read_policy};
 use serde_json::Value;
@@ -122,77 +123,6 @@ pub async fn collect(services: &Services) -> Vec<Check> {
     report.0
 }
 
-/// A resource that grauwolf-k8-ops writes, with the verbs it needs.
-struct Right {
-    group: &'static str,
-    resource: &'static str,
-    verbs: &'static [&'static str],
-    why: &'static str,
-}
-
-const RIGHTS: &[Right] = &[
-    Right {
-        group: "",
-        resource: "namespaces",
-        verbs: &["get", "list", "create", "delete"],
-        why: "agent add/remove",
-    },
-    Right {
-        group: "",
-        resource: "serviceaccounts",
-        verbs: &["get", "create", "patch"],
-        why: "agent add",
-    },
-    Right {
-        group: "",
-        resource: "configmaps",
-        verbs: &["get", "create", "patch"],
-        why: "agent add, agent allow/deny, secret set --variable",
-    },
-    Right {
-        group: "networking.k8s.io",
-        resource: "networkpolicies",
-        verbs: &["get", "create", "patch"],
-        why: "agent allow/deny",
-    },
-    Right {
-        group: "",
-        resource: "services",
-        verbs: &["get", "create", "patch"],
-        why: "oidc install",
-    },
-    Right {
-        group: "apps",
-        resource: "deployments",
-        verbs: &["get", "create", "patch"],
-        why: "oidc install",
-    },
-    Right {
-        group: "batch",
-        resource: "jobs",
-        verbs: &["get", "create", "delete"],
-        why: "agent check",
-    },
-    Right {
-        group: "",
-        resource: "pods",
-        verbs: &["list"],
-        why: "agent check",
-    },
-    Right {
-        group: "",
-        resource: "pods/log",
-        verbs: &["get"],
-        why: "agent check",
-    },
-    Right {
-        group: "spire.spiffe.io",
-        resource: "clusterspiffeids",
-        verbs: &["get", "list", "create", "patch"],
-        why: "agent add, oidc install",
-    },
-];
-
 /// `false` if the cluster cannot be reached at all (the rest cannot be checked).
 async fn prerequisites(services: &Services, report: &mut Report) -> bool {
     let cluster = &services.cluster;
@@ -219,7 +149,7 @@ async fn prerequisites(services: &Services, report: &mut Report) -> bool {
         }
     };
 
-    for right in RIGHTS {
+    for right in REQUIRED_RIGHTS {
         let mut missing = Vec::new();
         let mut failure = None;
         for verb in right.verbs {
@@ -260,7 +190,7 @@ async fn prerequisites(services: &Services, report: &mut Report) -> bool {
     if services.settings.openbao_addr.is_none() {
         let namespace = settings.openbao_namespace.as_str();
         let mut missing = Vec::new();
-        for verb in ["get", "create", "update", "delete"] {
+        for verb in OPENBAO_PROXY.verbs.iter().copied() {
             if !cluster
                 .can_i(verb, "", "services/proxy", Some(namespace))
                 .await

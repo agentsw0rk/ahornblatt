@@ -404,20 +404,13 @@ async fn secret_set_reads_stdin_stores_the_value_and_never_prints_it() {
 }
 
 #[tokio::test]
-async fn secret_set_refuses_an_unknown_variable_and_an_empty_value() {
+async fn secret_set_refuses_a_variable_read_directly_and_an_empty_value() {
     let env = env();
     env.prepare().await;
     env.run(&["agent", "add", "reviewer"], "").await;
     let unknown = env
         .run(
-            &[
-                "secret",
-                "set",
-                "reviewer",
-                "jira",
-                "--variable",
-                "NOT_A_VARIABLE",
-            ],
+            &["secret", "set", "reviewer", "jira", "--variable", "HOME"],
             "x\n",
         )
         .await;
@@ -433,6 +426,60 @@ async fn secret_set_refuses_an_unknown_variable_and_an_empty_value() {
     let empty = env.run(&["secret", "set", "reviewer", "jira"], "\n").await;
     assert_eq!(empty.code, 1);
     assert!(empty.err.contains("empty"), "{}", empty.err);
+}
+
+#[tokio::test]
+async fn secret_set_warns_when_the_variable_is_not_one_of_grauwolfs_but_maps_it() {
+    let env = env();
+    env.prepare().await;
+    env.run(&["agent", "add", "reviewer"], "").await;
+    let own = env
+        .run(
+            &[
+                "secret",
+                "set",
+                "reviewer",
+                "miro",
+                "--variable",
+                "MIRO_TOKEN",
+            ],
+            &format!("{SECRET}\n"),
+        )
+        .await;
+    assert_eq!(own.code, 0, "{}", own.all());
+    assert!(
+        own.err.contains(
+            "note: MIRO_TOKEN is not a variable of grauwolf; the agent reads it only if its spec uses ${MIRO_TOKEN} (or lists it in builtin_tools.command.env)"
+        ),
+        "{}",
+        own.err
+    );
+    assert!(!own.all().contains(SECRET));
+    let config = env
+        .fake
+        .object(&format!("{NS}/configmaps/grauwolf-config"))
+        .unwrap();
+    assert!(
+        config["data"]["grauwolf.toml"]
+            .as_str()
+            .unwrap()
+            .contains("MIRO_TOKEN = \"openbao:kv/agents/reviewer/miro#value\"")
+    );
+    let known = env
+        .run(
+            &[
+                "secret",
+                "set",
+                "reviewer",
+                "jira",
+                "--variable",
+                "ATLASSIAN_API_TOKEN",
+            ],
+            "v\n",
+        )
+        .await;
+    assert_eq!(known.code, 0, "{}", known.all());
+    assert!(!known.err.contains("note:"), "{}", known.err);
 }
 
 #[tokio::test]

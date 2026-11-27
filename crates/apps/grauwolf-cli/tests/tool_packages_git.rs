@@ -2,6 +2,7 @@
 //! in-process test git server on 127.0.0.1. The tests that do not build run without `cargo` in
 //! the `PATH`.
 
+use grauwolf_test::TestDir;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -14,11 +15,9 @@ const ADD: &str = include_str!("../../../../docs/user-guide/examples/03-package/
 const COUNT: &str =
     include_str!("../../../../docs/user-guide/examples/03-package/src/count_words.rs");
 
-fn work(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("gitcli-{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh working directory of its own in the system temp dir, removed when the guard drops.
+fn work(name: &str) -> TestDir {
+    TestDir::new(&format!("gitcli-{name}"))
 }
 
 fn package_files() -> BTreeMap<String, Vec<u8>> {

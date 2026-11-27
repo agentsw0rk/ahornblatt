@@ -83,6 +83,12 @@ pub async fn run(
         AgentCommand::Callers { target, json } => {
             callers::list(services, io, &target, json).await.map(|()| 0)
         }
+        AgentCommand::Token { command } => crate::access::token(services, io, command)
+            .await
+            .map(|()| 0),
+        AgentCommand::User { command } => {
+            crate::access::user(services, io, command).await.map(|()| 0)
+        }
         AgentCommand::Check {
             name,
             image,
@@ -152,6 +158,53 @@ pub async fn run(
                 );
             }
             let egress = egress || harness_egress;
+            let in_harness = harness
+                .as_ref()
+                .and_then(|(_, harness)| harness.observability.clone())
+                .unwrap_or_default();
+            // Each setting comes from the flag or from the harness file, never both.
+            let refuse_twice = |flag: &str, field: &str, flag_given: bool, in_file: bool| {
+                if flag_given && in_file {
+                    Err(format!(
+                        "{flag}: the harness file sets `{field}` already; change it there or leave the flag out"
+                    ))
+                } else {
+                    Ok(flag_given || in_file)
+                }
+            };
+            let otel_on = refuse_twice("--otel", "observability.otel", otel, in_harness.otel)?;
+            let otel_content = refuse_twice(
+                "--otel-content",
+                "observability.otel_content",
+                otel_content,
+                in_harness.otel_content,
+            )?;
+            let events = refuse_twice(
+                "--events",
+                "observability.events",
+                events,
+                in_harness.events,
+            )?;
+            let otel_endpoint = one_source(
+                "--otel-endpoint",
+                "observability.otel_endpoint",
+                otel_endpoint,
+                in_harness.otel_endpoint,
+            )?;
+            if !otel_on {
+                if otel_endpoint.is_some() {
+                    return Err(
+                        "--otel-endpoint needs --otel (or `observability.otel` in the harness file)"
+                            .to_owned(),
+                    );
+                }
+                if otel_content {
+                    return Err(
+                        "--otel-content needs --otel (or `observability.otel` in the harness file)"
+                            .to_owned(),
+                    );
+                }
+            }
             if !egress && egress_strict {
                 return Err(
                     "--egress-strict needs --egress (or `egress` in the harness file)".to_owned(),
@@ -279,8 +332,9 @@ pub async fn run(
                 cpu,
                 memory,
                 pull_secret,
-                otel: otel.then_some(deploy::OtelOptions {
-                    endpoint: otel_endpoint,
+                otel: otel_on.then(|| deploy::OtelOptions {
+                    endpoint: otel_endpoint
+                        .unwrap_or_else(|| deploy::DEFAULT_OTEL_ENDPOINT.to_owned()),
                     content: otel_content,
                 }),
                 events,

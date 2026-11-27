@@ -15,4 +15,5 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["fs", "io-std", "io-util", "rt", "sync", "time"] }
 
 [dev-dependencies]
+grauwolf-test.workspace = true
 tokio.workspace = true

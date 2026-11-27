@@ -19,6 +19,9 @@ use crate::config::{AtlassianConfig, Env, GitEnvConfig, ProcessEnv};
 #[cfg(feature = "git")]
 pub use grauwolf_tools_git::{GitConfig, GitTools};
 
+/// `(host pattern, [(header name, value)])`: the resolved `builtin_tools.fetch.headers`.
+pub(crate) type FetchHeaders = Vec<(String, Vec<(String, String)>)>;
+
 /// The configuration the built-in tools read from the environment.
 pub(crate) struct Settings<'a> {
     pub atlassian: &'a AtlassianConfig,
@@ -27,6 +30,8 @@ pub(crate) struct Settings<'a> {
     pub command_env: &'a dyn Env,
     /// Workload identity of the hosts of `fetch.auth` (ADR-0110), in the order of the spec.
     pub fetch_auth: Vec<(String, Arc<grauwolf_spiffe::ClientAuth>)>,
+    /// Headers of `fetch.headers` with their placeholders resolved: `(host pattern, [(name, value)])`.
+    pub fetch_headers: FetchHeaders,
     /// Workload identity of the git repository (`git.auth`).
     pub git_auth: Option<Arc<grauwolf_spiffe::ClientAuth>>,
 }
@@ -69,6 +74,29 @@ pub(crate) async fn resolve_auth(
     Ok((fetch, git))
 }
 
+/// `builtin_tools.fetch.headers` with every `${NAME}` resolved from `env` (a missing variable is an
+/// error naming the entry and the variable; a value never appears in an error).
+pub(crate) fn resolve_fetch_headers(
+    builtin: &BuiltinToolsSpec,
+    env: &dyn Env,
+) -> Result<FetchHeaders, String> {
+    let Some(section) = &builtin.fetch else {
+        return Ok(Vec::new());
+    };
+    let mut resolved = Vec::new();
+    for (pattern, headers) in &section.headers {
+        let mut entries = Vec::new();
+        for (name, value) in headers {
+            let value = crate::env::expand_with(value, env).map_err(|error| {
+                format!("builtin_tools.fetch.headers.{pattern}.{name}: {error}")
+            })?;
+            entries.push((name.clone(), value));
+        }
+        resolved.push((pattern.clone(), entries));
+    }
+    Ok(resolved)
+}
+
 /// Which of the built-in tools to build.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
@@ -103,6 +131,7 @@ pub(crate) fn kv_tools(
             git_env: &GitEnvConfig::default(),
             command_env: &ProcessEnv,
             fetch_auth: Vec::new(),
+            fetch_headers: Vec::new(),
             git_auth: None,
         },
         Part::KvOnly,
@@ -134,7 +163,11 @@ fn build(
                 }
             }
             BuiltinGroup::Think => tools.push(grauwolf_builtin_tools::think_tool()),
-            BuiltinGroup::Fetch => tools.push(fetch_tool(builtin, &settings.fetch_auth)?),
+            BuiltinGroup::Fetch => tools.push(fetch_tool(
+                builtin,
+                &settings.fetch_auth,
+                &settings.fetch_headers,
+            )?),
             BuiltinGroup::Command => {
                 tools.push(command_tool(builtin, base_dir, settings.command_env)?);
             }
@@ -189,6 +222,7 @@ fn missing_feature(what: &str, feature: &str) -> String {
 fn fetch_tool(
     builtin: &BuiltinToolsSpec,
     auth: &[(String, Arc<grauwolf_spiffe::ClientAuth>)],
+    headers: &[(String, Vec<(String, String)>)],
 ) -> Result<Arc<dyn DynTool>, String> {
     let section = builtin
         .fetch
@@ -199,6 +233,13 @@ fn fetch_tool(
             allowed_hosts: section.allowed_hosts.clone(),
             allow_http: section.allow_http,
             auth: auth.to_vec(),
+            headers: headers
+                .iter()
+                .map(|(pattern, headers)| grauwolf_tools_web::HostHeaders {
+                    pattern: pattern.clone(),
+                    headers: headers.clone(),
+                })
+                .collect(),
         },
     ))
 }
@@ -207,6 +248,7 @@ fn fetch_tool(
 fn fetch_tool(
     _: &BuiltinToolsSpec,
     _: &[(String, Arc<grauwolf_spiffe::ClientAuth>)],
+    _: &[(String, Vec<(String, String)>)],
 ) -> Result<Arc<dyn DynTool>, String> {
     Err(missing_feature("fetch tool", "fetch"))
 }
@@ -432,6 +474,7 @@ mod dispatch {
                     git_env: &GitEnvConfig::default(),
                     command_env: &ProcessEnv,
                     fetch_auth: Vec::new(),
+                    fetch_headers: Vec::new(),
                     git_auth: None,
                 };
                 agent_tools(&builtin, Path::new("."), Arc::new(Silent), &settings)

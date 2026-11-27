@@ -604,6 +604,7 @@ async fn builtin_tools(
             git_env: &crate::config::GitEnvConfig::from_env(&*options.env),
             command_env: &*options.env,
             fetch_auth,
+            fetch_headers: crate::builtin::resolve_fetch_headers(builtin, &*options.env)?,
             git_auth,
         },
     )

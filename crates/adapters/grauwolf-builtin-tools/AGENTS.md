@@ -13,7 +13,7 @@ E03 F03.13–F03.14, ADR-0046; E14 F14.8, ADR-0098; ADR-0108
 
 ## Allowed dependencies
 - grauwolf crates: grauwolf-prompt, grauwolf-tools
-- External: futures-util, serde, regex, serde_json, tokio (fs, io-std, io-util, rt, sync, time); dev: tokio. Deliberately no `git2` and no `reqwest` (ADR-0108: they live in `grauwolf-tools-git` and `grauwolf-tools-web`, so the light tools build without libgit2 and an HTTP stack).
+- External: futures-util, serde, regex, serde_json, tokio (fs, io-std, io-util, rt, sync, time); dev: tokio, grauwolf-test. Deliberately no `git2` and no `reqwest` (ADR-0108: they live in `grauwolf-tools-git` and `grauwolf-tools-web`, so the light tools build without libgit2 and an HTTP stack).
 
 Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016-layered-architecture.md).
 
@@ -22,7 +22,7 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - Tools run outside the WASM sandbox, with the process's privileges.
 
 ## Tests
-- Against directories under `target/builtin-tools-tests`.
+- Against a `TestDir` per test (system temp dir, removed after the test).
 
 ## Working on this crate
 - TDD: one test case per cycle, test + implementation + docs in one commit.

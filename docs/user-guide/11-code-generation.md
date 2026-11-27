@@ -278,8 +278,8 @@ the specs – the spec says what the agent does, the harness how it is shipped:
 
 - `replicas` (optional, at least 1, default 1): how many pods run the agent. More than one
   pod cannot share a writable data volume (it is ReadWriteOnce), so `agent deploy` refuses
-  `replicas` above 1 together with writable folders of the spec tree; one pod is rolled out with
-  strategy `Recreate`, more with `RollingUpdate`.
+  `replicas` above 1 together with writable folders of the spec tree; the pods are rolled out with
+  strategy `RollingUpdate` (the old pod stays until the new one is Ready), with `data_size` with `Recreate`.
 - `resources` (optional): `{ "cpu": "500m", "memory": "512Mi" }`, both optional; request and limit
   of the container (as `--cpu` and `--memory`). A value that is no Kubernetes quantity is refused
   at `/resources/cpu` or `/resources/memory`.

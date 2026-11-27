@@ -19,6 +19,16 @@ metadata:
 data:
   callers.json: "{}\n"
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: grauwolf-k8-ops
+  name: grauwolf-users
+  namespace: reviewer
+data:
+  users.json: "{}\n"
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -35,11 +45,14 @@ spec:
       app.kubernetes.io/name: grauwolf
       grauwolf.io/agent: reviewer
   strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
     type: RollingUpdate
   template:
     metadata:
       annotations:
-        grauwolf.io/config-hash: "89369bcb1650a3ee"
+        grauwolf.io/config-hash: "0fa9455db4e1a53c"
       labels:
         app.kubernetes.io/name: grauwolf
         grauwolf.io/agent: reviewer
@@ -59,6 +72,8 @@ spec:
           value: "8443"
         - name: GRAUWOLF_SPIFFE_USERS
           value: "/etc/grauwolf/callers/callers.json"
+        - name: GRAUWOLF_USERS_FILE
+          value: "/etc/grauwolf/users/users.json"
         - name: GRAUWOLF_SPIFFE_PUBLIC_URL
           value: "https://reviewer.reviewer.svc:8443"
         - name: SERVER_PORT
@@ -117,6 +132,9 @@ spec:
         - mountPath: "/etc/grauwolf/callers"
           name: callers
           readOnly: true
+        - mountPath: "/etc/grauwolf/users"
+          name: users
+          readOnly: true
         workingDir: "/data"
       securityContext:
         fsGroup: 65532
@@ -126,6 +144,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       serviceAccountName: reviewer
+      terminationGracePeriodSeconds: 120
       volumes:
       - configMap:
           name: grauwolf-config
@@ -137,6 +156,9 @@ spec:
       - configMap:
           name: grauwolf-callers
         name: callers
+      - configMap:
+          name: grauwolf-users
+        name: users
       - emptyDir: {}
         name: data
 ---

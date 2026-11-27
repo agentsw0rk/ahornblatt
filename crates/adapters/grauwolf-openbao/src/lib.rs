@@ -7,7 +7,7 @@ mod error;
 mod transit;
 mod transport;
 
-pub use admin::{Bao, Health, Outcome, Token, TokenInfo, jwt_role, kv_read_policy};
+pub use admin::{Bao, Health, KvMetadata, Outcome, Token, TokenInfo, jwt_role, kv_read_policy};
 pub use error::BaoError;
 pub use transit::{StaticToken, TokenSource, TransitKey};
 pub use transport::{HttpTransport, Method, Request, Response, Transport};

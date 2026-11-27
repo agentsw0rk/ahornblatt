@@ -10,7 +10,7 @@ E07 F07.3, ADR-0048
 
 ## Allowed dependencies
 - grauwolf crates: grauwolf-agents, grauwolf-graph, grauwolf-prompt
-- External: futures-util, serde_json, sqlx (any, sqlite, postgres, runtime-tokio, tls-rustls), thiserror; dev: tokio
+- External: futures-util, serde_json, sqlx (any, sqlite, postgres, runtime-tokio, tls-rustls), thiserror; dev: tokio, grauwolf-test
 
 Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016-layered-architecture.md).
 
@@ -19,7 +19,7 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - Messages as JSON, in the same format as the file store.
 
 ## Tests
-- Runs against SQLite files under `target/store-sql-tests`; Postgres is not tested automatically.
+- Runs against SQLite files in a `TestDir` (system temp dir, removed after the test); Postgres is not tested automatically.
 
 ## Working on this crate
 - TDD: one test case per cycle, test + implementation + docs in one commit.

@@ -4,15 +4,17 @@
 
 Workload identity (ADR-0109): `A2aClient::connect_with_auth(url, headers, read_timeout, Some(Arc<ClientAuth>))`: mTLS through `reqwest::ClientBuilder::use_preconfigured_tls` (the URL must be `https://`, otherwise `A2aError::Http`), and/or a fresh JWT-SVID as `Authorization: Bearer` on every request (card, `SendMessage`, `SendStreamingMessage`); `ClientAuth` and `AuthMode` come from grauwolf-spiffe and are re-exported.
 
+Retries (ADR-0133): `SendMessage` and `SendStreamingMessage` are tried at most 3 times (waits 0.5 s and 1.5 s, +-20 % jitter, all waits together at most 5 s, `Retry-After` honoured or the call ends when it does not fit), and only when the request did not reach the agent's work: no connection, DNS, TLS handshake refused, 502/503/504, 429. Never 500, other 4xx, JSON-RPC errors, a read timeout, or an error after the response started (a cut body says "not retried because the call may already have run"); the server does not deduplicate `messageId`. A stream is retried only before it starts. The wait is `Pause` (`with_pause`), each retry a line on stderr.
+
 ## Purpose
 A2A client (E09, ADR-0055): remote agents as sub-agents.
 
 ## Features / ADRs
-E09, ADR-0054, ADR-0055, ADR-0065
+E09, ADR-0054, ADR-0055, ADR-0065, ADR-0133
 
 ## Allowed dependencies
 - grauwolf crates: grauwolf-prompt, grauwolf-spiffe, grauwolf-tools
-- External: futures-util, reqwest, serde_json, thiserror; dev: tokio, wiremock
+- External: futures-util, reqwest, serde_json, thiserror, tokio (sleep); dev: tokio, wiremock
 
 Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016-layered-architecture.md).
 
@@ -23,7 +25,7 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - With a workload identity (`connect_with_auth`, `ClientAuth`) every message also carries `grauwolf_tools::delegation_header()` (`Txn-Token`, ADR-0111) when the run acts for a person; a client without identity never sends it (test `the_txn_token_goes_only_to_an_agent_with_a_workload_identity` in `tests/auth.rs`). A renewal error fails the call as `A2aError::Http`.
 
 ## Tests
-- Against wiremock (`tests/client.rs`); interplay with the crate's own A2A server in the CLI test.
+- Against wiremock (`tests/client.rs`, retries in `tests/retry.rs` with a recording `Pause`); interplay with the crate's own A2A server in the CLI test.
 
 ## Working on this crate
 - TDD: one test case per cycle, test + implementation + docs in one commit.

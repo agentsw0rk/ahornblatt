@@ -1,6 +1,6 @@
 //! `agent deploy | status | logs | undeploy`: running an agent in its namespace (ADR-0121).
 //!
-//! One Deployment (one replica, strategy `Recreate`), a ClusterIP Service, optionally an Ingress,
+//! One Deployment (one replica, strategy `RollingUpdate`, `Recreate` with a data volume), a ClusterIP Service, optionally an Ingress,
 //! the agent's files in a ConfigMap (with `--spec`) and a PVC (with `--data-size`). The pod follows
 //! ADR-0120: the restricted Pod Security Standard, the SPIFFE CSI volume, the agent's
 //! `grauwolf.toml`. A hash of everything the pod reads is an annotation of the pod template, so a
@@ -34,7 +34,7 @@ pub use grauwolf_cluster_setup::workload::{events_of, readiness, tracing_of};
 
 /// The endpoint of `--otel` without `--otel-endpoint`: the OTLP/HTTP port of a Grafana LGTM
 /// stack (Service `lgtm` in namespace `lgtm`). It is shown in `--help`.
-pub const DEFAULT_OTEL_ENDPOINT: &str = "http://lgtm.lgtm.svc:4318";
+pub const DEFAULT_OTEL_ENDPOINT: &str = grauwolf_spec::DEFAULT_OTEL_ENDPOINT;
 
 const LOG_LINES: u32 = 20;
 
@@ -91,11 +91,7 @@ pub struct OtelOptions {
 
 /// An OTLP/HTTP base URL: `http://` or `https://`, a host, no blanks (the SDK adds `/v1/traces`).
 fn validate_endpoint(endpoint: &str) -> Result<(), String> {
-    let host = endpoint
-        .strip_prefix("http://")
-        .or_else(|| endpoint.strip_prefix("https://"))
-        .unwrap_or("");
-    if host.is_empty() || host.starts_with(['/', ':']) || endpoint.contains(char::is_whitespace) {
+    if !grauwolf_spec::check_otel_endpoint(endpoint) {
         return Err(format!(
             "--otel-endpoint '{endpoint}' is not a URL (example: {DEFAULT_OTEL_ENDPOINT})"
         ));
@@ -122,6 +118,8 @@ struct Prepared {
     config: String,
     /// `None` if `grauwolf-callers` does not exist yet.
     callers: Option<callers::Callers>,
+    /// `None` if `grauwolf-users` does not exist yet (F11.12).
+    users: Option<grauwolf_agent_deploy::users::Users>,
     env: Vec<(String, String)>,
     tree: Option<TreeMap>,
     identity: Option<(String, String)>,
@@ -147,6 +145,7 @@ impl Prepared {
             tree: self.tree.clone(),
             identity: self.identity.clone(),
             callers: self.callers.clone(),
+            users: self.users.clone(),
             pull_secret,
             egress_policy: self.egress.as_ref().map(|plan| plan.policy.clone()),
         }
@@ -216,6 +215,7 @@ async fn prepare(
     }
     // A map that does not parse is refused here, before anything is written.
     let callers = callers::read_callers(cluster, namespace).await?;
+    let users = grauwolf_agent_deploy::users::read_users(cluster, namespace).await?;
     for (option, value) in [
         ("--data-size", &options.data_size),
         ("--cpu", &options.cpu),
@@ -405,6 +405,7 @@ async fn prepare(
         namespace: namespace.to_owned(),
         config,
         callers,
+        users,
         env,
         tree,
         identity: delegation,
@@ -581,6 +582,9 @@ pub async fn deploy(
         }
     };
     apply(cluster, namespace, agent, &objects, &skip, &mut say).await?;
+    if let Some(note) = grauwolf_agent_deploy::objects::strategy_note(&objects) {
+        io.line(note);
+    }
     if let Some(file) = &options.harness {
         crate::grants::after_deploy(services, io, agent, file).await;
     }

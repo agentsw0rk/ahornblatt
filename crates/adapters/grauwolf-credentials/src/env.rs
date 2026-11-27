@@ -41,6 +41,10 @@ impl fmt::Display for CredentialError {
 
 impl std::error::Error for CredentialError {}
 
+/// The variables the spec (tree) names itself (`AgentSpec::external_variables` of every spec); read
+/// only when a mapped variable is not one of grauwolf's own.
+pub type SpecVariables<'a> = &'a dyn Fn() -> Result<std::collections::BTreeSet<String>, String>;
+
 /// The result of checking one variable: its name and `resolved <VAR> from <origin> (N bytes)`
 /// or the error.
 pub type VariableCheck = (String, Result<String, String>);
@@ -163,12 +167,17 @@ impl CredentialEnv {
     /// `[credentials]` section, else a `CredentialEnv`. The section is in the file named by
     /// `GRAUWOLF_CREDENTIALS`, else in the `grauwolf.toml` next to the spec (in the working
     /// directory without a spec). A named file that is missing or invalid is an error. The
-    /// identity for `openbao:` sources comes from `SPIFFE_ENDPOINT_SOCKET`.
-    pub fn for_spec(base: Arc<dyn Env>, file: Option<&Path>) -> Result<Arc<dyn Env>, String> {
+    /// identity for `openbao:` sources comes from `SPIFFE_ENDPOINT_SOCKET`. A mapped variable that
+    /// is not one of grauwolf's own must be named by the spec (`spec_variables`), else the start fails.
+    pub fn for_spec(
+        base: Arc<dyn Env>,
+        file: Option<&Path>,
+        spec_variables: Option<SpecVariables<'_>>,
+    ) -> Result<Arc<dyn Env>, String> {
         let identity = WorkloadApiClient::from_env(&*base)
             .map_err(|error| error.to_string())?
             .map(|client| Arc::new(client) as Arc<dyn WorkloadIdentity>);
-        Self::for_spec_with(base, file, identity)
+        Self::for_spec_with(base, file, identity, spec_variables)
     }
 
     /// Like [`for_spec`](Self::for_spec) with the identity given (tests).
@@ -176,10 +185,21 @@ impl CredentialEnv {
         base: Arc<dyn Env>,
         file: Option<&Path>,
         identity: Option<Arc<dyn WorkloadIdentity>>,
+        spec_variables: Option<SpecVariables<'_>>,
     ) -> Result<Arc<dyn Env>, String> {
         let Some(config) = load_config(&*base, file)? else {
             return Ok(base);
         };
+        // The spec is only read when a mapped variable is not grauwolf's own.
+        let claimed = config.spec_variables();
+        if let (Some(spec_variables), false) = (spec_variables, claimed.is_empty()) {
+            let used = spec_variables()?;
+            if let Some(name) = claimed.into_iter().find(|name| !used.contains(*name)) {
+                return Err(format!(
+                    "credentials: {name} is mapped in [credentials.variables] but neither grauwolf nor the spec uses it"
+                ));
+            }
+        }
         Ok(Arc::new(
             Self::start(base, &config, identity).map_err(|error| error.to_string())?,
         ))
@@ -417,6 +437,69 @@ mod tests {
         assert_eq!(credentials.var("GIT_TOKEN"), None);
     }
 
+    /// `for_spec_with` for the spec `agent.json` in `dir` with the variables the spec names.
+    fn for_spec(
+        dir: &TestDir,
+        base: Arc<dyn Env>,
+        spec_variables: &[&str],
+    ) -> Result<Arc<dyn Env>, String> {
+        let names: std::collections::BTreeSet<String> = spec_variables
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        CredentialEnv::for_spec_with(
+            base,
+            Some(&dir.join("agent.json")),
+            None,
+            Some(&|| Ok(names.clone())),
+        )
+    }
+
+    fn write_mapping(dir: &TestDir, variable: &str) {
+        std::fs::write(dir.join("token"), "miro-secret\n").unwrap();
+        std::fs::write(
+            dir.join("grauwolf.toml"),
+            format!("[credentials.variables]\n{variable} = \"file:token\"\n"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_variable_the_spec_uses_is_resolved_from_its_source() {
+        let dir = TestDir::new("credentials-spec-used");
+        write_mapping(&dir, "MIRO_TOKEN");
+        let env = for_spec(&dir, env(&[]), &["MIRO_TOKEN"]).unwrap();
+        assert_eq!(env.var("MIRO_TOKEN").as_deref(), Some("miro-secret"));
+    }
+
+    #[test]
+    fn a_mapped_variable_neither_grauwolf_nor_the_spec_uses_fails_the_start() {
+        let dir = TestDir::new("credentials-spec-unused");
+        write_mapping(&dir, "MIRO_TOKN");
+        let error = for_spec(&dir, env(&[]), &["MIRO_TOKEN"]).err().unwrap();
+        assert!(
+            error.contains(
+                "MIRO_TOKN is mapped in [credentials.variables] but neither grauwolf nor the spec uses it"
+            ),
+            "{error}"
+        );
+        assert!(!error.contains("miro-secret"), "{error}");
+    }
+
+    #[test]
+    fn the_spec_is_not_read_when_only_grauwolf_variables_are_mapped() {
+        let dir = TestDir::new("credentials-spec-lazy");
+        write_mapping(&dir, "GIT_TOKEN");
+        let env = CredentialEnv::for_spec_with(
+            env(&[]),
+            Some(&dir.join("agent.json")),
+            None,
+            Some(&|| Err("the spec must not be read".to_owned())),
+        )
+        .unwrap();
+        assert_eq!(env.var("GIT_TOKEN").as_deref(), Some("miro-secret"));
+    }
+
     #[test]
     fn a_mapped_variable_that_is_also_set_is_an_error_without_the_values() {
         let dir = TestDir::new("credentials-conflict");
@@ -481,7 +564,12 @@ mod tests {
             "[credentials.variables]\nGIT_TOKEN = \"file:key\"\n",
         )
         .unwrap();
-        let credentials = CredentialEnv::for_spec(env(&[]), Some(&dir.join("agent.json"))).unwrap();
+        let credentials = CredentialEnv::for_spec(
+            env(&[]),
+            Some(&dir.join("agent.json")),
+            Some(&|| Ok(Default::default())),
+        )
+        .unwrap();
         assert_eq!(credentials.var("GIT_TOKEN").as_deref(), Some("tok"));
     }
 
@@ -501,7 +589,12 @@ mod tests {
         .unwrap();
         let named = dir.join("other.toml");
         let base = env(&[(CREDENTIALS_VARIABLE, named.to_str().unwrap())]);
-        let credentials = CredentialEnv::for_spec(base, Some(&dir.join("agent.json"))).unwrap();
+        let credentials = CredentialEnv::for_spec(
+            base,
+            Some(&dir.join("agent.json")),
+            Some(&|| Ok(Default::default())),
+        )
+        .unwrap();
         assert_eq!(credentials.var("GIT_TOKEN").as_deref(), Some("tok"));
     }
 
@@ -509,10 +602,20 @@ mod tests {
     fn for_spec_changes_nothing_without_a_credentials_section() {
         let dir = TestDir::new("credentials-none");
         let base = env(&[("GIT_TOKEN", "t")]);
-        let same = CredentialEnv::for_spec(Arc::clone(&base), Some(&dir.join("a.json"))).unwrap();
+        let same = CredentialEnv::for_spec(
+            Arc::clone(&base),
+            Some(&dir.join("a.json")),
+            Some(&|| Ok(Default::default())),
+        )
+        .unwrap();
         assert!(Arc::ptr_eq(&base, &same));
         std::fs::write(dir.join("grauwolf.toml"), "[tool_packages]\n").unwrap();
-        let same = CredentialEnv::for_spec(Arc::clone(&base), Some(&dir.join("a.json"))).unwrap();
+        let same = CredentialEnv::for_spec(
+            Arc::clone(&base),
+            Some(&dir.join("a.json")),
+            Some(&|| Ok(Default::default())),
+        )
+        .unwrap();
         assert!(Arc::ptr_eq(&base, &same));
     }
 
@@ -540,7 +643,9 @@ mod tests {
     #[test]
     fn a_named_file_that_is_missing_is_an_error() {
         let base = env(&[(CREDENTIALS_VARIABLE, "/nonexistent/creds.toml")]);
-        let error = CredentialEnv::for_spec(base, None).err().unwrap();
+        let error = CredentialEnv::for_spec(base, None, Some(&|| Ok(Default::default())))
+            .err()
+            .unwrap();
         assert!(error.contains("/nonexistent/creds.toml"), "{error}");
     }
 }

@@ -7,6 +7,7 @@ use crate::agent_files::{AGENT_MAP, DATA_DIR, Writable};
 use crate::callers::{CALLERS_DIR, CALLERS_KEY, CALLERS_MAP};
 use crate::names::*;
 use crate::render::DeploySettings;
+use crate::users::{USERS_DIR, USERS_KEY, USERS_MAP};
 
 /// The agent's service account; `pull_secret` names an image pull Secret of the namespace.
 pub fn service_account_object(agent: &str, namespace: &str, pull_secret: Option<&str>) -> Value {
@@ -88,6 +89,8 @@ pub(crate) fn pod_spec(plan: &Plan) -> Value {
         json!({"name": "GRAUWOLF_SPIFFE", "value": "1"}),
         json!({"name": "GRAUWOLF_SPIFFE_PORT", "value": options.mtls_port.to_string()}),
         json!({"name": "GRAUWOLF_SPIFFE_USERS", "value": format!("{CALLERS_DIR}/{CALLERS_KEY}")}),
+        // The user tokens (F11.12): the hashes of the ConfigMap `grauwolf-users`, watched by the service.
+        json!({"name": "GRAUWOLF_USERS_FILE", "value": format!("{USERS_DIR}/{USERS_KEY}")}),
         json!({"name": "GRAUWOLF_SPIFFE_PUBLIC_URL",
             "value": format!("https://{}.{}.svc:{}", plan.agent, plan.namespace, options.mtls_port)}),
     ];
@@ -131,6 +134,7 @@ pub(crate) fn pod_spec(plan: &Plan) -> Value {
         // The whole directory, never one file by `subPath`: only a directory follows an update of
         // the ConfigMap, and the service reads the file again when it changes.
         json!({"name": "callers", "mountPath": CALLERS_DIR, "readOnly": true}),
+        json!({"name": "users", "mountPath": USERS_DIR, "readOnly": true}),
     ];
     mounts.extend(plan.mounts.iter().cloned());
     // The folders the agent writes: directories of the data volume at their place in the tree.
@@ -189,6 +193,7 @@ pub(crate) fn pod_spec(plan: &Plan) -> Value {
         json!({"name": "config", "configMap": {"name": CONFIG_MAP}}),
         json!({"name": "spiffe-workload-api", "csi": {"driver": "csi.spiffe.io", "readOnly": true}}),
         json!({"name": "callers", "configMap": {"name": CALLERS_MAP}}),
+        json!({"name": "users", "configMap": {"name": USERS_MAP}}),
         data,
     ];
     if plan.has_agent_map {
@@ -197,6 +202,9 @@ pub(crate) fn pod_spec(plan: &Plan) -> Value {
     let mut pod = json!({
         "serviceAccountName": plan.agent,
         "automountServiceAccountToken": false,
+        // The service keeps accepting for a few seconds after SIGTERM, then finishes the requests in
+        // flight (ADR-0133); an agent run takes minutes, the default of 30 s would cut it.
+        "terminationGracePeriodSeconds": TERMINATION_GRACE_SECONDS,
         // The user is numeric: runAsNonRoot cannot check the name `nonroot` (ADR-0120).
         "securityContext": {"runAsNonRoot": true, "runAsUser": 65532, "runAsGroup": 65532,
             "fsGroup": 65532, "seccompProfile": {"type": "RuntimeDefault"}},
@@ -219,8 +227,8 @@ pub(crate) fn deployment_object(plan: &Plan, config: &str, agent_map: Option<&Va
         "labels": object_labels(plan.agent)},
     "spec": {
         "replicas": plan.settings.replicas,
-        // One replica and a volume that only one pod can use: the old pod goes first.
-        "strategy": strategy_of(plan.settings.replicas),
+        // A volume that only one pod can use: the old pod goes first (ADR-0133 addendum).
+        "strategy": strategy_of(plan.settings.data_size.is_some()),
         "selector": {"matchLabels": pod_labels(plan.agent)},
         "template": {
             "metadata": {"labels": pod_labels(plan.agent),
@@ -229,13 +237,30 @@ pub(crate) fn deployment_object(plan: &Plan, config: &str, agent_map: Option<&Va
         }}})
 }
 
-/// `Recreate` for one pod (its volume can be used by one pod only), `RollingUpdate` for more.
-pub(crate) fn strategy_of(replicas: u32) -> Value {
-    if replicas > 1 {
-        json!({"type": "RollingUpdate"})
-    } else {
+/// Time a stopping pod has to finish its requests before kubelet kills it.
+const TERMINATION_GRACE_SECONDS: u64 = 120;
+
+/// `Recreate` when a data volume (a ReadWriteOnce claim) is mounted: two pods could not share it
+/// on several nodes. Otherwise `RollingUpdate` that starts the new pod first and removes the old
+/// one only when the new one is Ready (`maxSurge` 1, `maxUnavailable` 0), so A2A callers always
+/// meet a serving pod (ADR-0133 addendum).
+pub(crate) fn strategy_of(has_data_volume: bool) -> Value {
+    if has_data_volume {
         json!({"type": "Recreate"})
+    } else {
+        json!({"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}})
     }
+}
+
+/// Why a rollout of these objects has a gap, if it has one: the Deployment uses `Recreate`
+/// because of the data volume. `agent deploy` and the studio's Deploy print it.
+pub fn strategy_note(objects: &[Value]) -> Option<&'static str> {
+    let deployment = objects
+        .iter()
+        .find(|object| object["kind"] == "Deployment")?;
+    (deployment["spec"]["strategy"]["type"] == "Recreate").then_some(
+        "recreate: the data volume is ReadWriteOnce, so the old pod stops before the new one starts (a short gap)",
+    )
 }
 
 pub(crate) fn service_object(agent: &str, namespace: &str, port: u16, mtls_port: u16) -> Value {

@@ -339,6 +339,13 @@ The file: [`examples/08-a2a.json`](examples/08-a2a.json).
 - If the agent card offers streaming (`capabilities.streaming`, always the case for grauwolf
   services), grauwolf fetches the answer piece by piece. Long tasks then do not abort after ten
   minutes at the read timeout: it applies only between two signs of life from the agent.
+- A call is tried again, at most twice (three attempts in all, waiting about 0.5 s and 1.5 s, never
+  more than 5 s in total), when it certainly did not reach the agent's work: no connection, a
+  refused TLS handshake, HTTP 502/503/504, or 429 (a `Retry-After` is honoured if it fits). Each
+  retry is a line on stderr. Anything else is not repeated, because the agent may already have
+  run: a 500, a JSON-RPC error, a timeout, or a connection that closes while the agent answers
+  (the error then says `not retried because the call may already have run`; this happens when
+  the remote agent is restarted during the call).
 
 To try it out, start the knowledge agent from [chapter 7](07-conversations-and-knowledge.md) as a
 service and call it in a second terminal:

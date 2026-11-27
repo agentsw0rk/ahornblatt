@@ -327,9 +327,9 @@ impl ServiceConfig {
         let users = settings
             .users_file
             .map(|path| {
-                let text = std::fs::read_to_string(&path)
-                    .map_err(|error| format!("GRAUWOLF_USERS_FILE {path}: {error}"))?;
-                Users::from_json(&text).map_err(|error| format!("{path}: {error}"))
+                // Watched (F11.12): a user added in the cluster needs no restart.
+                Users::watch(std::path::Path::new(&path), crate::spiffe::RELOAD_INTERVAL)
+                    .map_err(|error| format!("GRAUWOLF_USERS_FILE {error}"))
             })
             .transpose()?;
         let spiffe = SpiffeServiceConfig::from_lookup(&env)?;
@@ -443,6 +443,30 @@ pub struct ServiceRouters {
     /// The routes of the mTLS port: the same as on the main port, but the A2A agent card names
     /// the mTLS URL, because an A2A client sends its messages to the endpoint of the card.
     pub mtls: Option<axum::Router>,
+    /// Whether the mTLS listener is up (ADR-0133 addendum): until then `GET /health` on the main
+    /// port answers 503, so a new pod is not Ready (and gets no traffic) before callers over
+    /// mTLS can reach it. Already `true` without an mTLS port; [`serve`] sets it once bound.
+    pub mtls_up: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Answers `/health` with 503 while `up` is false.
+fn gate_health(router: axum::Router, up: Arc<std::sync::atomic::AtomicBool>) -> axum::Router {
+    router.layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let up = Arc::clone(&up);
+            async move {
+                if request.uri().path() == "/health"
+                    && !up.load(std::sync::atomic::Ordering::SeqCst)
+                {
+                    return axum::response::IntoResponse::into_response((
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                        "the mTLS listener is not up yet",
+                    ));
+                }
+                next.run(request).await
+            }
+        },
+    ))
 }
 
 /// Like [`router`] with the conversation store `history`, for both ports.
@@ -477,9 +501,14 @@ pub async fn routers_with_history(
             .unwrap_or_else(|| format!("https://localhost:{}", inbound.port));
         config.secure(core.clone().merge(a2a(&url)))
     });
+    let mtls_up = Arc::new(std::sync::atomic::AtomicBool::new(mtls.is_none()));
     Ok(ServiceRouters {
-        main: config.secure(core.merge(a2a(&config.public_url()))),
+        main: gate_health(
+            config.secure(core.merge(a2a(&config.public_url()))),
+            Arc::clone(&mtls_up),
+        ),
         mtls,
+        mtls_up,
     })
 }
 
@@ -525,6 +554,7 @@ pub async fn serve(
     let ServiceRouters {
         main: router,
         mtls: mtls_router,
+        mtls_up,
     } = routers_with_history(Arc::clone(&agent), spec, &config, Arc::clone(&history)).await?;
     eprintln!(
         "grauwolf service for {} on http://{}",
@@ -540,6 +570,7 @@ pub async fn serve(
         let listener = tokio::net::TcpListener::bind(SocketAddr::new(config.bind, inbound.port))
             .await
             .map_err(|error| format!("SPIFFE port {}: {error}", inbound.port))?;
+        mtls_up.store(true, std::sync::atomic::Ordering::SeqCst);
         eprintln!(
             "grauwolf mTLS (SPIFFE) for {} on port {}",
             spec.name, inbound.port
@@ -571,8 +602,14 @@ pub async fn serve(
     main_result.and(a2a_result).and(mtls_result)
 }
 
-/// Completes on SIGTERM or SIGINT (Ctrl+C).
-pub(crate) fn shutdown_signal() -> impl std::future::Future<Output = ()> + Clone {
+/// How long after SIGTERM the listeners keep accepting before the shutdown starts (ADR-0133): the
+/// endpoint of a stopping pod leaves the Service at about the same time as the signal arrives, and
+/// until it has, new connections still come. The image has no `sleep` for a `preStop` hook, so the
+/// service waits itself. Ctrl+C does not wait.
+pub const DRAIN_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Completes on SIGTERM (after [`DRAIN_DELAY`]) or SIGINT (Ctrl+C, at once).
+pub fn shutdown_signal() -> impl std::future::Future<Output = ()> + Clone {
     use futures_util::FutureExt;
     async {
         let interrupt = async {
@@ -586,6 +623,11 @@ pub(crate) fn shutdown_signal() -> impl std::future::Future<Output = ()> + Clone
                 match terminate.as_mut() {
                     Some(signal) => {
                         signal.recv().await;
+                        eprintln!(
+                            "grauwolf: SIGTERM, shutting down in {} s",
+                            DRAIN_DELAY.as_secs()
+                        );
+                        tokio::time::sleep(DRAIN_DELAY).await;
                     }
                     None => std::future::pending().await,
                 }
@@ -609,7 +651,7 @@ pub fn main(spec_json: &str, provision: ProvisionApp, run: RunApp) -> ExitCode {
         let data_dir = ProcessEnv
             .var("GRAUWOLF_DATA_DIR")
             .unwrap_or_else(|| ".".to_owned());
-        let env = grauwolf_host::credentials::env_for(
+        let env = grauwolf_host::credentials::env_for_image(
             Arc::new(ProcessEnv),
             Some(&std::path::Path::new(&data_dir).join("agent.json")),
         )?;

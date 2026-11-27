@@ -82,10 +82,7 @@ pub fn run(
             // User tokens (ADR-0068): runs belong to the user of the token.
             let users = users
                 .map(|path| {
-                    let text = std::fs::read_to_string(path)
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                    grauwolf_server::Users::from_json(&text)
-                        .map_err(|error| format!("{}: {error}", path.display()))
+                    grauwolf_server::Users::watch(path, grauwolf_server::spiffe::RELOAD_INTERVAL)
                 })
                 .transpose()?;
             // Callers with a SPIFFE identity (ADR-0109): flags win over the environment.
@@ -175,21 +172,23 @@ pub fn run(
                     errln!(io, "grauwolf mTLS (SPIFFE) on port {}", inbound.port);
                     let router = mtls_router.expect("the mTLS routes exist with the inbound");
                     Some(tokio::spawn(async move {
-                        inbound.serve(secure, router, std::future::pending()).await
+                        inbound
+                            .serve(secure, router, grauwolf_server::service::shutdown_signal())
+                            .await
                     }))
                 }
                 None => None,
             };
             let served = axum::serve(listener, router)
-                .with_graceful_shutdown(async {
-                    let _ = tokio::signal::ctrl_c().await;
-                })
+                .with_graceful_shutdown(grauwolf_server::service::shutdown_signal())
                 .await
                 .map_err(|error| error.to_string());
-            if let Some(mtls) = mtls {
-                mtls.abort();
-            }
-            served
+            // Requests in flight on the mTLS port finish as well.
+            let drained = match mtls {
+                Some(mtls) => mtls.await.map_err(|error| error.to_string())?,
+                None => Ok(()),
+            };
+            served.and(drained)
         })
     })();
     let flushed = tracing.map_or(Ok(()), OtelTracing::shutdown);

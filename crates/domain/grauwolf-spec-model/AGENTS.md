@@ -31,6 +31,8 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - The `strategy` of a parsed spec stays unexpanded; `to_json` writes the spec with `strategy: None`.
 - Inherent methods of `AgentSpec` that need the strategies or the validation rules cannot live here; they are the extension trait `AgentSpecExt` in `grauwolf-spec`.
 
+`AgentSpec::external_variables()` (`src/variables.rs`, ADR-0110 addendum): the environment variables the spec names itself – `${NAME}` placeholders in `mcp_servers.*.headers` and `agent_tools.*.headers`, the names of `builtin_tools.command.env`, `${NAME}` placeholders in `builtin_tools.fetch.headers` (`FetchSpec::headers`: allowed-host pattern → header name → value, added by the host to requests to that host); `placeholder_names(value)` scans one value. A credential source may supply these besides grauwolf's own variables.
+
 ## Working on this crate
 - TDD: one test case per cycle, test + implementation + docs in one commit.
 - `cargo test -p grauwolf-spec-model`; before the commit `cargo fmt --all` and `cargo xtask check --affected`; before a push `cargo xtask check --full`.
@@ -39,3 +41,5 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 Approvals (ADR-0119): `AgentSpec::approval_tools()` names the tools that need an approval before each call (`self_tools.tool` with `confirm`, `run_command` in shell mode with `approve_each_call`); the interpreter and generated code gate the same ones.
 
 ADR-0128 H13 (stage 1): an `agent_tools` `url` of the form `harness:<name>` refers to another harness of the workspace. `AgentToolSpec::target()` gives the distinct variant `AgentToolTarget::{Local, Remote, Harness}`; `parse_harness_reference(url)` checks the name (DNS label); `HARNESS_REFERENCE_PREFIX`, `DEFAULT_MTLS_PORT` (8443, the port the deployment renders). `SpiffeAuthSpec::id_path` (`/ns/<namespace>/sa/<name>`) names the server in the trust domain of the agent's own SVID (the runtime fills it, see the host).
+
+ADR-0128 H15 (F14.36): `Harness::observability` (`Observability { otel, otel_endpoint, otel_content, events }`, all off without it): `otel_endpoint` is checked by `check_otel_endpoint` (http(s) URL with a host, no blanks; default `DEFAULT_OTEL_ENDPOINT` = `http://lgtm.lgtm.svc:4318`), and `otel_endpoint`/`otel_content` without `otel: true` are refused at `/observability/otel_endpoint` and `/observability/otel_content`.

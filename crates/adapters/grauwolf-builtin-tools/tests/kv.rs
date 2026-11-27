@@ -4,15 +4,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use grauwolf_builtin_tools::{KV_TOOLS, KvTools, MAX_KEY_BYTES, MAX_VALUE_BYTES};
+use grauwolf_test::TestDir;
 use grauwolf_tools::DynTool;
 use serde_json::json;
 
-fn file(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../target/builtin-tools-tests")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    dir.join("kv.json")
+/// A fresh test directory and the path of the store file in it; keep the guard alive.
+fn file(name: &str) -> (TestDir, PathBuf) {
+    let dir = TestDir::new(name);
+    let path = dir.join("kv.json");
+    (dir, path)
 }
 
 fn tools(path: &PathBuf) -> Vec<Arc<dyn DynTool>> {
@@ -29,7 +29,7 @@ async fn call(tools: &[Arc<dyn DynTool>], name: &str, args: serde_json::Value) -
 
 #[tokio::test]
 async fn stores_retrieves_and_lists_values_in_one_json_file() {
-    let path = file("kv-basic");
+    let (_dir, path) = file("kv-basic");
     let tools = tools(&path);
 
     assert_eq!(call(&tools, "list_keys", json!({})).await, "No keys stored");
@@ -62,7 +62,7 @@ async fn stores_retrieves_and_lists_values_in_one_json_file() {
 
 #[tokio::test]
 async fn values_survive_new_tool_instances() {
-    let path = file("kv-persist");
+    let (_dir, path) = file("kv-persist");
     call(
         &tools(&path),
         "store_value",
@@ -78,7 +78,8 @@ async fn values_survive_new_tool_instances() {
 
 #[tokio::test]
 async fn refuses_keys_and_values_over_the_limits() {
-    let tools = tools(&file("kv-limits"));
+    let (_dir, path) = file("kv-limits");
+    let tools = tools(&path);
 
     let long_key = call(
         &tools,
@@ -108,7 +109,7 @@ async fn refuses_keys_and_values_over_the_limits() {
 
 #[tokio::test]
 async fn parallel_writes_do_not_lose_values() {
-    let path = file("kv-parallel");
+    let (_dir, path) = file("kv-parallel");
     let tools = tools(&path);
     let store = tools[0].clone();
 

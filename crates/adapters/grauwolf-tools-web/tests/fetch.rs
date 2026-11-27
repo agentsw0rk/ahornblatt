@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use grauwolf_tools::DynTool;
-use grauwolf_tools_web::{FetchConfig, Resolver, fetch_tool, fetch_tool_with};
+use grauwolf_tools_web::{FetchConfig, HostHeaders, Resolver, fetch_tool, fetch_tool_with};
 use serde_json::json;
 use wiremock::matchers::{body_string, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -15,7 +15,118 @@ fn config(hosts: &[&str], allow_http: bool) -> FetchConfig {
         allowed_hosts: hosts.iter().map(|host| (*host).to_owned()).collect(),
         allow_http,
         auth: Vec::new(),
+        headers: Vec::new(),
     }
+}
+
+const SECRET: &str = "Bearer miro-secret-4711";
+
+/// `a.test` gets the spec's Authorization header, `b.test` nothing; both resolve to the mock server.
+fn with_spec_headers(server: &MockServer) -> (Arc<dyn DynTool>, u16) {
+    let mut config = config(&["a.test", "b.test"], true);
+    config.headers = vec![HostHeaders {
+        pattern: "a.test".to_owned(),
+        headers: vec![("Authorization".to_owned(), SECRET.to_owned())],
+    }];
+    let tool = fetch_tool_with(config, Arc::new(Fixed("127.0.0.1".parse().unwrap())));
+    (tool, server.address().port())
+}
+
+async fn authorization_of(server: &MockServer, request_path: &str) -> Option<String> {
+    let requests = server.received_requests().await.unwrap();
+    let request = requests
+        .iter()
+        .find(|request| request.url.path() == request_path)
+        .unwrap_or_else(|| panic!("no request to {request_path}"));
+    request
+        .headers
+        .get("authorization")
+        .map(|value| value.to_str().unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn spec_headers_are_sent_only_to_the_matching_host_and_never_shown() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+        .mount(&server)
+        .await;
+    let (tool, port) = with_spec_headers(&server);
+
+    let matching = fetch(&tool, json!({ "url": format!("http://a.test:{port}/one") })).await;
+    let other = fetch(&tool, json!({ "url": format!("http://b.test:{port}/two") })).await;
+
+    assert_eq!(
+        authorization_of(&server, "/one").await.as_deref(),
+        Some(SECRET)
+    );
+    assert_eq!(authorization_of(&server, "/two").await, None);
+    for text in [&matching, &other, &tool.descriptor().description] {
+        assert!(!text.contains("miro-secret"), "{text}");
+    }
+    let debug = format!("{:?}", tool.descriptor());
+    assert!(!debug.contains("miro-secret"), "{debug}");
+}
+
+#[tokio::test]
+async fn spec_headers_are_not_carried_to_another_host_by_a_redirect() {
+    let server = MockServer::start().await;
+    let port = server.address().port();
+    Mock::given(path("/start"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("location", format!("http://b.test:{port}/landed")),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(path("/landed"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("arrived"))
+        .mount(&server)
+        .await;
+    let (tool, _) = with_spec_headers(&server);
+
+    let text = fetch(
+        &tool,
+        json!({ "url": format!("http://a.test:{port}/start") }),
+    )
+    .await;
+
+    assert!(text.ends_with("arrived"), "{text}");
+    assert_eq!(
+        authorization_of(&server, "/start").await.as_deref(),
+        Some(SECRET)
+    );
+    assert_eq!(authorization_of(&server, "/landed").await, None);
+}
+
+#[tokio::test]
+async fn a_header_of_the_model_with_the_name_of_a_spec_header_is_replaced_and_said_so() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+        .mount(&server)
+        .await;
+    let (tool, port) = with_spec_headers(&server);
+
+    let text = fetch(
+        &tool,
+        json!({ "url": format!("http://a.test:{port}/x"),
+                "headers": { "authorization": "Bearer from-the-model", "X-Other": "1" } }),
+    )
+    .await;
+
+    assert_eq!(
+        authorization_of(&server, "/x").await.as_deref(),
+        Some(SECRET)
+    );
+    assert!(
+        text.contains("note: header authorization set by the spec"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("miro-secret") && !text.contains("from-the-model"),
+        "{text}"
+    );
 }
 
 async fn fetch(tool: &Arc<dyn DynTool>, args: serde_json::Value) -> String {

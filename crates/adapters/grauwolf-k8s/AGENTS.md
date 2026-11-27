@@ -28,3 +28,5 @@ ADR-0120, ADR-0121, ADR-0129
 - Tests run against `FakeCluster` (`tests/cluster.rs`).
 - `cargo test -p grauwolf-k8s`; before the commit `cargo fmt --all` and `cargo xtask check --affected`; before a push `cargo xtask check --full`.
 - Update this file when purpose, API, dependencies, or invariants change.
+
+F14.37 (ADR-0136 stage 3): `Cluster::port_forward(namespace, pod, port) -> ForwardedPort` (`portforward.rs`) – a websocket port-forward through the API server (subprotocol `v4.channel.k8s.io`, data channel 2n and error channel 2n+1, the first frame of each channel carries the port; kube-rs' `Portforwarder` does the framing) as one `AsyncRead + AsyncWrite` stream without a local port; `ForwardedPort::error()` resolves with a message of the pod's error channel. Dependency decision (owner 2026-11-26): kube's `ws` feature, which brings `tokio-tungstenite`; dev-dependency `tokio-tungstenite` for the test `tests/portforward.rs`, whose local websocket server implements the framing (data round trip, path and subprotocol, error channel, refused upgrade).

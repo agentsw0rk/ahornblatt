@@ -1,6 +1,7 @@
 //! The `grauwolf` command line, tested from the outside.
 
 use grauwolf_spec::AgentSpecExt;
+use grauwolf_test::TestDir;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -35,7 +36,8 @@ fn validate_accepts_a_valid_spec() {
 /// a cycle between sub-agents is only traversed once.
 #[test]
 fn validate_checks_providers_and_sub_agents() {
-    let dir = workspace().join("target/cli-tests/validate-tree");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("validate-tree");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -68,8 +70,8 @@ fn validate_checks_providers_and_sub_agents() {
 }
 
 /// A spec with the old single-call tool loop: valid, but with a warning.
-fn single_call_spec(name: &str) -> PathBuf {
-    let file = workspace().join(format!("target/cli-tests/{name}.json"));
+fn single_call_spec(tmp: &Path, name: &str) -> PathBuf {
+    let file = tmp.join(format!("{name}.json"));
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(
         &file,
@@ -92,7 +94,8 @@ fn single_call_spec(name: &str) -> PathBuf {
 
 #[test]
 fn validate_prints_warnings_and_still_succeeds() {
-    let file = single_call_spec("warns-validate");
+    let tmp = TestDir::new("cli");
+    let file = single_call_spec(&tmp, "warns-validate");
 
     let output = grauwolf(&["spec", "validate", file.to_str().unwrap()]);
 
@@ -109,14 +112,15 @@ fn validate_prints_warnings_and_still_succeeds() {
 
 #[test]
 fn commands_that_load_a_spec_print_each_warning_once() {
-    let file = single_call_spec("warns-load");
+    let tmp = TestDir::new("cli");
+    let file = single_call_spec(&tmp, "warns-load");
 
     let output = grauwolf(&[
         "spec",
         "generate",
         file.to_str().unwrap(),
         "--out",
-        "target/cli-tests/warns-load-out",
+        tmp.join("warns-load-out").to_str().unwrap(),
     ]);
 
     assert!(output.status.success(), "{output:?}");
@@ -126,7 +130,8 @@ fn commands_that_load_a_spec_print_each_warning_once() {
 
 #[test]
 fn validate_reports_every_error_with_its_json_pointer() {
-    let file = workspace().join("target/cli-tests/broken.json");
+    let tmp = TestDir::new("cli");
+    let file = tmp.join("broken.json");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(
         &file,
@@ -176,7 +181,8 @@ fn build_compiles_the_spec_tools_into_the_cache() {
 
 #[test]
 fn generate_writes_a_complete_crate_with_tool_artifacts() {
-    let out = workspace().join("target/cli-tests/calculator");
+    let tmp = TestDir::new("cli");
+    let out = tmp.join("calculator");
     let _ = std::fs::remove_dir_all(&out);
 
     let output = grauwolf(&[
@@ -238,7 +244,8 @@ fn schema_knows_tool_files_and_code_files() {
 #[test]
 #[ignore = "slow: starts the binary, which builds tools or generated crates with cargo"]
 fn build_does_not_pass_the_callers_environment_to_cargo() {
-    let cache = workspace().join("target/cli-tests/hermetic-cache");
+    let tmp = TestDir::new("cli");
+    let cache = tmp.join("hermetic-cache");
     let _ = std::fs::remove_dir_all(&cache);
 
     let output = Command::new(env!("CARGO_BIN_EXE_grauwolf"))
@@ -321,7 +328,8 @@ async fn run_streams_text_live_with_the_stream_flag() {
 /// repeating the subgraph.
 #[tokio::test(flavor = "multi_thread")]
 async fn resume_continues_a_crashed_run_without_repeating_finished_work() {
-    let runs = workspace().join("target/cli-tests/runs");
+    let tmp = TestDir::new("cli");
+    let runs = tmp.join("runs");
     let _ = std::fs::remove_dir_all(&runs);
     crash_and_resume(&["--runs-dir".into(), runs.display().to_string()]).await;
 }
@@ -329,7 +337,8 @@ async fn resume_continues_a_crashed_run_without_repeating_finished_work() {
 /// Like above, but with checkpoints in a SQLite database (F07.15, ADR-0048).
 #[tokio::test(flavor = "multi_thread")]
 async fn resume_continues_a_crashed_run_from_a_sql_database() {
-    let database = workspace().join("target/cli-tests/runs.db");
+    let tmp = TestDir::new("cli");
+    let database = tmp.join("runs.db");
     let _ = std::fs::remove_file(&database);
     crash_and_resume(&[
         "--runs-db".into(),
@@ -433,7 +442,8 @@ async fn run_writes_events_as_json_lines_to_stderr() {
 #[test]
 #[ignore = "slow: starts the binary, which builds tools or generated crates with cargo"]
 fn build_points_compile_errors_to_the_tool_code_in_the_spec() {
-    let file = workspace().join("target/cli-tests/broken_tool.json");
+    let tmp = TestDir::new("cli");
+    let file = tmp.join("broken_tool.json");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let mut spec: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(workspace().join("examples/specs/calculator.json")).unwrap(),
@@ -464,6 +474,7 @@ fn build_points_compile_errors_to_the_tool_code_in_the_spec() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn create_writes_a_repaired_spec_from_a_requirement() {
+    let tmp = TestDir::new("cli");
     use wiremock::matchers::{body_string_contains, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -485,7 +496,7 @@ async fn create_writes_a_repaired_spec_from_a_requirement() {
         .with_priority(2)
         .mount(&server)
         .await;
-    let out = workspace().join("target/cli-tests/created.json");
+    let out = tmp.join("created.json");
     let _ = std::fs::remove_file(&out);
 
     let output = Command::new(env!("CARGO_BIN_EXE_grauwolf"))
@@ -513,7 +524,8 @@ async fn create_writes_a_repaired_spec_from_a_requirement() {
 #[test]
 #[ignore = "slow: starts the binary, which builds tools or generated crates with cargo"]
 fn generate_checks_the_generated_crate_with_cargo_on_request() {
-    let out = workspace().join("target/cli-tests/echo-checked");
+    let tmp = TestDir::new("cli");
+    let out = tmp.join("echo-checked");
     let _ = std::fs::remove_dir_all(&out);
 
     let output = grauwolf(&[
@@ -537,14 +549,15 @@ fn generate_checks_the_generated_crate_with_cargo_on_request() {
 #[test]
 #[ignore = "slow: starts the binary, which builds tools or generated crates with cargo"]
 fn build_runs_cargo_under_the_configured_wrapper() {
-    let cache = "target/cli-tests/wrapper-cache";
-    let _ = std::fs::remove_dir_all(workspace().join(cache));
+    let tmp = TestDir::new("cli");
+    let cache_dir = tmp.join("wrapper-cache");
+    let cache = cache_dir.to_str().unwrap();
     let calculator = workspace().join("examples/specs/calculator.json");
     // New content, so that it is not built from a cache.
     let spec = std::fs::read_to_string(&calculator)
         .unwrap()
         .replace("a missing", "a missing (wrapper)");
-    let file = workspace().join("target/cli-tests/wrapped.json");
+    let file = tmp.join("wrapped.json");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, spec).unwrap();
     let build = |wrapper: &[&str]| {
@@ -564,6 +577,7 @@ fn build_runs_cargo_under_the_configured_wrapper() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn run_starts_the_mcp_servers_of_the_spec() {
+    let tmp = TestDir::new("cli");
     use wiremock::matchers::{body_string_contains, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -592,7 +606,7 @@ async fn run_starts_the_mcp_servers_of_the_spec() {
                        { "from": "send_result", "to": "finish", "when": { "kind": "on_assistant_message" } } ]
         }
     });
-    let file = workspace().join("target/cli-tests/shouter.json");
+    let file = tmp.join("shouter.json");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, spec.to_string()).unwrap();
 
@@ -628,6 +642,7 @@ async fn run_starts_the_mcp_servers_of_the_spec() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn run_continues_a_conversation_across_runs() {
+    let tmp = TestDir::new("cli");
     use wiremock::matchers::{body_string_contains, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -649,7 +664,7 @@ async fn run_continues_a_conversation_across_runs() {
         .with_priority(2)
         .mount(&llm)
         .await;
-    let conversations = workspace().join("target/cli-tests/conversations");
+    let conversations = tmp.join("conversations");
     let _ = std::fs::remove_dir_all(&conversations);
     let run = |input: &str| {
         Command::new(env!("CARGO_BIN_EXE_grauwolf"))
@@ -676,7 +691,7 @@ async fn run_continues_a_conversation_across_runs() {
     assert_eq!(stdout(&second), "You said 4711.\n", "{second:?}");
 
     // The same with a SQLite database instead of the directory (ADR-0048).
-    let database = workspace().join("target/cli-tests/conversations.db");
+    let database = tmp.join("conversations.db");
     let _ = std::fs::remove_file(&database);
     let url = format!("sqlite://{}", database.display());
     let run_with_db = |input: &str| {
@@ -700,10 +715,11 @@ async fn run_continues_a_conversation_across_runs() {
 /// RAG (ADR-0038): index sources relative to the spec, offer the search tool, use the hits.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_indexes_the_knowledge_of_a_spec_and_offers_the_search_tool() {
+    let tmp = TestDir::new("cli");
     use wiremock::matchers::{body_string_contains, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let dir = workspace().join("target/cli-tests/knowledge");
+    let dir = tmp.join("knowledge");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("notes")).unwrap();
     std::fs::write(dir.join("notes/cat.md"), "The cat is called Minka.").unwrap();
@@ -760,7 +776,7 @@ async fn run_indexes_the_knowledge_of_a_spec_and_offers_the_search_tool() {
         .args([
             "spec",
             "run",
-            "target/cli-tests/knowledge/librarian.json",
+            tmp.join("knowledge/librarian.json").to_str().unwrap(),
             "What is the cat's name?",
         ])
         .current_dir(workspace())
@@ -776,10 +792,11 @@ async fn run_indexes_the_knowledge_of_a_spec_and_offers_the_search_tool() {
 /// spec file.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_offers_sub_agents_from_other_spec_files_as_tools() {
+    let tmp = TestDir::new("cli");
     use wiremock::matchers::{body_string_contains, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let dir = workspace().join("target/cli-tests/agent-tools");
+    let dir = tmp.join("agent-tools");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("team")).unwrap();
     std::fs::copy(
@@ -840,7 +857,7 @@ async fn run_offers_sub_agents_from_other_spec_files_as_tools() {
         .args([
             "spec",
             "run",
-            "target/cli-tests/agent-tools/coordinator.json",
+            tmp.join("agent-tools/coordinator.json").to_str().unwrap(),
             "Translate into English: Hello",
         ])
         .current_dir(workspace())
@@ -854,7 +871,8 @@ async fn run_offers_sub_agents_from_other_spec_files_as_tools() {
 
 #[test]
 fn run_reports_sub_agents_that_reference_each_other() {
-    let dir = workspace().join("target/cli-tests/agent-cycle");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("agent-cycle");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let spec = |name: &str, other: &str| {
@@ -881,7 +899,7 @@ fn run_reports_sub_agents_that_reference_each_other() {
     let output = grauwolf(&[
         "spec",
         "run",
-        "target/cli-tests/agent-cycle/ping.json",
+        tmp.join("agent-cycle/ping.json").to_str().unwrap(),
         "Hello",
     ]);
 
@@ -897,10 +915,11 @@ fn run_reports_sub_agents_that_reference_each_other() {
 /// Model per subgraph (ADR-0043): the draft comes from OpenAI, the summary from Ollama.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_uses_the_providers_of_all_subgraph_models() {
+    let tmp = TestDir::new("cli");
     use wiremock::matchers::path;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let dir = workspace().join("target/cli-tests/two-providers");
+    let dir = tmp.join("two-providers");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut spec: serde_json::Value = serde_json::from_str(
@@ -931,7 +950,7 @@ async fn run_uses_the_providers_of_all_subgraph_models() {
         .args([
             "spec",
             "run",
-            "target/cli-tests/two-providers/spec.json",
+            tmp.join("two-providers/spec.json").to_str().unwrap(),
             "Topic",
         ])
         .current_dir(workspace())
@@ -948,10 +967,11 @@ async fn run_uses_the_providers_of_all_subgraph_models() {
 /// Built-in tools (ADR-0046): the agent reads a file below the root of the spec.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_offers_builtin_file_tools_below_the_spec_root() {
+    let tmp = TestDir::new("cli");
     use wiremock::matchers::{body_string_contains, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let dir = workspace().join("target/cli-tests/builtin-tools");
+    let dir = tmp.join("builtin-tools");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("files")).unwrap();
     std::fs::write(dir.join("files/todo.md"), "Buy milk").unwrap();
@@ -989,7 +1009,7 @@ async fn run_offers_builtin_file_tools_below_the_spec_root() {
         .args([
             "spec",
             "run",
-            "target/cli-tests/builtin-tools/spec.json",
+            tmp.join("builtin-tools/spec.json").to_str().unwrap(),
             "What is on the agenda?",
         ])
         .current_dir(workspace())
@@ -1004,11 +1024,12 @@ async fn run_offers_builtin_file_tools_below_the_spec_root() {
 /// Interceptor of the CLI (ADR-0047): `--confirm-tools` asks; "n" refuses the call.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_asks_before_confirmed_tools_and_reports_a_refusal_to_the_llm() {
+    let tmp = TestDir::new("cli");
     use std::io::Write;
     use wiremock::matchers::{body_string_contains, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let dir = workspace().join("target/cli-tests/confirm-tools");
+    let dir = tmp.join("confirm-tools");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("files")).unwrap();
     std::fs::write(
@@ -1044,7 +1065,7 @@ async fn run_asks_before_confirmed_tools_and_reports_a_refusal_to_the_llm() {
         .args([
             "spec",
             "run",
-            "target/cli-tests/confirm-tools/spec.json",
+            tmp.join("confirm-tools/spec.json").to_str().unwrap(),
             "Write a.txt",
             "--confirm-tools",
             "write_file",
@@ -1111,6 +1132,7 @@ async fn run_exports_spans_with_the_otel_flag() {
 /// MCP over Streamable HTTP (ADR-0051): remote server, credentials from the environment.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_uses_remote_mcp_servers_with_headers_from_the_environment() {
+    let tmp = TestDir::new("cli");
     use wiremock::matchers::{body_partial_json, body_string_contains, header, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -1173,7 +1195,7 @@ async fn run_uses_remote_mcp_servers_with_headers_from_the_environment() {
         })))
         .mount(&llm)
         .await;
-    let dir = workspace().join("target/cli-tests/remote-mcp");
+    let dir = tmp.join("remote-mcp");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -1196,7 +1218,7 @@ async fn run_uses_remote_mcp_servers_with_headers_from_the_environment() {
         .args([
             "spec",
             "run",
-            "target/cli-tests/remote-mcp/spec.json",
+            tmp.join("remote-mcp/spec.json").to_str().unwrap(),
             "What does grauwolf use?",
         ])
         .current_dir(workspace())
@@ -1208,7 +1230,7 @@ async fn run_uses_remote_mcp_servers_with_headers_from_the_environment() {
         .args([
             "spec",
             "run",
-            "target/cli-tests/remote-mcp/spec.json",
+            tmp.join("remote-mcp/spec.json").to_str().unwrap(),
             "Hello",
         ])
         .current_dir(workspace())
@@ -1367,6 +1389,7 @@ async fn serve_requires_the_token_from_the_environment_and_refuses_open_addresse
 /// runs as its own service with `spec serve`, via its agent card.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_delegates_to_a_remote_agent_over_a2a() {
+    let tmp = TestDir::new("cli");
     use std::io::{BufRead, BufReader};
     use wiremock::matchers::{body_string_contains, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -1426,7 +1449,7 @@ async fn run_delegates_to_a_remote_agent_over_a2a() {
         .read_line(&mut line)
         .unwrap();
     let base = line.trim().rsplit(' ').next().unwrap().to_owned();
-    let dir = workspace().join("target/cli-tests/a2a-client");
+    let dir = tmp.join("a2a-client");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -1448,7 +1471,7 @@ async fn run_delegates_to_a_remote_agent_over_a2a() {
         .args([
             "spec",
             "run",
-            "target/cli-tests/a2a-client/coordinator.json",
+            tmp.join("a2a-client/coordinator.json").to_str().unwrap(),
             "Translate: The grey wolf",
         ])
         .current_dir(workspace())
@@ -2687,7 +2710,8 @@ async fn run_answers_repeated_requests_from_the_llm_cache() {
 /// `spec validate` reports errors in fallback models and unknown providers together (ADR-0088).
 #[test]
 fn validate_reports_fallback_errors_together_with_unknown_providers() {
-    let dir = workspace().join("target/cli-tests/fallbacks");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("fallbacks");
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("broken.json");
     std::fs::write(
@@ -2727,7 +2751,8 @@ fn validate_reports_fallback_errors_together_with_unknown_providers() {
 /// `RKEV_BASE_URL`; without it the run fails before it starts.
 #[tokio::test]
 async fn run_asks_the_system_one_service_for_decisions() {
-    let dir = workspace().join("target/cli-tests/system-one");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("system-one");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut spec: serde_json::Value = serde_json::from_str(
@@ -2788,7 +2813,8 @@ async fn run_asks_the_system_one_service_for_decisions() {
 /// `GIT_TOKEN`; without them the run fails before it starts, naming the variable.
 #[test]
 fn run_fails_before_the_run_without_credentials_for_jira_and_git_tools() {
-    let dir = workspace().join("target/cli-tests/atlassian-git");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("atlassian-git");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let write = |name: &str, builtin: serde_json::Value| {
@@ -2844,7 +2870,8 @@ fn run_fails_before_the_run_without_credentials_for_jira_and_git_tools() {
 #[test]
 #[ignore = "slow: starts the binary, which builds tools or generated crates with cargo"]
 fn generate_service_writes_the_binary_and_checks_it_on_request() {
-    let out = workspace().join("target/cli-tests/echo-service");
+    let tmp = TestDir::new("cli");
+    let out = tmp.join("echo-service");
     let _ = std::fs::remove_dir_all(&out);
 
     let output = grauwolf(&[
@@ -2868,7 +2895,8 @@ fn generate_service_writes_the_binary_and_checks_it_on_request() {
 
 #[test]
 fn generate_full_facade_depends_on_all_facade_features() {
-    let out = workspace().join("target/cli-tests/echo-full-facade");
+    let tmp = TestDir::new("cli");
+    let out = tmp.join("echo-full-facade");
     let _ = std::fs::remove_dir_all(&out);
 
     let output = grauwolf(&[
@@ -2890,8 +2918,9 @@ fn generate_full_facade_depends_on_all_facade_features() {
 /// `Dockerfile` for the builder image and the files the spec reads at run time under `app/`.
 #[test]
 fn generate_dockerfile_writes_the_service_crate_and_the_files_the_spec_reads() {
-    let dir = workspace().join("target/cli-tests/dockerfile-spec");
-    let out = workspace().join("target/cli-tests/dockerfile-out");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("dockerfile-spec");
+    let out = tmp.join("dockerfile-out");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(dir.join("notes/sub")).unwrap();
@@ -2951,8 +2980,9 @@ fn generate_dockerfile_writes_the_service_crate_and_the_files_the_spec_reads() {
 /// The chat API (ADR-0094) reads the signature and the agent names from the base directory.
 #[test]
 fn generate_dockerfile_copies_the_signature_and_the_agent_names() {
-    let dir = workspace().join("target/cli-tests/dockerfile-signature-spec");
-    let out = workspace().join("target/cli-tests/dockerfile-signature-out");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("dockerfile-signature-spec");
+    let out = tmp.join("dockerfile-signature-out");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&dir).unwrap();
@@ -2987,8 +3017,9 @@ fn generate_dockerfile_copies_the_signature_and_the_agent_names() {
 /// A sub-agent's spec goes into the image too, with the files it reads relative to itself.
 #[test]
 fn generate_dockerfile_copies_sub_agent_specs_and_their_files() {
-    let dir = workspace().join("target/cli-tests/dockerfile-sub-spec");
-    let out = workspace().join("target/cli-tests/dockerfile-sub-out");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("dockerfile-sub-spec");
+    let out = tmp.join("dockerfile-sub-out");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(dir.join("helper/data")).unwrap();
@@ -3042,7 +3073,8 @@ fn generate_dockerfile_copies_sub_agent_specs_and_their_files() {
 
 #[test]
 fn generate_dockerfile_takes_the_builder_image_from_the_option() {
-    let out = workspace().join("target/cli-tests/dockerfile-image");
+    let tmp = TestDir::new("cli");
+    let out = tmp.join("dockerfile-image");
     let _ = std::fs::remove_dir_all(&out);
 
     let output = grauwolf(&[
@@ -3082,6 +3114,7 @@ fn version_prints_the_name_and_the_version() {
 /// comes from `OLLAMA_BASE_URL`.
 #[tokio::test(flavor = "multi_thread")]
 async fn serve_with_the_chat_api_answers_chat_and_reports_the_signature() {
+    let tmp = TestDir::new("cli");
     use std::io::{BufRead, BufReader};
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -3101,7 +3134,7 @@ async fn serve_with_the_chat_api_answers_chat_and_reports_the_signature() {
         })))
         .mount(&llm)
         .await;
-    let dir = workspace().join("target/cli-tests/chat-api");
+    let dir = tmp.join("chat-api");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
@@ -3119,7 +3152,7 @@ async fn serve_with_the_chat_api_answers_chat_and_reports_the_signature() {
         .args([
             "spec",
             "serve",
-            "target/cli-tests/chat-api/spec.json",
+            tmp.join("chat-api/spec.json").to_str().unwrap(),
             "--addr",
             "127.0.0.1:0",
             "--chat-api",
@@ -3176,7 +3209,8 @@ async fn serve_with_the_chat_api_answers_chat_and_reports_the_signature() {
 /// toolchain: the binary runs with an empty `PATH`.
 #[test]
 fn generate_tool_sources_writes_the_guest_crates_without_a_toolchain() {
-    let out = workspace().join("target/cli-tests/tool-sources-out");
+    let tmp = TestDir::new("cli");
+    let out = tmp.join("tool-sources-out");
     let _ = std::fs::remove_dir_all(&out);
 
     let output = Command::new(env!("CARGO_BIN_EXE_grauwolf"))
@@ -3213,7 +3247,8 @@ fn generate_tool_sources_writes_the_guest_crates_without_a_toolchain() {
 
 #[test]
 fn generate_tool_sources_with_the_dockerfile_builds_the_tools_in_the_image() {
-    let out = workspace().join("target/cli-tests/tool-sources-docker");
+    let tmp = TestDir::new("cli");
+    let out = tmp.join("tool-sources-docker");
     let _ = std::fs::remove_dir_all(&out);
 
     let output = grauwolf(&[
@@ -3236,7 +3271,8 @@ fn generate_tool_sources_with_the_dockerfile_builds_the_tools_in_the_image() {
 
 #[test]
 fn generate_tool_sources_cannot_be_checked_before_the_modules_exist() {
-    let out = workspace().join("target/cli-tests/tool-sources-check");
+    let tmp = TestDir::new("cli");
+    let out = tmp.join("tool-sources-check");
 
     let output = grauwolf(&[
         "spec",
@@ -3257,7 +3293,8 @@ fn generate_tool_sources_cannot_be_checked_before_the_modules_exist() {
 
 #[test]
 fn generate_tool_sources_refuses_oci_tool_packages() {
-    let dir = workspace().join("target/cli-tests/tool-sources-oci");
+    let tmp = TestDir::new("cli");
+    let dir = tmp.join("tool-sources-oci");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

@@ -19,6 +19,15 @@ pub struct Token {
     pub lease_seconds: u64,
 }
 
+/// What a KV v2 secret's metadata says (never its data).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KvMetadata {
+    /// The version a read returns.
+    pub current_version: u64,
+    /// When the latest version was written (RFC 3339), if OpenBao says.
+    pub updated_time: Option<String>,
+}
+
 /// The answer of `sys/health`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Health {
@@ -640,14 +649,34 @@ impl<T: Transport> Bao<T> {
         path: &str,
     ) -> Result<Option<u64>, BaoError> {
         Ok(self
+            .kv_metadata(mount, path)
+            .await?
+            .map(|metadata| metadata.current_version))
+    }
+
+    /// The current version and the time of the last write of the secret at `path` (never its
+    /// data), `None` if it does not exist.
+    pub async fn kv_metadata(
+        &self,
+        mount: &str,
+        path: &str,
+    ) -> Result<Option<KvMetadata>, BaoError> {
+        Ok(self
             .find(
                 "read metadata",
                 format!("/v1/{}/metadata/{path}", trim(mount)),
             )
             .await?
             .and_then(|body| {
-                body.pointer("/data/current_version")
-                    .and_then(Value::as_u64)
+                Some(KvMetadata {
+                    current_version: body
+                        .pointer("/data/current_version")
+                        .and_then(Value::as_u64)?,
+                    updated_time: body
+                        .pointer("/data/updated_time")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                })
             }))
     }
 

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use grauwolf_cli::{Captured, Io, run};
+use grauwolf_test::TestDir;
 
 fn workspace_file(relative: &str) -> String {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -112,21 +113,17 @@ fn tools_pull_rejects_a_malformed_reference_before_any_network_access() {
     );
 }
 
-/// A fresh, empty directory of its own below `target/cli-tests/lib`.
-fn scratch_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../target/cli-tests/lib")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+/// A fresh, empty directory of its own in the system temp dir; removed when the guard is dropped.
+fn scratch_dir(name: &str) -> TestDir {
+    TestDir::new(name)
 }
 
-/// Writes `json` as a spec file in a scratch directory.
-fn spec_file(name: &str, json: &str) -> String {
-    let file = scratch_dir(name).join("spec.json");
+/// Writes `json` as a spec file in a scratch directory; keep the guard alive while the file is used.
+fn spec_file(name: &str, json: &str) -> (TestDir, String) {
+    let dir = scratch_dir(name);
+    let file = dir.join("spec.json");
     std::fs::write(&file, json).unwrap();
-    file.display().to_string()
+    (dir, file.display().to_string())
 }
 
 #[test]
@@ -142,7 +139,7 @@ fn validate_accepts_a_valid_spec() {
 
 #[test]
 fn validate_prints_warnings_on_stderr_and_still_succeeds() {
-    let file = spec_file(
+    let (_dir, file) = spec_file(
         "validate-warns",
         r#"{ "spec_version": 1, "name": "old_loop", "model": { "provider": "ollama", "id": "m" },
              "graph": {
@@ -227,7 +224,7 @@ fn validate_refuses_cycles_and_sub_specs_outside_the_directory_like_run_does() {
 
 #[test]
 fn validate_reports_unknown_providers_with_their_json_pointer() {
-    let file = spec_file(
+    let (_dir, file) = spec_file(
         "validate-provider",
         r#"{ "spec_version": 1, "name": "typo", "model": { "provider": "olama", "id": "m" },
              "strategy": { "kind": "single_run" } }"#,
@@ -248,7 +245,7 @@ fn validate_reports_unknown_providers_with_their_json_pointer() {
 
 #[test]
 fn validate_accepts_the_bedrock_provider() {
-    let file = spec_file(
+    let (_dir, file) = spec_file(
         "validate-bedrock",
         r#"{ "spec_version": 1, "name": "b",
              "model": { "provider": "bedrock", "id": "eu.anthropic.claude-3-5-sonnet-20240620-v1:0" },
@@ -299,7 +296,8 @@ fn schema_prints_the_json_schema_of_the_spec() {
 #[test]
 fn build_of_a_spec_without_tools_succeeds_silently() {
     let file = workspace_file("examples/specs/echo.json");
-    let cache = scratch_dir("build-cache").display().to_string();
+    let cache_dir = scratch_dir("build-cache");
+    let cache = cache_dir.display().to_string();
 
     let (code, output) = grauwolf(&["spec", "build", &file, "--cache", &cache]);
 
@@ -329,9 +327,10 @@ fn create_expects_provider_and_model_in_one_argument() {
 #[test]
 fn generate_writes_a_crate_and_reports_where() {
     let file = workspace_file("examples/specs/echo.json");
-    let out = scratch_dir("generate-out").display().to_string();
-
-    let cache = scratch_dir("generate-cache").display().to_string();
+    let out_dir = scratch_dir("generate-out");
+    let out = out_dir.display().to_string();
+    let cache_dir = scratch_dir("generate-cache");
+    let cache = cache_dir.display().to_string();
 
     let (code, output) = grauwolf(&["spec", "generate", &file, "--out", &out, "--cache", &cache]);
 
@@ -798,7 +797,7 @@ fn a_spec_with_a_harness_reference_is_refused_outside_a_harness() {
 fn generate_with_config(
     name: &str,
     harness_section: &str,
-) -> (ExitCode, String, std::path::PathBuf) {
+) -> (ExitCode, String, std::path::PathBuf, grauwolf_test::TestDir) {
     let dir = grauwolf_test::TestDir::new(name);
     let harness = harness_workspace(&dir);
     std::fs::write(dir.join("grauwolf.toml"), harness_section).unwrap();
@@ -818,14 +817,13 @@ fn generate_with_config(
             .stderr()
             .replace(&toml.display().to_string(), "<toml>")
     };
-    // Keep the directory alive for the caller's assertions on the text only.
-    std::mem::forget(dir);
-    (code, text, build)
+    // The caller keeps the guard alive while it inspects `build`; dropping it removes the directory.
+    (code, text, build, dir)
 }
 
 #[test]
 fn harness_generate_takes_the_builder_image_from_grauwolf_toml() {
-    let (code, dockerfile, _) = generate_with_config(
+    let (code, dockerfile, _, _dir) = generate_with_config(
         "harness-builder-image",
         "[harness]\nbuilder_image = \"registry.example.com/grauwolf-builder:0.1.0\"\n",
     );
@@ -839,7 +837,7 @@ fn harness_generate_takes_the_builder_image_from_grauwolf_toml() {
 
 #[test]
 fn harness_generate_keeps_the_default_builder_image_without_an_entry() {
-    let (code, dockerfile, _) = generate_with_config(
+    let (code, dockerfile, _, _dir) = generate_with_config(
         "harness-default-builder",
         "[harness]\nregistry = \"r.example\"\n",
     );
@@ -856,7 +854,7 @@ fn harness_generate_keeps_the_default_builder_image_without_an_entry() {
 
 #[test]
 fn harness_generate_refuses_a_registry_with_a_url_scheme() {
-    let (code, error, build) = generate_with_config(
+    let (code, error, build, _dir) = generate_with_config(
         "harness-registry-scheme",
         "[harness]\nregistry = \"https://registry.example.com\"\n",
     );
@@ -873,7 +871,7 @@ fn harness_generate_refuses_a_registry_with_a_url_scheme() {
 
 #[test]
 fn harness_generate_refuses_a_builder_image_with_a_url_scheme() {
-    let (code, error, build) = generate_with_config(
+    let (code, error, build, _dir) = generate_with_config(
         "harness-builder-scheme",
         "[harness]\nbuilder_image = \"https://registry.example.com/grauwolf-builder:0.1.0\"\n",
     );

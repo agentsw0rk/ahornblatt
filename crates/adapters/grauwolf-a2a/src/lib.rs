@@ -1,5 +1,7 @@
 //! A2A client (ADR-0055): delegate work to remote agents over A2A 1.0 (JSON-RPC).
 
+mod retry;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -9,6 +11,8 @@ use futures_util::future::BoxFuture;
 use grauwolf_prompt::ToolDescriptor;
 pub use grauwolf_spiffe::{AuthMode, ClientAuth};
 use grauwolf_tools::{DynTool, ToolError};
+use retry::{Failure, Sleep};
+pub use retry::{MAX_ATTEMPTS, MAX_TOTAL_WAIT, Pause};
 use serde_json::{Value, json};
 
 /// Protocol version the client speaks.
@@ -64,6 +68,8 @@ pub struct A2aClient {
     streaming: bool,
     /// Workload identity towards the agent (ADR-0109).
     auth: Option<Arc<ClientAuth>>,
+    /// How to wait between attempts (ADR-0133).
+    pause: Arc<dyn Pause>,
 }
 
 impl A2aClient {
@@ -145,7 +151,14 @@ impl A2aClient {
             read_timeout,
             streaming: card["capabilities"]["streaming"] == true,
             auth,
+            pause: Arc::new(Sleep),
         })
+    }
+
+    /// Replaces how the client waits between attempts (ADR-0133; tests, so that they do not sleep).
+    pub fn with_pause(mut self, pause: Arc<dyn Pause>) -> Self {
+        self.pause = pause;
+        self
     }
 
     /// Name from the agent card.
@@ -171,21 +184,21 @@ impl A2aClient {
         text: &str,
         on_text: impl Fn(&str) + Send,
     ) -> Result<String, A2aError> {
-        let response = self
-            .post(&self.message("SendStreamingMessage", text))
-            .await?
-            .header("Accept", "text/event-stream")
-            .send()
-            .await
-            .map_err(|error| transport_error(&self.endpoint, self.read_timeout, &error))?;
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(A2aError::Http(format!(
-                "{} answers with {status}: {body}",
-                self.endpoint
-            )));
-        }
+        // Retried only until the stream has started: after that the agent works on the request.
+        let body = self.message("SendStreamingMessage", text);
+        let response = retry::run(self.pause.as_ref(), &self.endpoint, || async {
+            let request = self.post(&body).await.map_err(Failure::fatal)?;
+            let response = request
+                .header("Accept", "text/event-stream")
+                .send()
+                .await
+                .map_err(|error| send_failure(&self.endpoint, self.read_timeout, &error))?;
+            if response.status().is_success() {
+                return Ok(response);
+            }
+            Err(status_failure(&self.endpoint, response).await)
+        })
+        .await?;
         let mut answer = StreamedAnswer::default();
         let mut bytes = response.bytes_stream();
         let mut buffer = String::new();
@@ -265,9 +278,12 @@ impl A2aClient {
     /// Sends `text` as a new message and returns the response as text; a follow-up question
     /// (`TASK_STATE_INPUT_REQUIRED`) comes back as text, unsuccessful tasks as errors.
     pub async fn send(&self, text: &str) -> Result<String, A2aError> {
-        let request = self.post(&self.message("SendMessage", text)).await?;
-        let response: Value =
-            read_json(request.send().await, &self.endpoint, self.read_timeout).await?;
+        let body = self.message("SendMessage", text);
+        let response: Value = retry::run(self.pause.as_ref(), &self.endpoint, || async {
+            let request = self.post(&body).await.map_err(Failure::fatal)?;
+            exchange(request.send().await, &self.endpoint, self.read_timeout).await
+        })
+        .await?;
         if let Some(error) = response.get("error") {
             return Err(A2aError::Rpc {
                 code: error["code"].as_i64().unwrap_or_default(),
@@ -404,6 +420,54 @@ fn parts_text(parts: &Value) -> String {
         .join("\n")
 }
 
+/// A refused status as a failure: gateway errors and `429` come before the agent's work and are
+/// retried (honouring `Retry-After`), everything else is final.
+async fn status_failure(url: &str, response: reqwest::Response) -> Failure {
+    let status = response.status();
+    let after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(Duration::from_secs);
+    let body = response.text().await.unwrap_or_default();
+    let error = A2aError::Http(format!("{url} answers with {status}: {body}"));
+    match status.as_u16() {
+        429 | 502 | 503 | 504 => Failure::transient(error, &format!("HTTP {status}"), after),
+        _ => Failure::fatal(error),
+    }
+}
+
+/// A failure to send: retried when nothing reached the agent (no connection, TLS handshake).
+fn send_failure(url: &str, read_timeout: Duration, error: &reqwest::Error) -> Failure {
+    let reason = if grauwolf_spiffe::tls_refusal(error).is_some() {
+        "TLS handshake failed"
+    } else if error.is_connect() {
+        "no connection"
+    } else {
+        return Failure::fatal(transport_error(url, read_timeout, error));
+    };
+    Failure::transient(transport_error(url, read_timeout, error), reason, None)
+}
+
+/// One exchange: the JSON body of a successful response, or the failure classified for retries.
+async fn exchange(
+    response: Result<reqwest::Response, reqwest::Error>,
+    url: &str,
+    read_timeout: Duration,
+) -> Result<Value, Failure> {
+    let response = response.map_err(|error| send_failure(url, read_timeout, &error))?;
+    if !response.status().is_success() {
+        return Err(status_failure(url, response).await);
+    }
+    let body = response
+        .text()
+        .await
+        .map_err(|error| Failure::fatal(transport_error(url, read_timeout, &error)))?;
+    serde_json::from_str(&body)
+        .map_err(|error| Failure::fatal(A2aError::Protocol(format!("{url}: {error}: {body}"))))
+}
+
 /// JSON body of a successful response from `url`.
 async fn read_json(
     response: Result<reqwest::Response, reqwest::Error>,
@@ -435,6 +499,11 @@ fn transport_error(url: &str, read_timeout: Duration, error: &reqwest::Error) ->
             "no connection to {url} (refused or given up after {} s); the call was \
              not executed",
             CONNECT_TIMEOUT.as_secs()
+        )
+    } else if error.is_body() || error.is_decode() {
+        format!(
+            "{url}: the agent closed the connection while answering (was it restarting?) - not \
+             retried because the call may already have run ({error})"
         )
     } else if error.is_timeout() {
         format!(

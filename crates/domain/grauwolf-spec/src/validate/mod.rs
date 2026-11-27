@@ -226,6 +226,17 @@ pub enum ValidationErrorKind {
     /// A key of `builtin_tools.fetch.auth` matches no entry of `allowed_hosts` (ADR-0110).
     #[error("'{host}' is not in `allowed_hosts`: `auth` can only name an allowed host")]
     AuthHostNotAllowed { host: String },
+    /// A key of `builtin_tools.fetch.headers` matches no entry of `allowed_hosts`.
+    #[error("'{host}' is not in `allowed_hosts`: `headers` can only name an allowed host")]
+    HeadersHostNotAllowed { host: String },
+    /// A header name of `builtin_tools.fetch.headers` is not an HTTP header name.
+    #[error("'{name}' is not a valid HTTP header name")]
+    InvalidHeaderName { name: String },
+    /// An `Authorization` header and `auth` for the same host of `builtin_tools.fetch`.
+    #[error(
+        "'{host}' has `auth` (workload identity) and an `Authorization` header: they exclude each other"
+    )]
+    AuthorizationHeaderWithAuth { host: String },
     /// A key of `builtin_tools.git.auth` does not match the host of `repo_url` (ADR-0110).
     #[error("'{host}' is not the host of `repo_url`: `auth` can only name the repository's host")]
     AuthHostNotRepository { host: String },

@@ -156,9 +156,17 @@ OPENAI_API_KEY      = "file:/run/secrets/openai/api-key"
 
 Rules:
 
-- Only variables from the [table of environment variables](reference-cli.md#environment-variables)
-  may be mapped. Variables that are read from the process environment directly (`PATH`, `HOME`,
-  `OTEL_EXPORTER_OTLP_*`, `SPIFFE_ENDPOINT_SOCKET`, …) cannot come from a source.
+- You may map the variables from the [table of environment variables](reference-cli.md#environment-variables)
+  and every variable **your spec names itself**: a `${NAME}` placeholder in the `headers` of an
+  `mcp_servers` or `agent_tools` entry or of `builtin_tools.fetch.headers`, or a name in
+  `builtin_tools.command.env`. For `"Authorization": "Bearer ${MIRO_TOKEN}"` map
+  `MIRO_TOKEN = "openbao:kv/agents/bot/miro#value"`. Variables that are read from the process
+  environment directly (`CARGO`, `RUSTC`, `HOME`, `PATH`, `DOCKER_CONFIG`, `GRAUWOLF_CREDENTIALS`,
+  `SPIFFE_*`, `OTEL_*`) cannot come from a source.
+- A mapped variable that neither grauwolf nor the spec tree uses fails the start with
+  `credentials: <NAME> is mapped in [credentials.variables] but neither grauwolf nor the spec uses it`
+  (it would never be read, usually a typo). Generated services skip this check.
+- An agent in a cluster needs the runtime and builder image of the release that introduced this.
 - A variable that is mapped **and** set in the environment is an error: there is no silent
   precedence.
 - If a source cannot be read at start-up – OpenBao is unreachable, the login is refused, the field

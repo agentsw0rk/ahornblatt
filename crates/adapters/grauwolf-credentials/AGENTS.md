@@ -13,7 +13,7 @@ ADR-0108, ADR-0109, ADR-0110
 - External: serde, serde_json, toml, tokio (rt, time); dev: wiremock (the OpenBao API is mocked), grauwolf-spiffe with feature `testing`, grauwolf-test
 
 ## Invariants
-- Only names from `VARIABLES` may be mapped (unknown: error); a mapped variable that is also set in the environment is an error (no silent precedence).
+- Any valid variable name may be mapped except those the process reads directly (`grauwolf_config::is_read_directly`: `PATH`, `HOME`, `SPIFFE_*`, `OTEL_*`, …; error); a name outside `VARIABLES` is a *spec variable* (`CredentialsConfig::spec_variables`) and is only valid when the spec uses it (ADR-0110 addendum); a mapped variable that is also set in the environment is an error (no silent precedence).
 - A value never appears in an error, a log line, `Debug` output, an event or a span; errors name the variable and the source only.
 - A source that cannot be read at start fails the start; nothing falls back to the environment.
 

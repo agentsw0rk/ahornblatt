@@ -348,7 +348,9 @@ lists them everywhere.
   its properties in collapsible groups – **General** (name, root spec relative to the harness file),
   **Container** (image, port, the environment – values that are not secret), **Resources** (replicas, CPU,
   memory, data size, with the defaults in the hints), **Network** (ingress host, TLS issuer, ingress class,
-  *Restrict egress*) and **Cluster** (cluster name, namespace); empty optional fields are left out of the file.
+  *Restrict egress*), **Observability** (*Traces (OpenTelemetry)* with the *Collector endpoint* – empty: `http://lgtm.lgtm.svc:4318` –,
+  *Record content* – prompts and answers then go to the trace backend, which the group says – and *Events in the pod log*;
+  the endpoint and content switches need traces on, the same as `observability` of the harness file, [chapter 13](13-setting-up-a-cluster.md#traces-in-tempo)) and **Cluster** (cluster name, namespace); empty optional fields are left out of the file.
   Which groups are open is remembered. Empty Image and Port fields show the default: 8080, and
   `<registry>/<name>:<version>` once `grauwolf.toml` has `[harness] registry = "…"`. At the bottom a status line
   reads *generated 12:03 · built @sha256:… · deployed 1/1* (or the failure, and the publish state with its short
@@ -552,7 +554,7 @@ cluster, else the user; the tooltip has the SPIFFE IDs and whether a harness's d
 was made by hand with `agent allow`; the expanded row lists them in full), **Ingress** (a link, `https` when it has TLS),
 **Age** and the **Actions**. The list is read again every 10 seconds while the tab is shown, and with *Refresh*; *only this workspace* shows
 just the agents of this project. **Logs** expands the row: the last 500 lines of a pod (a select when there are several),
-*Follow* streams new lines, *Previous container* shows the log before a restart. For an agent of one of your harnesses the
+*Follow* streams new lines, *Previous container* shows the log before a restart. A select above the log filters the JSON event lines of an agent deployed with events (`agent logs --events-only`): *all lines*, *events only* or *hide events*; events show as one line with the name and the key fields (path, tool, input or output, tokens), a click shows the whole event. The agent's cell has the chips *traces* (the title names the collector and whether contents are recorded) and *events* for what its Deployment has switched on – also for an agent deployed with the CLI. For an agent of one of your harnesses the
 expanded row also has **Last deploy** (the objects, the rollout and the deploy log shown below), and **Deploy** starts the
 deploy of that harness; the pipeline bar's Deploy shows the tab with the row expanded. **Undeploy** asks first and then
 removes what `agent deploy` made – Deployment, Service, Ingress, the agent's file ConfigMap and the egress policy – exactly as
@@ -560,6 +562,12 @@ removes what `agent deploy` made – Deployment, Service, Ingress, the agent's f
 stay, so Deploy brings the agent back. An agent that belongs to another project is undone only by **Take over and undeploy**,
 which asks twice. The tab label has a blue dot while a deploy runs and a red one when an agent of this workspace is not ready
 or crashes.
+
+**Secrets.** Below *Environment* the Container group has **Secrets (OpenBao)**: the agent's secrets with their key, the variable they are mapped to, the version and the time of the last write – never a value. **Add secret** takes a key, a variable (suggested from the key, `jira-token` → `JIRA_TOKEN`; empty stores the secret without mapping it) and the value in a password field; the value is sent once, the field is cleared and the studio never shows, logs or stores it. **Replace value** writes a new version, **Delete** (after a confirmation) removes all versions and the mapping. It is `grauwolf-k8-ops secret set --variable`, `list` and `delete` with the OpenBao token stored in the deployment setup (step 4); there is no way to read a value back in the studio (`secret get --reveal` stays in the command line). Variables mapped to secrets also appear in *Environment* as read-only rows *from OpenBao*, so you see the whole environment of the pod. The variable field offers the variables your spec names itself (`${MIRO_TOKEN}` in a header, the names of `command.env`) that no secret is mapped to yet; a variable must be one of grauwolf's configuration variables or be named by the harness's spec (the studio refuses `<NAME> is used neither by grauwolf nor by the spec of <harness>: the agent would refuse to start`), and not also a plain entry of *Environment*: the agent refuses to start when a variable from OpenBao is set in its environment as well, so the inspector warns and the studio refuses the save. Saving changes the agent's configuration, not the running pod: a new variable takes effect with the next **Deploy**, exactly as after `secret set --variable`. Without a stored token, with an agent that is not prepared, or with an agent of another project the section says why it is unavailable. Unlike the command line, deleting a secret in the studio also removes the variable mapped to it, so nothing points at a missing secret.
+
+**Access.** Below *Secrets* the **Access** section works with the agent's tokens, with the same OpenBao token and the same rules (an agent that is not prepared or belongs to another project is refused). The *server token* is shown masked with its version and time; **Copy** reads it from OpenBao only on that click and puts it on the clipboard (the studio shows, logs and stores nothing), **Rotate** asks first (callers with the old token break) and writes a new version; the agent uses it after its next restart or deploy (`grauwolf-k8-ops agent token rotate`). **Users** lists the people who have a token of their own (the ConfigMap `grauwolf-users`, names only): **Add user** makes a token, shows it **once** in a box with *Copy* (`Cache-Control: no-store`; the cluster keeps only its hash, the studio keeps nothing) and **Remove** (after a confirmation) takes the user away – `agent user add | list | remove` of the command line. A running agent of a release that watches its users file takes the change within seconds; an agent on an older image after its next restart or deploy.
+
+**Test call.** The *Test call* box of the Access section (and of the expanded row of the KUBERNETES tab) runs the deployed agent once: type an input, optionally a user (the run then acts as that user, like `user_id` in the request), press **Run**. The answer appears as markdown while it streams, below it the agent's events as compact lines (a click unfolds one), **Stop** ends the call. The studio opens a port-forward through the Kubernetes API to the agent's newest ready pod and calls `/run/stream` with the agent's server token, which it reads from OpenBao for this call only – the token never reaches the browser and is not kept or logged. It needs the same OpenBao token, an agent of your project that is deployed and ready (`no ready pod` otherwise) and the right to port-forward in the agent's namespace (`pods/portforward` for the kubeconfig's user). If the agent answers `401`, its running token is not the one in OpenBao (it uses a rotated token only after a restart or deploy).
 
 **Ollama.** A harness whose spec tree uses the Ollama provider needs `OLLAMA_HOST` in its pod, or the agent reaches `localhost:11434` inside the pod. Enter the address of your Ollama server (`http://ollama.ollama.svc:11434`, not localhost) once in *Settings > Deployment setup* (the Kubernetes step, field *ollama host*; it is `[harness] ollama_host` of the workspace's `grauwolf.toml`, so `grauwolf-k8-ops` uses it as well). The harness inspector then lists `OLLAMA_HOST` under *Environment* in muted type with the note *default from workspace* – Deploy and the `k8s/` objects set it. *Override* turns the row into an entry of the harness's own `env` (one undo step) with the default as its value to edit; removing that entry returns to the default. If the spec uses Ollama and there is no address at all, the inspector shows *the spec uses Ollama but OLLAMA_HOST is not set for the cluster: the agent would reach localhost inside its pod* with a link to the setup, and the build and deploy logs repeat it as a warning; Deploy is not blocked. The inspector reads the status when the harness is selected, so select it again after changing the spec's provider.
 
@@ -1080,7 +1088,9 @@ the assistant itself only saves after you approve `save_spec`). The assistant is
 values only you know (repository URLs, hosts, tokens, model names) instead of inventing them; a value
 it still wrote that points at an example host (`example.com`, `example.org`, `example.net`) or at a
 repository of an owner called `example` or `your…` is shown as a notice, "placeholder value at
-<pointer>, please replace".
+<pointer>, please replace". It is also told to leave judgement, writing, reviewing, summarising and
+classifying to model nodes with a prompt and to use code only for deterministic data work, saying so
+in its proposal; code is compiled to WebAssembly and needs the Rust target `wasm32-unknown-unknown`.
 
 **Approvals.** The assistant works on your files only with your agreement, which the studio enforces:
 *save_spec*, *write_harness* (the studio then regenerates the harness's project and **pushes it to
@@ -1113,11 +1123,76 @@ undo, approvals, validation, usage), `POST …/assistant/turns/{turn_id}/approva
 `{ "approve": true|false }` and `POST …/assistant/turns/{turn_id}:stop`. Conversations are kept per
 workspace in the studio's data folder, never in the workspace.
 
+## Running the studio in the cluster
+
+grauwolf studio can run as a pod of your cluster, with one instance (ADR-0137, stage 1). You build
+the image yourself, install it with `grauwolf-k8-ops` and bring your own access: the studio has no
+sign-in, so put a login in front of it (for example a Cloudflare tunnel with its own login). The
+studio's code is private; `grauwolf-k8-ops` only knows an image name.
+
+1. **Build the image** in the repository that holds the studio (it is not in the open source tree),
+   with Docker on your machine, and push it to your registry:
+
+   ```bash
+   docker login registry.example.com
+   scripts/build-studio-image.sh local --image registry.example.com/grauwolf-studio:0.1.3
+   ```
+
+   The platform defaults to the architecture of the cluster's nodes (`--platform` overrides it),
+   `--dry-run` prints the command. The build uses the committed HEAD; an in-cluster build is not
+   offered because the cluster cannot fetch a private repository. The image holds the backend, the
+   frontend, the examples and the Rust toolchain with `wasm32-unknown-unknown` for code nodes and
+   self-made tools; it runs as a non-root user with a read-only root file system.
+
+2. **Install it:**
+
+   ```bash
+   grauwolf-k8-ops studio deploy --image registry.example.com/grauwolf-studio:0.1.3 \
+     --storage-class local-path --storage-size 10Gi [--pull-secret regcred]
+   ```
+
+   This makes the namespace `grauwolf-studio`, the service account with its rights, a volume for the
+   workspaces and the configuration, the Secret, the Deployment, a Service and a NetworkPolicy, and
+   waits until `/health` answers. `--render` prints the YAML first and changes nothing. Running it
+   again with a new image updates the studio; the volume and the Secret are kept. The volume is
+   ReadWriteOnce, so a rollout stops the old pod before the new one starts (a short gap).
+
+3. **Give it its tokens.** In the cluster the studio does not store tokens: it reads them from the
+   Secret `grauwolf-studio-secrets`, which is mounted read-only. Fill it from stdin (never an argument):
+
+   ```bash
+   printf '%s' "$GITHUB_TOKEN" | grauwolf-k8-ops studio secret set github-token
+   printf '%s' octocat          | grauwolf-k8-ops studio secret set github-login
+   ```
+
+   The other names are `registry-server`, `registry-username`, `registry-token` (the registry that
+   builds push to) and `openbao-token`. A change reaches the studio within about a minute, without a
+   restart. The settings that would store one of these (GitHub token, registry, OpenBao token, a
+   kubeconfig) answer `409 cluster_secret` and name the Secret; the studio uses its own service
+   account for the cluster, so no kubeconfig is needed, and the volume never holds a token.
+
+   **The setup dialog in the cluster.** The fields that would store a token (GitHub token, registry server, user and token, OpenBao token) and the kubeconfig are read-only there. Each shows the note *In the cluster this comes from the Secret grauwolf-studio-secrets*, per key whether it is *set* or *not set* (never the value) and a command to copy, for example `printf '%s' "$TOKEN" | grauwolf-k8-ops studio secret set registry-token` (for a value that is no token, such as `registry-server`, the command has a placeholder in quotes). The steps GitHub, Registry and OpenBao token turn complete when their keys are set (`github-token`; `registry-server`, `registry-username`, `registry-token`; `openbao-token`); the Kubernetes step says that the studio uses its service account. The status comes from `GET /api/v1/kubernetes` (`cluster_mode`: the Secret's name and the key names with `set`). Outside the cluster nothing changes.
+
+4. **The tunnel is yours.** The NetworkPolicy lets only the namespace `cloudflared` reach the studio.
+   Point your tunnel at `http://grauwolf-studio.grauwolf-studio.svc:80` and protect it with your login.
+
+The studio's rights are a `ClusterRole` for the objects of agents (namespaces, service accounts,
+config maps, services, volume claims, Secrets, Deployments, Ingresses, NetworkPolicies and
+`ClusterSPIFFEID`s), the build Jobs and the pods' logs and port-forward (for the test call), the
+service proxy (OpenBao) and some reads (nodes, CSI drivers, CRDs) – `grauwolf-k8-ops studio deploy
+--render` shows them. Everything that `grauwolf-k8-ops doctor` checks (the `rights on …` lines) is granted: both use one table of rights (`grauwolf_agent_deploy::rights`), so the studio's own cluster check passes in the cluster. Tool builds run inside the pod, limited by its resources (`--memory-limit`);
+their cache is on the volume.
+
+To remove it: `grauwolf-k8-ops studio undeploy` keeps the volume and the Secret; `--purge-data`
+deletes them too.
+
 ## Limits
 
 - Sub-agents in `agent_tools` are not opened from the canvas; open their spec file from the tree
   (the inspector of the agent resource offers **Open** too).
 - A workspace from a GitHub repository comes with part 2b.
+- In the cluster there is one studio instance; several instances (ownership of workspaces and
+  forwarding) are stage 2 of ADR-0137.
 - A harness is edited on the overview of its root spec; a sub-agent's overview does not say which
   harness it is part of. Calls between harnesses (A2A) come later.
 - A node you dragged keeps its place even when it is in the way: its edges go around it, but

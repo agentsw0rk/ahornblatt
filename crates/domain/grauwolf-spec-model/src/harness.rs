@@ -45,6 +45,10 @@ pub struct Harness {
     /// tree (`agent deploy --egress`, ADR-0128 H12 follow-up). Off by default.
     #[serde(default)]
     pub egress: bool,
+    /// Traces and events of the deployed agent (`agent deploy --otel`, `--otel-endpoint`,
+    /// `--otel-content`, `--events`; ADR-0128 H15). Everything is off without it.
+    #[serde(default)]
+    pub observability: Option<Observability>,
     /// The agent's name in the cluster (ADR-0128 H12): its label, service account, identity and
     /// OpenBao role. Without it `[harness] name_prefix` + `name` (see [`Harness::cluster_identity`]).
     #[serde(default)]
@@ -53,6 +57,28 @@ pub struct Harness {
     #[serde(default)]
     pub namespace: Option<String>,
 }
+
+/// `observability` of a harness (ADR-0128 H15): the same settings as `agent deploy`'s flags.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Observability {
+    /// Send the agent's traces (OpenTelemetry, OTLP/HTTP) to `otel_endpoint`.
+    #[serde(default)]
+    pub otel: bool,
+    /// The OTLP/HTTP base URL of the collector; [`DEFAULT_OTEL_ENDPOINT`] without it.
+    #[serde(default)]
+    pub otel_endpoint: Option<String>,
+    /// Also record the contents of prompts and answers in the spans (only with `otel`).
+    #[serde(default)]
+    pub otel_content: bool,
+    /// Write every event of the agent's runs as a JSON line to the pod log.
+    #[serde(default)]
+    pub events: bool,
+}
+
+/// The collector of `otel` without an `otel_endpoint`: the OTLP/HTTP port of a Grafana LGTM
+/// stack in the namespace `lgtm`.
+pub const DEFAULT_OTEL_ENDPOINT: &str = "http://lgtm.lgtm.svc:4318";
 
 /// What an agent is called in the cluster and where it lives (ADR-0128 H12).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -306,6 +332,9 @@ impl Harness {
                 }
             }
         }
+        if let Some(observability) = &harness.observability {
+            check_observability(observability)?;
+        }
         if let Some(image) = &harness.image {
             if let Some((scheme, rest)) = split_scheme(image) {
                 return Err(SpecError::Format {
@@ -318,6 +347,43 @@ impl Harness {
         }
         Ok(harness)
     }
+}
+
+/// An OTLP/HTTP base URL: `http://` or `https://`, a host, no blanks (the SDK adds `/v1/traces`).
+pub fn check_otel_endpoint(endpoint: &str) -> bool {
+    let host = endpoint
+        .strip_prefix("http://")
+        .or_else(|| endpoint.strip_prefix("https://"))
+        .unwrap_or("");
+    !(host.is_empty() || host.starts_with(['/', ':']) || endpoint.contains(char::is_whitespace))
+}
+
+fn check_observability(observability: &Observability) -> Result<(), SpecError> {
+    let refuse = |pointer: &str, message: String| SpecError::Format {
+        pointer: pointer.into(),
+        message,
+    };
+    if let Some(endpoint) = observability.otel_endpoint.as_deref() {
+        if !observability.otel {
+            return Err(refuse(
+                "/observability/otel_endpoint",
+                "names the collector of traces, so it needs `otel`: true".into(),
+            ));
+        }
+        if !check_otel_endpoint(endpoint) {
+            return Err(refuse(
+                "/observability/otel_endpoint",
+                format!("'{endpoint}' is not a URL (example: {DEFAULT_OTEL_ENDPOINT})"),
+            ));
+        }
+    }
+    if observability.otel_content && !observability.otel {
+        return Err(refuse(
+            "/observability/otel_content",
+            "records contents in traces, so it needs `otel`: true".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Splits a leading `<letters>://` off `image`: an image reference has no URL scheme.
@@ -512,6 +578,57 @@ mod tests {
 
         assert_eq!(without.replicas, None);
         assert_eq!(with.replicas, Some(3));
+    }
+
+    #[test]
+    fn observability_is_read_and_everything_is_off_without_it() {
+        let without =
+            Harness::parse(r#"{ "version": 1, "name": "bot", "spec": "bot.json" }"#).unwrap();
+        let with = Harness::parse(
+            r#"{ "version": 1, "name": "bot", "spec": "bot.json",
+                 "observability": { "otel": true, "otel_endpoint": "http://otel.example:4318",
+                                    "otel_content": true, "events": true } }"#,
+        )
+        .unwrap();
+
+        assert_eq!(without.observability, None);
+        assert_eq!(
+            with.observability,
+            Some(Observability {
+                otel: true,
+                otel_endpoint: Some("http://otel.example:4318".into()),
+                otel_content: true,
+                events: true,
+            })
+        );
+    }
+
+    #[test]
+    fn observability_settings_that_make_no_sense_are_refused_at_their_field() {
+        let refused = |observability: &str| {
+            Harness::parse(&format!(
+                r#"{{ "version": 1, "name": "bot", "spec": "bot.json", "observability": {observability} }}"#
+            ))
+            .unwrap_err()
+            .to_string()
+        };
+
+        assert!(
+            refused(r#"{ "otel": true, "otel_endpoint": "lgtm:4318" }"#)
+                .starts_with("/observability/otel_endpoint: "),
+        );
+        assert!(
+            refused(r#"{ "otel": true, "otel_endpoint": "http://a b" }"#)
+                .starts_with("/observability/otel_endpoint: "),
+        );
+        assert_eq!(
+            refused(r#"{ "otel_content": true }"#),
+            "/observability/otel_content: records contents in traces, so it needs `otel`: true"
+        );
+        assert_eq!(
+            refused(r#"{ "otel_endpoint": "http://lgtm:4318" }"#),
+            "/observability/otel_endpoint: names the collector of traces, so it needs `otel`: true"
+        );
     }
 
     #[test]

@@ -90,7 +90,7 @@ fn parse_diagnostics(messages: &str) -> Vec<CodeDiagnostic> {
             });
             CodeDiagnostic {
                 level: message["level"].as_str().unwrap_or("error").to_owned(),
-                message: message["message"].as_str().unwrap_or_default().to_owned(),
+                message: explained(message["message"].as_str().unwrap_or_default()),
                 line: position.map(|(line, _)| line),
                 column: position.map(|(_, column)| column),
             }
@@ -98,8 +98,65 @@ fn parse_diagnostics(messages: &str) -> Vec<CodeDiagnostic> {
         .collect()
 }
 
-/// Readable form for error messages: diagnostics with position, otherwise the compiler output.
+/// What rustc says when the toolchain lacks the target of the tool modules.
+const MISSING_TARGET_MESSAGE: &str = "can't find crate for `core`";
+
+/// What to do when the target of the tool modules is not installed.
+pub const MISSING_TARGET_HINT: &str = "The Rust target wasm32-unknown-unknown is not installed, \
+    and tool code is compiled to WebAssembly with it. Run: rustup target add wasm32-unknown-unknown \
+    (a Rust installed without rustup, e.g. Homebrew's `rust`, cannot add targets: install \
+    rustup from https://rustup.rs and put ~/.cargo/bin before it in PATH).";
+
+/// A compiler message, with the hint added when it says the wasm32 target is missing (callers that
+/// print the diagnostics themselves show it, too).
+fn explained(message: &str) -> String {
+    match missing_target_hint(message) {
+        Some(hint) => format!("{message}\n{hint}"),
+        None => message.to_owned(),
+    }
+}
+
+/// The hint for a compiler message that means the wasm32 target is missing.
+pub fn missing_target_hint(compiler_output: &str) -> Option<&'static str> {
+    compiler_output
+        .contains(MISSING_TARGET_MESSAGE)
+        .then_some(MISSING_TARGET_HINT)
+}
+
+/// Whether the toolchain of `rustc` (a program name or path) has the target of the tool
+/// modules: its sysroot holds `lib/rustlib/wasm32-unknown-unknown`. `None` when `rustc` cannot
+/// be asked (not installed, or no usable answer).
+pub fn target_installed_in(rustc: &str) -> Option<bool> {
+    let output = Command::new(rustc)
+        .args(["--print", "sysroot"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let sysroot = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (!sysroot.is_empty()).then(|| {
+        Path::new(&sysroot)
+            .join("lib/rustlib")
+            .join(TARGET)
+            .is_dir()
+    })
+}
+
+/// [`target_installed_in`] for the `rustc` the builds use (`RUSTC`, else `rustc` in PATH).
+pub fn wasm_target_installed() -> Option<bool> {
+    target_installed_in(&std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
+}
+
+/// Readable form for error messages: diagnostics with position, otherwise the compiler output;
+/// a missing wasm32 target is explained.
 fn render_diagnostics(diagnostics: &[CodeDiagnostic], output: &str) -> String {
+    let rendered = render_positions(diagnostics, output);
+    match missing_target_hint(output) {
+        Some(hint) if !rendered.contains(hint) => format!("{rendered}\n{hint}"),
+        _ => rendered,
+    }
+}
+
+fn render_positions(diagnostics: &[CodeDiagnostic], output: &str) -> String {
     if diagnostics.is_empty() {
         return output.to_owned();
     }

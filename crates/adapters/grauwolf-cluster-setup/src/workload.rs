@@ -15,6 +15,7 @@ pub const IDENTITY_NAMESPACE: &str = "identity";
 pub const IDENTITY_NAME: &str = "grauwolf-identity";
 
 /// What a deployed agent exports: the endpoint and whether contents are recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tracing {
     pub endpoint: String,
     pub content: bool,

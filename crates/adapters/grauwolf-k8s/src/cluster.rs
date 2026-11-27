@@ -110,6 +110,27 @@ impl Cluster {
         })
     }
 
+    /// Connects with the service account of the pod this runs in (`KUBERNETES_SERVICE_HOST`, the
+    /// token and the CA under `/var/run/secrets/kubernetes.io/serviceaccount`).
+    pub async fn connect_in_cluster() -> Result<Self, K8sError> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let config = kube::Config::incluster().map_err(|error| {
+            K8sError::other(format!(
+                "not running in a cluster (no service account): {}",
+                with_causes(&error)
+            ))
+        })?;
+        let server = config.cluster_url.to_string();
+        let client = Client::try_from(config).map_err(|error| {
+            K8sError::other(format!("cannot create the client: {}", with_causes(&error)))
+        })?;
+        Ok(Self {
+            client,
+            server: Some(server.trim_end_matches('/').to_owned()),
+            context: Some("in-cluster".to_owned()),
+        })
+    }
+
     /// Connects with the kubeconfig `text` (e.g. pasted into grauwolf studio, ADR-0129) and
     /// `context` (default: its current one), like [`Cluster::connect`] with a file.
     pub async fn connect_text(text: &str, context: Option<&str>) -> Result<Self, K8sError> {
@@ -157,6 +178,10 @@ impl Cluster {
         self.server = Some(server.to_owned());
         self.context = context.map(str::to_owned);
         self
+    }
+
+    pub(crate) fn client(&self) -> &Client {
+        &self.client
     }
 
     /// A cluster behind any client (tests use [`crate::testing::FakeCluster`]).

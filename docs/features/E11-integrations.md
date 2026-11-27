@@ -12,3 +12,4 @@
 | F11.9 | Examples (calculator, banking, chess, guesser, attachments, MCP, OTel, Langfuse …) | Own `examples/` in the workspace | M1+ |
 | F11.10 | Multiplatform (JVM, JS, Wasm, iOS, Android) | **dropped** – native targets only (Linux/macOS/Windows) | – / later |
 | F11.11 | Python/Node bindings | **dropped** | – |
+| F11.12 | **User tokens**: per-user service tokens (`--users` file with token hashes, `grauwolf token` creates them; also for A2A), the caller is the user of the run | `spec serve --users`, `GRAUWOLF_USERS_FILE`, `grauwolf-k8-ops agent user add, list, remove` (the ConfigMap `grauwolf-users`, watched by the service), [ADR-0068](../adr/0068-user-tokens.md), [ADR-0136](../adr/0136-tokens-and-a-test-call-in-the-studio.md) – ✅ implemented (CLI, cluster); studio part: F14.37 | M3 |

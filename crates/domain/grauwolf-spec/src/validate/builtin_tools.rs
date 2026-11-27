@@ -114,6 +114,63 @@ pub(super) fn check_atlassian_git(
     }
 }
 
+/// Whether two host patterns (exact or `*.domain`) can match the same host.
+fn patterns_overlap(a: &str, b: &str) -> bool {
+    let (a, b) = (a.trim().to_ascii_lowercase(), b.trim().to_ascii_lowercase());
+    match (a.strip_prefix("*."), b.strip_prefix("*.")) {
+        (None, None) => a == b,
+        (Some(_), None) => crate::host_matches(&a, &b),
+        (None, Some(_)) => crate::host_matches(&b, &a),
+        (Some(x), Some(y)) => {
+            x == y || x.ends_with(&format!(".{y}")) || y.ends_with(&format!(".{x}"))
+        }
+    }
+}
+
+/// Whether `name` is an HTTP header name (a token, RFC 9110).
+fn is_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c))
+}
+
+/// `fetch.headers`: every key an allowed host, valid names, no `Authorization` next to `auth`.
+fn check_fetch_headers(fetch: &crate::FetchSpec, push: &mut impl FnMut(&str, ValidationErrorKind)) {
+    for (host, headers) in &fetch.headers {
+        let key = escape_pointer_token(host);
+        if !fetch
+            .allowed_hosts
+            .iter()
+            .any(|entry| entry.trim().eq_ignore_ascii_case(host.trim()))
+        {
+            push(
+                &format!("/builtin_tools/fetch/headers/{key}"),
+                ValidationErrorKind::HeadersHostNotAllowed { host: host.clone() },
+            );
+        }
+        for name in headers.keys() {
+            let path = format!(
+                "/builtin_tools/fetch/headers/{key}/{}",
+                escape_pointer_token(name)
+            );
+            if !is_header_name(name) {
+                push(
+                    &path,
+                    ValidationErrorKind::InvalidHeaderName { name: name.clone() },
+                );
+            } else if name.eq_ignore_ascii_case("authorization")
+                && fetch.auth.keys().any(|auth| patterns_overlap(auth, host))
+            {
+                push(
+                    &path,
+                    ValidationErrorKind::AuthorizationHeaderWithAuth { host: host.clone() },
+                );
+            }
+        }
+    }
+}
+
 /// `auth` tables of `fetch` and the git tools, and `workload_api` (ADR-0110).
 fn check_auth_tables(builtin: &crate::BuiltinToolsSpec, errors: &mut Vec<ValidationError>) {
     let mut push = |path: &str, kind| {
@@ -139,6 +196,9 @@ fn check_auth_tables(builtin: &crate::BuiltinToolsSpec, errors: &mut Vec<Validat
             }
             specs.push((base, &auth.spiffe));
         }
+    }
+    if let Some(fetch) = &builtin.fetch {
+        check_fetch_headers(fetch, &mut push);
     }
     if let Some(git) = &builtin.git {
         if git.use_token && !git.auth.is_empty() {

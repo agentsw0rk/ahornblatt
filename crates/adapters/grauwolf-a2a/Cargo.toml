@@ -13,6 +13,7 @@ grauwolf-tools.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 grauwolf-spiffe = { workspace = true, features = ["testing"] }

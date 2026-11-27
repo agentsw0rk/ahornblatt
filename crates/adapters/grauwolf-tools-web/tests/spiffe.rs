@@ -77,6 +77,7 @@ fn tool(
             .into_iter()
             .map(|(host, auth)| (host.to_owned(), auth))
             .collect(),
+        headers: Vec::new(),
     })
 }
 
@@ -215,6 +216,7 @@ async fn the_txn_token_goes_to_an_identity_host_and_never_to_an_external_one() {
                 "git.internal".into(),
                 auth(&ca, AuthMode::Mtls, SERVER, None),
             )],
+            headers: Vec::new(),
         },
         Arc::new(Loopback),
     );

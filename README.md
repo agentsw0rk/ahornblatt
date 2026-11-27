@@ -124,11 +124,11 @@ throughout, and keeps its domain core free of I/O.
   open specs and files with an Overview / Flow / JSON switch (the JSON view in sync with the canvas),
   inspector tabs, a bottom panel with RUN, EVENTS, PROBLEMS and TOOLS, a status bar (validity, tool
   policy, lockfile, model backend reachable, the run) and a command palette (Ctrl+K) fed by one
-  command registry. A guided **deployment setup** (kubeconfig, git repository, registry and builder image, OpenBao token, cluster check, agents and preparing the agents with `agent add`; saved as the workspace configuration) opens for a new workspace and on every open until it is complete ([ADR-0131](docs/adr/0131-deployment-setup-in-the-studio.md)). The studio is also an MCP editor: a coding agent such as Claude Code connects to
+  command registry. A guided **deployment setup** (kubeconfig, git repository, registry and builder image, OpenBao token, cluster check, agents and preparing the agents with `agent add`; saved as the workspace configuration) opens for a new workspace and on every open until it is complete ([ADR-0131](docs/adr/0131-deployment-setup-in-the-studio.md)). The harness inspector manages the agent's **secrets** in OpenBao (add, replace, delete, mapped to a variable; values are write-only and never shown) with the token of the setup. The studio is also an MCP editor: a coding agent such as Claude Code connects to
   `/mcp` (Streamable HTTP, a token per start, a ready `claude mcp add` command in the studio) and reads,
   draws, saves and runs specs with tools of its own while you watch – both edit one working copy in the
   backend with invertible operations and live sync, the agent's changes light up on the canvas and
-  in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace; its answers render as safe markdown and reasoning that local models leak into an answer is folded into a Reasoning block (the run transcript does the same). Build, deploy and cluster logs show their ANSI colours. GitHub workspaces follow in part 2b.
+  in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace; its answers render as safe markdown and reasoning that local models leak into an answer is folded into a Reasoning block (the run transcript does the same). Build, deploy and cluster logs show their ANSI colours. GitHub workspaces follow in part 2b. In Enterprise setups the studio also runs as a pod in your cluster (one instance, behind your own login; the image comes from the studio's private image build and `grauwolf-k8-ops studio deploy` installs it; [chapter 16](docs/user-guide/16-grauwolf-studio.md#running-the-studio-in-the-cluster)).
 * **Serving:** CLI, chat, HTTP service with streaming and per-user tokens (opt-in chat API
   `/api/chat` and `/api/signature` with `--chat-api`, used e.g. by AgentWeaver), Agent2Agent (A2A)
   server, and MCP server – an agent becomes a tool for Claude Desktop or your IDE.
@@ -322,8 +322,9 @@ only what differs.
 | 🩺 `doctor` | checks prerequisites and setup, with the next step for every failed check; `doctor --live` also measures whether the cluster enforces NetworkPolicies (a probe pod, removed again) |
 | 🔑 `oidc install`, `openbao setup`, `openbao token` | the SPIRE OIDC discovery provider, OpenBao's JWT auth and KV mount, and a least-privilege token instead of the root token |
 | 🐺 `agent add · list · remove · check` | one namespace, SPIFFE ID, OpenBao role and policy per agent; `check` resolves every mapped variable |
-| 🚀 `agent deploy · status · logs · undeploy` | runs the agent: Deployment, Service, optional Ingress, spec from a ConfigMap; `--otel`, `--events`, `--egress` for a derived NetworkPolicy ([ADR-0121](docs/adr/0121-grauwolf-k8-ops-agent-deploy.md)) |
+| 🚀 `agent deploy · status · logs · undeploy` | runs the agent: Deployment, Service, optional Ingress, spec from a ConfigMap; `--otel`, `--events` (also as `observability` of the harness file, set in grauwolf studio's inspector), `--egress` for a derived NetworkPolicy ([ADR-0121](docs/adr/0121-grauwolf-k8-ops-agent-deploy.md)) |
 | 🤝 `agent allow · deny · callers` | which agents may call an agent over mTLS ([ADR-0109](docs/adr/0109-workload-identity-with-spiffe.md)) |
+| 🎫 `agent token rotate`, `agent user add · list · remove` | the agent's server token and its user tokens in the cluster: the ConfigMap `grauwolf-users` holds hashes only, the new token is shown once, the service watches the file; grauwolf studio shows and rotates the token, manages the users and runs a *Test call* of the agent through a port-forward of the Kubernetes API ([ADR-0136](docs/adr/0136-tokens-and-a-test-call-in-the-studio.md)) |
 | 👤 `identity install · status · allow · deny · grants · uninstall`, `schedule add · list · remove · run-now` | the identity service for acting on behalf of people, grants and the schedules that use them ([ADR-0111](docs/adr/0111-delegation-with-transaction-tokens.md)) |
 | 🔒 `secret set · get · list · delete` | an agent's secrets in OpenBao; values only from stdin or a hidden prompt |
 | 🌐 `trust-domain set · restore` | changes the trust domain of a running SPIRE and everything that holds it, with a plan and a backup |
@@ -450,9 +451,78 @@ service (RKEV) are already done.
 
 ## Versioning
 
-grauwolf is a 1.0 pre-release (crate version 0.1.2): APIs may change between commits until the first
+grauwolf is a 1.0 pre-release (crate version 0.1.3): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.1.3 (A2A robustness, user tokens and grauwolf studio in Kubernetes)
+
+Hardens A2A calls and the rollout of agents, adds users with tokens in the cluster, observability in the
+harness file and runs grauwolf studio (Enterprise) in Kubernetes. The spec format is unchanged;
+`builtin_tools.fetch.headers` is a new optional field and the harness file may carry `observability`.
+
+A2A robustness (ADR-0133):
+
+- A2A calls are retried at most twice, and only where the request did not run.
+- An agent keeps serving 5 s after SIGTERM and drains the mTLS listener, in `spec serve` too; the pod gets
+  `terminationGracePeriodSeconds` of 120 s to finish its requests.
+- An agent pod is replaced without a gap (`RollingUpdate` with `maxSurge` 1 and `maxUnavailable` 0);
+  `Recreate` is used only with a data volume.
+- `/health` answers 503 until the mTLS listener is up, so a new pod is Ready only when mTLS callers reach it.
+
+Credentials:
+
+- Credential sources may supply any variable the spec names itself (ADR-0110 addendum), not only
+  grauwolf's own; a mapped variable that the spec tree does not name is refused at start, and
+  `secret set --variable` warns when the name is not one of grauwolf's.
+- `builtin_tools.fetch.headers` adds headers to requests to matching hosts only, with placeholders from the
+  environment; they replace the model's headers and are never sent after a redirect.
+
+User tokens in the cluster (ADR-0136):
+
+- The ConfigMap `grauwolf-users` holds users with hashes only; it is mounted into the agent and named by
+  `GRAUWOLF_USERS_FILE`. The service watches it: a user added or removed takes effect without a restart.
+- `grauwolf-k8-ops agent user add`, `list` and `remove` manage the users (the new token is shown once);
+  `agent token rotate` rotates the server token of an agent.
+
+Harness file and tests:
+
+- `observability` (`otel`, `events`) in the harness file controls traces and events of `agent deploy`
+  (ADR-0128 H15).
+- Tests keep their files in `TestDir` (export test, CLI process and command tests, registry, git, lockfile
+  and skills tests, tool build tests) instead of shared or leftover directories.
+- ADR-0136 (user tokens) and ADR-0137 (grauwolf studio in Kubernetes) are accepted; ADR-0134 (improving a
+  harness from its own runs) and ADR-0135 (network access for WebAssembly tools) are proposed.
+
+grauwolf studio (Enterprise):
+
+- Secrets per agent: a Secrets section in the harness inspector lists, sets and deletes secrets, maps them to
+  variables (offered from the variables the spec names) and shows variables from OpenBao.
+- Access section: show (copy once) and rotate the server token, list, add (token shown once) and remove
+  users, and a test call of the agent through a port-forward of the Kubernetes API.
+- Observability toggles (traces, events) in the harness inspector; KUBERNETES tab with traces and events
+  chips and an events filter.
+- The studio in Kubernetes (ADR-0137 stage 1): `grauwolf-k8-ops studio deploy`, `undeploy` and
+  `secret set` run it as one replica with tokens from a mounted Secret; `serve --cluster` (or
+  `GRAUWOLF_STUDIO_CLUSTER`) selects the cluster mode, whose setup dialog shows the tokens read-only with the
+  Secret's key status. The studio image is built privately from its Dockerfile.
+- The assistant prefers model nodes for judgement, announces code as WebAssembly and explains a missing
+  wasm32 target (tool build errors and diagnostics carry the hint).
+
+Other changes:
+
+- The feature catalog is up to date (harnesses with A2A, deployment setup, assistant, cluster overview) and
+  lists the studio features F14.35 to F14.46 (F14.35 to F14.37 and stage 1 of F14.46 implemented, the rest
+  planned).
+
+Changed behaviour when you upgrade:
+
+- Build agent images with the 0.1.3 builder image (`builder_image ...:0.1.3` in `grauwolf.toml`) and use the
+  0.1.3 CLI and studio.
+- The first deploy restarts every agent once (new `grauwolf-users` ConfigMap mount and environment).
+- Harness files may now carry `observability`; older tools reject it.
+- `GET .../secrets` of the studio API returns `{secrets, suggested_variables}`.
+- Build the studio image as 0.1.3 so that its version matches the builder.
 
 ### Release 0.1.2 (A2A between harnesses)
 

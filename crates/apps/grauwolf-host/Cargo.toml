@@ -102,6 +102,10 @@ name = "atlassian_git"
 required-features = ["mcp", "builtin", "git", "atlassian"]
 
 [[test]]
+name = "fetch_headers"
+required-features = ["builtin", "fetch"]
+
+[[test]]
 name = "workload_identity"
 required-features = ["mcp", "builtin", "git", "fetch", "command"]
 

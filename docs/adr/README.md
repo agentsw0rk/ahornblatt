@@ -134,5 +134,9 @@
 | [0130](0130-project-repository.md) | The project repository – generated harness projects pushed to GitHub on every change | Accepted |
 | [0131](0131-deployment-setup-in-the-studio.md) | Deployment setup in grauwolf studio – a guided dialog from a new workspace to a prepared agent | Accepted |
 | [0132](0132-studio-assistant.md) | An assistant in grauwolf studio that builds the spec with an LLM | Accepted |
+| [0133](0133-bounded-retries-of-a2a-calls.md) | Bounded retries of A2A calls – only where the request did not run, three attempts at most | Accepted |
+| [0134](0134-improving-a-harness-from-its-runs.md) | Improving a harness from its own runs – test cases, candidates verified against a baseline, one diff for approval, experience | Proposed |
+| [0135](0135-network-access-for-wasm-tools.md) | Network access for WebAssembly tools – one host function, hosts granted by the spec, credentials inserted by name | Proposed |
+| [0137](0137-grauwolf-studio-in-kubernetes.md) | grauwolf studio in Kubernetes – n active instances, one shared volume, an owner per workspace with a Lease and forwarding | Accepted |
 
 New ADRs: next free number, same format (Status, Context, Decision, Consequences). Superseded ADRs are not deleted but set to `Superseded by ADR-XXXX`.

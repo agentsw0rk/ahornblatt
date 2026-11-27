@@ -171,3 +171,8 @@ The store fix above (`pinDocuments`) did not help in the owner's browser. A brow
 ## Implementation notes: markdown answers (2026-11-23)
 
 - The panel renders the model's answer with `react-markdown` and `remark-gfm` (`components/studio/Markdown.tsx`): no raw HTML (shown as text, no `rehype-raw`), links only http, https and mailto (`safeLink` in `lib/markdown-policy.ts`) opening in a new tab with `rel="noopener noreferrer"`, images never loaded (the alt text shows), code blocks plain monospace with a copy button; the user's own messages, tool results and approvals stay plain text.
+
+## Implementation notes: model nodes and code (2026-11-24)
+
+- The system prompt sends judgement, writing, reviewing, summarising and classifying to model nodes (`llm_request`) and allows code only for deterministic data work, announced in the proposal with its `wasm32-unknown-unknown` requirement.
+- An editing tool whose ops write code (a node of kind `code`, `on_code`, `code`, `code_file`, `tool_files` or `tools_dir`) sends a `notice` and adds a `notice` field to its result, so the model repeats it; the change is not blocked. The notice says the code is compiled to WebAssembly and, when the toolchain lacks the target (probe: `grauwolf_toolbuild::target_installed_in` for `RUSTC` or the first `rustc` in the studio's PATH), carries `MISSING_TARGET_HINT` with the `rustup target add` command. A positive probe is remembered in the app state, a missing target is probed again with the next code edit.

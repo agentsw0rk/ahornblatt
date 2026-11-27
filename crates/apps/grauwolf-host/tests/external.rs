@@ -143,8 +143,8 @@ fn kv_spec() -> AgentSpec {
 
 #[tokio::test]
 async fn keeps_key_values_in_kv_json_under_the_root_and_separately_per_user() {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../target/facade-kv");
-    let _ = std::fs::remove_dir_all(&base);
+    let dir = grauwolf_test::TestDir::new("facade-kv");
+    let base = dir.path().to_path_buf();
     let spec = kv_spec();
     assert_eq!(spec.validate(), Ok(()));
     let tools_of = |user: Option<&'static str>| {

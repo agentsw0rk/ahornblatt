@@ -228,6 +228,14 @@ Done, frontend: steps 4 to 8 of the dialog; the *coming next* placeholders are g
 
 - Backend: `setup.completed_at`; `PUT …/deployment { completed: true }` records it; a changed `kubeconfig_id` or `context` clears it. Frontend: `shouldAutoOpen(config, dismissedInSession)`, `setupIncomplete`, `dismissedKey` in `lib/deployment-setup.ts`; `DoneStep` records the completion when every step is done; `stepStates` treats an empty harness list as agents and prepare passed. `opened_at` is still recorded but no longer decides.
 
+## Implementation notes – secrets per agent (2026-11-24)
+
+- **Decision (owner, gap analysis #1):** the studio manages the secrets of a harness's agent, so a variable such as `ATLASSIAN_API_TOKEN` no longer needs a terminal. It is the second place after prepare where the studio talks to OpenBao with the stored token (decision 4); the CLI keeps `secret get --reveal`, the studio has no read-back.
+- **Code:** the logic of `secret set|list|get|delete` moved to `grauwolf_cluster_setup::secrets` (`Scope::Operator` for the CLI, `Scope::Studio { owner }`); the CLI's output and tests are unchanged. `--variable` writes `NAME = "openbao:<kv>/agents/<agent>/<key>#value"` into `[credentials.variables]` of `grauwolf-config`; **it does not restart the pod** (the pod reads its configuration at start; the next deploy sees the changed configuration and rolls it), so the studio says "with the next Deploy". The studio's delete also removes the mappings to the deleted secret (the CLI does not).
+- **API:** `GET /workspaces/{id}/harnesses/{path}/secrets`, `PUT …/secrets/{key}` (`{ value, variable? }`), `DELETE …/secrets/{key}`. A value is write-only and appears in no response, history, event, log or error (masked). Refusals: `409 no_openbao_token` ("store an OpenBao token in the deployment setup (step 4)"), `409 not_prepared`, `409 owned_elsewhere` (H12; no adopt), `422 variable_in_env`.
+- **Which wins, a plain variable or a mapped one?** Neither: `CredentialEnv::start` fails when a mapped variable is also set in the environment, so the agent would not start. The studio therefore refuses the mapping while the harness's `env` has that name and the inspector warns.
+- **Not done:** an assistant tool (the assistant never sees values; a read-only key list is possible later); a run against a real cluster.
+
 ## Implementation notes – live NetworkPolicy check (2026-11-22)
 
 - **Decision (owner):** the doctor's warning "NetworkPolicy enforcement" gets a measured counterpart, run only on an explicit click or flag, because it is the one check that writes to the cluster (D1 still holds: nothing cluster-wide is installed).

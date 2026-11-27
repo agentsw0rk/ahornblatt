@@ -96,7 +96,15 @@ async fn deploy_with_a_spec_makes_the_deployment_service_and_files_and_waits_for
 
     let deployment = env.fake.object(DEPLOYMENT).unwrap();
     assert_eq!(deployment["spec"]["replicas"], 1);
-    assert_eq!(deployment["spec"]["strategy"]["type"], "Recreate");
+    assert_eq!(deployment["spec"]["strategy"]["type"], "RollingUpdate");
+    assert_eq!(
+        deployment["spec"]["strategy"]["rollingUpdate"]["maxSurge"],
+        1
+    );
+    assert_eq!(
+        deployment["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"],
+        0
+    );
     assert_eq!(
         deployment["metadata"]["labels"]["app.kubernetes.io/managed-by"],
         "grauwolf-k8-ops"
@@ -132,7 +140,9 @@ async fn deploy_with_a_spec_makes_the_deployment_service_and_files_and_waits_for
             "serve",
             "/app/spec/reviewer.json",
             "--addr",
-            "0.0.0.0:8080"
+            "0.0.0.0:8080",
+            "--users",
+            "/etc/grauwolf/users/users.json",
         ])
     );
     assert_eq!(container["ports"][0]["containerPort"], 8080);
@@ -1031,6 +1041,8 @@ async fn otel_runs_spec_serve_with_tracing_and_the_default_endpoint() {
             "/app/spec/reviewer.json",
             "--addr",
             "0.0.0.0:8080",
+            "--users",
+            "/etc/grauwolf/users/users.json",
             "--otel"
         ]
     );
@@ -1381,6 +1393,8 @@ async fn events_with_a_spec_run_spec_serve_with_the_events_flag() {
             "/app/spec/reviewer.json",
             "--addr",
             "0.0.0.0:8080",
+            "--users",
+            "/etc/grauwolf/users/users.json",
             "--events"
         ]
     );
@@ -2043,7 +2057,7 @@ async fn deploy_with_a_harness_takes_the_replicas_from_it_and_rolls_them_out() {
 }
 
 #[tokio::test]
-async fn deploy_without_replicas_runs_one_pod_with_the_recreate_strategy() {
+async fn deploy_without_replicas_runs_one_pod_that_is_replaced_without_a_gap() {
     let env = added().await;
     let dir = TestDir::new("deploy-harness-one-replica");
     let harness = write_harness(&dir, json!({"image": IMAGE}));
@@ -2055,7 +2069,33 @@ async fn deploy_without_replicas_runs_one_pod_with_the_recreate_strategy() {
     assert_eq!(run.code, 0, "{}", run.all());
     let deployment = env.fake.object(DEPLOYMENT).expect("deployment");
     assert_eq!(deployment["spec"]["replicas"], 1);
+    // No volume: the new pod starts first, the old one stays until it is Ready (ADR-0133).
+    assert_eq!(deployment["spec"]["strategy"]["type"], "RollingUpdate");
+    assert_eq!(
+        deployment["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"],
+        0
+    );
+}
+
+#[tokio::test]
+async fn deploy_with_a_data_volume_keeps_the_recreate_strategy() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-volume-recreate");
+    let harness = write_harness(&dir, json!({"image": IMAGE, "data_size": "1Gi"}));
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    let deployment = env.fake.object(DEPLOYMENT).expect("deployment");
     assert_eq!(deployment["spec"]["strategy"]["type"], "Recreate");
+    assert!(
+        run.out
+            .contains("recreate: the data volume is ReadWriteOnce"),
+        "{}",
+        run.out
+    );
 }
 
 #[tokio::test]
@@ -2063,8 +2103,17 @@ async fn deploy_switches_the_strategy_between_recreate_and_rolling_update_both_w
     let env = added().await;
     let dir = TestDir::new("deploy-harness-strategy-switch");
 
-    for (replicas, strategy) in [(3, "RollingUpdate"), (1, "Recreate"), (2, "RollingUpdate")] {
-        let harness = write_harness(&dir, json!({"image": IMAGE, "replicas": replicas}));
+    // The volume (one replica only) decides: with it `Recreate`, without it `RollingUpdate`.
+    for (replicas, data_size, strategy) in [
+        (3, None, "RollingUpdate"),
+        (1, Some("1Gi"), "Recreate"),
+        (2, None, "RollingUpdate"),
+    ] {
+        let mut settings = json!({"image": IMAGE, "replicas": replicas});
+        if let Some(size) = data_size {
+            settings["data_size"] = json!(size);
+        }
+        let harness = write_harness(&dir, settings);
         let run = env
             .run(&["agent", "deploy", "--harness", &harness], "")
             .await;
@@ -2262,6 +2311,99 @@ async fn deploy_refuses_a_flag_for_a_value_the_harness_sets() {
             run.err.contains(&format!(
                 "{flag}: the harness file sets `{field}` already; change it there or leave the flag out"
             )),
+            "{}",
+            run.all()
+        );
+    }
+    assert!(env.fake.object(DEPLOYMENT).is_none());
+}
+
+#[tokio::test]
+async fn deploy_with_a_harness_takes_traces_and_events_from_it() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-observability");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "observability": {"otel": true,
+            "otel_endpoint": "http://otel.example:4318", "otel_content": true, "events": true}}),
+    );
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    let vars = pod_spec(&env)["containers"][0]["env"].clone();
+    let value = |name: &str| {
+        vars.as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name)
+            .map(|e| e["value"].clone())
+    };
+    assert_eq!(value("GRAUWOLF_OTEL"), Some(json!("1")));
+    assert_eq!(value("GRAUWOLF_OTEL_CONTENT"), Some(json!("1")));
+    assert_eq!(value("GRAUWOLF_EVENTS"), Some(json!("1")));
+    assert_eq!(
+        value("OTEL_EXPORTER_OTLP_ENDPOINT"),
+        Some(json!("http://otel.example:4318"))
+    );
+}
+
+#[tokio::test]
+async fn deploy_refuses_an_observability_flag_for_a_value_the_harness_sets() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-observability-two-sources");
+    let harness = write_harness(
+        &dir,
+        json!({"image": IMAGE, "observability": {"otel": true,
+            "otel_endpoint": "http://otel.example:4318", "otel_content": true, "events": true}}),
+    );
+
+    for (flags, flag, field) in [
+        (vec!["--otel"], "--otel", "observability.otel"),
+        (
+            vec!["--otel-endpoint", "http://x:4318"],
+            "--otel-endpoint",
+            "observability.otel_endpoint",
+        ),
+        (
+            vec!["--otel-content"],
+            "--otel-content",
+            "observability.otel_content",
+        ),
+        (vec!["--events"], "--events", "observability.events"),
+    ] {
+        let mut args = vec!["agent", "deploy", "--harness", harness.as_str()];
+        args.extend(flags);
+        let run = env.run(&args, "").await;
+        assert_ne!(run.code, 0);
+        assert!(
+            run.err.contains(&format!(
+                "{flag}: the harness file sets `{field}` already; change it there or leave the flag out"
+            )),
+            "{}",
+            run.all()
+        );
+    }
+    assert!(env.fake.object(DEPLOYMENT).is_none());
+}
+
+#[tokio::test]
+async fn an_otel_option_needs_otel_from_a_flag_or_the_harness() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-otel-option-alone");
+    let harness = write_harness(&dir, json!({"image": IMAGE}));
+
+    for flag in [["--otel-endpoint", "http://x:4318"], ["--otel-content", ""]] {
+        let mut args = vec!["agent", "deploy", "--harness", harness.as_str(), flag[0]];
+        if !flag[1].is_empty() {
+            args.push(flag[1]);
+        }
+        let run = env.run(&args, "").await;
+        assert_ne!(run.code, 0);
+        assert!(
+            run.err.contains(&format!("{} needs --otel", flag[0])),
             "{}",
             run.all()
         );

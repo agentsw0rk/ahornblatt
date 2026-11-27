@@ -4,18 +4,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use grauwolf_builtin_tools::FileTools;
+use grauwolf_test::TestDir;
 use grauwolf_tools::DynTool;
 use serde_json::json;
 
-/// Fresh directory `name` under `target/builtin-tools-tests` with a file `notes.md`.
-fn root(name: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../target/builtin-tools-tests")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&root);
+/// Fresh test directory with the root `root` below it (so `../` stays inside the test directory)
+/// holding a file `notes.md`; keep the guard alive.
+fn root(name: &str) -> (TestDir, PathBuf) {
+    let dir = TestDir::new(name);
+    let root = dir.join("root");
     std::fs::create_dir_all(root.join("docs")).unwrap();
     std::fs::write(root.join("notes.md"), "Hello wolf").unwrap();
-    root
+    (dir, root)
 }
 
 fn tool(tools: &[Arc<dyn DynTool>], name: &str) -> Arc<dyn DynTool> {
@@ -28,7 +28,7 @@ fn tool(tools: &[Arc<dyn DynTool>], name: &str) -> Arc<dyn DynTool> {
 
 #[tokio::test]
 async fn reads_files_below_the_root_and_refuses_paths_leaving_it() {
-    let root = root("read");
+    let (_dir, root) = root("read");
     std::fs::write(root.join("../secret.txt"), "geheim").unwrap();
     let tools = FileTools::new(&root).unwrap().tools(["read_file"]).unwrap();
     let read = tool(&tools, "read_file");
@@ -52,7 +52,7 @@ async fn reads_files_below_the_root_and_refuses_paths_leaving_it() {
 #[cfg(unix)]
 #[tokio::test]
 async fn refuses_symlinks_that_lead_out_of_the_root() {
-    let root = root("symlink");
+    let (_dir, root) = root("symlink");
     std::fs::write(root.join("../outside.txt"), "outside").unwrap();
     std::os::unix::fs::symlink(root.join("../outside.txt"), root.join("link.txt")).unwrap();
     std::os::unix::fs::symlink(root.join(".."), root.join("up")).unwrap();
@@ -75,7 +75,7 @@ async fn refuses_symlinks_that_lead_out_of_the_root() {
 
 #[tokio::test]
 async fn lists_directories_sorted_with_a_slash_after_subdirectories() {
-    let root = root("list");
+    let (_dir, root) = root("list");
     std::fs::write(root.join("docs/adr.md"), "ADR").unwrap();
     let tools = FileTools::new(&root)
         .unwrap()
@@ -92,7 +92,7 @@ async fn lists_directories_sorted_with_a_slash_after_subdirectories() {
 
 #[tokio::test]
 async fn writes_new_files_and_edits_unique_passages() {
-    let root = root("write");
+    let (_dir, root) = root("write");
     let tools = FileTools::new(&root)
         .unwrap()
         .tools(["write_file", "edit_file"])
@@ -130,7 +130,7 @@ async fn writes_new_files_and_edits_unique_passages() {
 /// directories; optionally restricted to a subdirectory.
 #[tokio::test]
 async fn searches_files_below_the_root_with_a_regular_expression() {
-    let root = root("search");
+    let (_dir, root) = root("search");
     std::fs::write(root.join("docs/a.md"), "one\nWolf two\n").unwrap();
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/b.rs"), "fn wolf() {}\n").unwrap();

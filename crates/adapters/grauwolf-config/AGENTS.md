@@ -19,6 +19,8 @@ ADR-0107, ADR-0108, ADR-0118
 - The process environment is read only through `ProcessEnv`; sections take an `Env` or a lookup function, so tests use `MapEnv`.
 - No dependency on any other grauwolf crate: this crate must stay a leaf.
 
+`NOT_THROUGH_ENV`, `is_read_directly(name)`, `is_variable_name(name)` and `is_grauwolf_variable(name)`: the one place that decides which variables a credential source may supply (ADR-0110 addendum; used by `grauwolf-credentials`, `grauwolf-cluster-setup` and the studio).
+
 ## Working on this crate
 - TDD: one test case per cycle, test + implementation + docs in one commit.
 - `cargo test -p grauwolf-config`; before the commit `cargo fmt --all` and `cargo xtask check --affected`; before a push `cargo xtask check --full`.

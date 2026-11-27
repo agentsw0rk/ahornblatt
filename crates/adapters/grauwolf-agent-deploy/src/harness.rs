@@ -30,6 +30,8 @@ pub struct ClusterFacts {
     pub config: Option<String>,
     /// The current `grauwolf-callers`; `None` if the ConfigMap does not exist (or is unknown).
     pub callers: Option<Callers>,
+    /// The current `grauwolf-users`; `None` if the ConfigMap does not exist (or is unknown).
+    pub users: Option<crate::users::Users>,
     /// Why the cluster could not be read, if it could not.
     pub problem: Option<String>,
 }
@@ -46,6 +48,12 @@ pub async fn read_facts(cluster: &Cluster, agent: &str) -> ClusterFacts {
             }
             match read_callers(cluster, &namespace).await {
                 Ok(callers) => facts.callers = callers,
+                Err(error) => {
+                    facts.problem.get_or_insert(error);
+                }
+            }
+            match crate::users::read_users(cluster, &namespace).await {
+                Ok(users) => facts.users = users,
                 Err(error) => {
                     facts.problem.get_or_insert(error);
                 }
@@ -141,7 +149,7 @@ pub async fn gather_egress(
         source.spec_file,
         source.links,
         &mapping.config,
-        None,
+        otel_of(harness).as_ref().map(|otel| otel.endpoint.as_str()),
         &env,
         &mapped,
     )
@@ -161,6 +169,23 @@ pub async fn gather_egress(
     .await;
     plan.warnings.splice(0..0, warnings);
     Ok(Some(plan))
+}
+
+/// The traces of a harness (`observability`): the endpoint (default
+/// [`grauwolf_spec::DEFAULT_OTEL_ENDPOINT`]) and whether contents are recorded; `None` when off.
+pub fn otel_of(harness: &Harness) -> Option<crate::OtelSettings> {
+    let observability = harness.observability.as_ref().filter(|o| o.otel)?;
+    Some(crate::OtelSettings {
+        endpoint: observability
+            .otel_endpoint
+            .clone()
+            .unwrap_or_else(|| grauwolf_spec::DEFAULT_OTEL_ENDPOINT.to_owned()),
+        content: observability.otel_content,
+    })
+}
+
+fn events_of(harness: &Harness) -> bool {
+    harness.observability.as_ref().is_some_and(|o| o.events)
 }
 
 fn quantity(field: &str, value: &Option<String>) -> Result<(), String> {
@@ -246,8 +271,14 @@ pub fn render_harness(
         .iter()
         .map(|(name, value)| format!("{name}={value}"))
         .collect();
-    let (env, warnings) = parse_env(&env_lines, &variables_of(&mapping.config), false, false)
-        .map_err(|error| format!("env: {error}"))?;
+    let otel = otel_of(harness);
+    let (env, warnings) = parse_env(
+        &env_lines,
+        &variables_of(&mapping.config),
+        otel.is_some(),
+        events_of(harness),
+    )
+    .map_err(|error| format!("env: {error}"))?;
     notes.extend(warnings);
     if facts.callers.is_some() {
         notes.push(
@@ -269,14 +300,15 @@ pub fn render_harness(
             host: ingress.map(|i| i.host.clone()),
             tls_issuer: ingress.and_then(|i| i.tls_issuer.clone()),
             ingress_class: ingress.and_then(|i| i.class.clone()),
-            otel: None,
-            events: false,
+            otel,
+            events: events_of(harness),
         },
         env,
         config: mapping.config,
         tree: None,
         identity: None,
         callers: facts.callers.clone(),
+        users: facts.users.clone(),
         pull_secret: None,
         egress_policy: None,
     });
@@ -343,6 +375,72 @@ mod tests {
         );
     }
 
+    fn deployment_env(rendered: &Rendered) -> Vec<(String, String)> {
+        let deployment = rendered
+            .objects
+            .iter()
+            .find(|o| o["kind"] == "Deployment")
+            .unwrap();
+        deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["name"].as_str().unwrap().to_owned(),
+                    e["value"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn observability_of_the_harness_switches_traces_and_events_on_in_the_pod() {
+        let render = |harness: &Harness| {
+            deployment_env(
+                &render_default(
+                    harness,
+                    IMAGE,
+                    &ClusterFacts::default(),
+                    &OpenBaoSettings::default(),
+                )
+                .unwrap(),
+            )
+        };
+        let has = |env: &[(String, String)], name: &str, value: &str| {
+            env.iter().any(|(n, v)| n == name && v == value)
+        };
+
+        let off = render(&harness(json!({})));
+        assert!(
+            !off.iter()
+                .any(|(n, _)| n.starts_with("GRAUWOLF_OTEL") || n == "GRAUWOLF_EVENTS")
+        );
+
+        let default = render(&harness(
+            json!({"observability": {"otel": true, "events": true}}),
+        ));
+        assert!(has(&default, "GRAUWOLF_OTEL", "1"));
+        assert!(has(&default, "GRAUWOLF_EVENTS", "1"));
+        assert!(has(
+            &default,
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "http://lgtm.lgtm.svc:4318"
+        ));
+        assert!(has(&default, "OTEL_SERVICE_NAME", "bot"));
+        assert!(!default.iter().any(|(n, _)| n == "GRAUWOLF_OTEL_CONTENT"));
+
+        let custom = render(&harness(json!({"observability": {
+            "otel": true, "otel_endpoint": "http://otel.example:4318", "otel_content": true}})));
+        assert!(has(
+            &custom,
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "http://otel.example:4318"
+        ));
+        assert!(has(&custom, "GRAUWOLF_OTEL_CONTENT", "1"));
+        assert!(!custom.iter().any(|(n, _)| n == "GRAUWOLF_EVENTS"));
+    }
+
     fn harness(extra: Value) -> Harness {
         let mut file = json!({"version": 1, "name": "bot", "spec": "bot.json"});
         for (key, value) in extra.as_object().unwrap() {
@@ -369,10 +467,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_collector_of_the_traces_is_an_egress_destination() {
+        let dir = grauwolf_test::TestDir::new("egress-otel");
+        let spec = dir.join("bot.json");
+        std::fs::write(
+            &spec,
+            json!({"spec_version": 1, "name": "bot",
+                "model": {"provider": "ollama", "id": "m"},
+                "strategy": {"kind": "single_run"}})
+            .to_string(),
+        )
+        .unwrap();
+        let harness = harness(
+            json!({"egress": true, "env": {"OLLAMA_HOST": "http://10.1.2.3:11434"},
+            "observability": {"otel": true, "otel_endpoint": "http://10.9.8.7:4318"}}),
+        );
+        let identity = harness.cluster_identity(None).unwrap();
+
+        let plan = gather_egress(
+            &FakeCluster::new().cluster(),
+            &crate::egress::Resolver::default(),
+            &harness,
+            EgressSource {
+                spec_file: &spec,
+                links: None,
+            },
+            &identity,
+            &ClusterFacts::default(),
+            &OpenBaoSettings::default(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+        let rules = plan.policy["spec"]["egress"].as_array().unwrap();
+        assert!(
+            rules
+                .iter()
+                .any(|rule| rule["to"][0]["ipBlock"]["cidr"] == "10.9.8.7/32"),
+            "{rules:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_harness_with_egress_gets_the_policy_derived_from_its_spec_tree() {
-        let dir =
-            std::env::temp_dir().join(format!("grauwolf-egress-harness-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = grauwolf_test::TestDir::new("egress-harness");
         let spec = dir.join("bot.json");
         std::fs::write(
             &spec,
@@ -437,7 +576,6 @@ mod tests {
         .await
         .unwrap();
         assert!(none.is_none());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     fn kinds_of(rendered: &Rendered) -> Vec<String> {
@@ -479,12 +617,13 @@ mod tests {
             [
                 "ConfigMap/grauwolf-config",
                 "ConfigMap/grauwolf-callers",
+                "ConfigMap/grauwolf-users",
                 "Deployment/bot",
                 "Service/bot",
                 "NetworkPolicy/grauwolf-mtls-callers"
             ]
         );
-        let deployment = &rendered.objects[2];
+        let deployment = &rendered.objects[3];
         assert_eq!(
             deployment["spec"]["template"]["spec"]["containers"][0]["image"],
             IMAGE

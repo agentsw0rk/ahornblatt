@@ -665,6 +665,10 @@ system, no network, a limit on computing time (fuel) and memory. It is a **pure 
 value**: it sees no history, no storage, no tools, no model, no clock and no random numbers, so
 the same value always gives the same result.
 
+Requirements: building code needs the Rust toolchain with the target `wasm32-unknown-unknown`
+(`rustup target add wasm32-unknown-unknown`; see [chapter 1](01-getting-started.md)). Code is for
+deterministic data work – judgement and writing belong in model nodes.
+
 The example [`04-code.json`](examples/04-code.json) asks the model to judge a review, scores the
 answer with code, routes it with `on_code` and shapes the reply with a `transform`:
 

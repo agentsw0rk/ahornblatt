@@ -1,19 +1,16 @@
 //! Tool packages from a registry (ADR-0107), tested from the outside against an in-memory
 //! registry on 127.0.0.1.
 
+use grauwolf_test::TestDir;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use grauwolf_toolpkg::testing::{PONG_MODULE, TestPackage, TestRegistry};
 use serde_json::json;
 
-/// Fresh working directory below the target directory of the test run (not on the mounted
-/// workspace: parallel builds there sometimes lose their working directory).
-fn work(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("pkg-{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh working directory of its own in the system temp dir, removed when the guard drops.
+fn work(name: &str) -> TestDir {
+    TestDir::new(&format!("pkg-{name}"))
 }
 
 /// Packed packages carry their build date (ADR-0124); a fixed `SOURCE_DATE_EPOCH` keeps the

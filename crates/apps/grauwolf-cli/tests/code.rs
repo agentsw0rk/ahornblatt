@@ -1,6 +1,7 @@
 //! Code in graphs on the command line (ADR-0102): `spec build`, `spec generate --tool-sources`
 //! and `tools build` treat `code` nodes, `on_code` conditions and edge transformations like tools.
 
+use grauwolf_test::TestDir;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -25,18 +26,13 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn work(name: &str) -> PathBuf {
-    let dir = workspace().join("target/cli-tests").join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+fn work(name: &str) -> TestDir {
+    TestDir::new(name)
 }
 
-fn cache() -> String {
-    workspace()
-        .join("target/cli-tests/code-cache")
-        .display()
-        .to_string()
+/// The tool cache of a test: inside its own working directory, never shared.
+fn cache(dir: &Path) -> String {
+    dir.join("cache").display().to_string()
 }
 
 fn generate(spec: &Path, out: &Path) -> Output {
@@ -52,7 +48,8 @@ fn generate(spec: &Path, out: &Path) -> Output {
 
 #[test]
 fn tool_sources_include_the_code_of_the_graph_with_its_kind() {
-    let out = work("code-sources").join("crate");
+    let dir = work("code-sources");
+    let out = dir.join("crate");
 
     let output = generate(&workspace().join(EXAMPLE), &out);
 
@@ -91,7 +88,8 @@ fn tool_sources_include_the_code_of_the_graph_with_its_kind() {
 #[test]
 #[ignore = "slow: builds code for WASM with cargo"]
 fn tools_build_builds_the_code_of_the_graph_and_reports_its_kind() {
-    let out = work("code-tools-build").join("crate");
+    let dir = work("code-tools-build");
+    let out = dir.join("crate");
     assert!(generate(&workspace().join(EXAMPLE), &out).status.success());
 
     let output = grauwolf(&[
@@ -99,7 +97,7 @@ fn tools_build_builds_the_code_of_the_graph_and_reports_its_kind() {
         "build",
         out.to_str().unwrap(),
         "--cache",
-        &cache(),
+        &cache(&dir),
         "--format",
         "json",
     ]);
@@ -114,7 +112,7 @@ fn tools_build_builds_the_code_of_the_graph_and_reports_its_kind() {
 }
 
 /// The example with the code of `score` replaced by `code`.
-fn broken_example(name: &str, code: &str) -> PathBuf {
+fn broken_example(name: &str, code: &str) -> (TestDir, PathBuf) {
     let dir = work(name);
     let mut spec: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(workspace().join(EXAMPLE)).unwrap()).unwrap();
@@ -123,15 +121,21 @@ fn broken_example(name: &str, code: &str) -> PathBuf {
     params["code"] = code.into();
     let file = dir.join("spec.json");
     std::fs::write(&file, spec.to_string()).unwrap();
-    file
+    (dir, file)
 }
 
 #[test]
 #[ignore = "slow: builds code for WASM with cargo"]
 fn compile_errors_name_the_node_in_spec_build_and_in_tools_build() {
-    let file = broken_example("code-broken", "let a: u32 = \"x\";\nOk(unknown_value)");
+    let (dir, file) = broken_example("code-broken", "let a: u32 = \"x\";\nOk(unknown_value)");
 
-    let built = grauwolf(&["spec", "build", file.to_str().unwrap(), "--cache", &cache()]);
+    let built = grauwolf(&[
+        "spec",
+        "build",
+        file.to_str().unwrap(),
+        "--cache",
+        &cache(&dir),
+    ]);
 
     assert_eq!(built.status.code(), Some(1));
     let stderr = text(&built.stderr);
@@ -147,7 +151,7 @@ fn compile_errors_name_the_node_in_spec_build_and_in_tools_build() {
         "build",
         out.to_str().unwrap(),
         "--cache",
-        &cache(),
+        &cache(&dir),
         "--format",
         "json",
     ]);
@@ -159,7 +163,7 @@ fn compile_errors_name_the_node_in_spec_build_and_in_tools_build() {
 
 #[test]
 fn spec_validate_names_the_place_of_missing_code() {
-    let file = broken_example("code-missing", "");
+    let (_dir, file) = broken_example("code-missing", "");
 
     let output = grauwolf(&["spec", "validate", file.to_str().unwrap()]);
 

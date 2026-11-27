@@ -21,7 +21,58 @@ pub type VariableCheck = (String, Result<String, String>);
 /// errors that name the variable and the source, never a value.
 #[cfg(feature = "credentials")]
 pub fn env_for(base: Arc<dyn Env>, file: Option<&Path>) -> Result<Arc<dyn Env>, String> {
-    grauwolf_credentials::CredentialEnv::for_spec(base, file)
+    #[cfg(all(
+        feature = "mcp",
+        feature = "builtin",
+        feature = "sandbox",
+        feature = "a2a"
+    ))]
+    {
+        grauwolf_credentials::CredentialEnv::for_spec(
+            base,
+            file,
+            Some(&|| match file {
+                Some(file) => spec_variables(file),
+                None => Ok(Default::default()),
+            }),
+        )
+    }
+    // A build without the agent tree (a generated crate) cannot read the spec tree: like
+    // `env_for_image`, it does not check that a mapped variable is used.
+    #[cfg(not(all(
+        feature = "mcp",
+        feature = "builtin",
+        feature = "sandbox",
+        feature = "a2a"
+    )))]
+    {
+        grauwolf_credentials::CredentialEnv::for_spec(base, file, None)
+    }
+}
+
+/// Like [`env_for`] for the service of a generated image: it has no spec tree on disk to read, so
+/// a mapped variable that is not grauwolf's own is not checked for being used.
+#[cfg(feature = "credentials")]
+pub fn env_for_image(base: Arc<dyn Env>, file: Option<&Path>) -> Result<Arc<dyn Env>, String> {
+    grauwolf_credentials::CredentialEnv::for_spec(base, file, None)
+}
+
+/// The environment variables the spec `file` and its local sub-agents name themselves
+/// (`AgentSpec::external_variables`): what a credential source may supply besides grauwolf's own
+/// variables (ADR-0110 addendum). Needs the features of `agent_tree`.
+#[cfg(all(
+    feature = "mcp",
+    feature = "builtin",
+    feature = "sandbox",
+    feature = "a2a"
+))]
+pub fn spec_variables(file: &Path) -> Result<std::collections::BTreeSet<String>, String> {
+    let tree = crate::agent_tree::read_for_run(file).map_err(|errors| errors.to_string())?;
+    Ok(tree
+        .nodes()
+        .iter()
+        .flat_map(|node| node.spec().external_variables())
+        .collect())
 }
 
 /// Resolves `variable` for the spec `file` and reports `resolved <VAR> from <origin> (N bytes)`
@@ -72,6 +123,12 @@ pub fn check(_: Arc<dyn Env>, _: Option<&Path>, _: &str) -> Result<String, Strin
     )
 }
 
+/// Without the feature `credentials`: like [`env_for`].
+#[cfg(not(feature = "credentials"))]
+pub fn env_for_image(base: Arc<dyn Env>, file: Option<&Path>) -> Result<Arc<dyn Env>, String> {
+    env_for(base, file)
+}
+
 /// Without the feature `credentials`: `base`, unless a credentials file is named or a
 /// `grauwolf.toml` next to the spec has a `[credentials` table; then an error.
 #[cfg(not(feature = "credentials"))]
@@ -120,6 +177,63 @@ mod tests {
         let base: Arc<dyn Env> = Arc::new(MapEnv::default());
         let env = env_for(base, Some(&dir.join("agent.json"))).unwrap();
         assert_eq!(env.var("OPENAI_API_KEY").as_deref(), Some("sk-from-file"));
+    }
+
+    /// A spec with a remote MCP server whose header uses `${MIRO_TOKEN}`, and a `grauwolf.toml`
+    /// that maps `variable` to a file.
+    #[cfg(feature = "credentials")]
+    fn miro_spec(dir: &TestDir, variable: &str) -> std::path::PathBuf {
+        std::fs::write(dir.join("token"), "miro-secret\n").unwrap();
+        std::fs::write(
+            dir.join("grauwolf.toml"),
+            format!("[credentials.variables]\n{variable} = \"file:token\"\n"),
+        )
+        .unwrap();
+        let spec = dir.join("agent.json");
+        std::fs::write(
+            &spec,
+            serde_json::json!({
+                "spec_version": 1, "name": "a",
+                "model": { "provider": "ollama", "id": "m" },
+                "system_prompt": "s",
+                "strategy": { "kind": "single_run" },
+                "mcp_servers": { "miro": {
+                    "url": "https://mcp.miro.com/",
+                    "headers": { "Authorization": "Bearer ${MIRO_TOKEN}" },
+                    "tools": ["board_list"]
+                } }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        spec
+    }
+
+    #[cfg(feature = "credentials")]
+    #[test]
+    fn a_variable_of_the_spec_comes_from_the_credential_source() {
+        let dir = TestDir::new("host-credentials-spec");
+        let spec = miro_spec(&dir, "MIRO_TOKEN");
+        let env = env_for(Arc::new(MapEnv::default()), Some(&spec)).unwrap();
+        assert_eq!(env.var("MIRO_TOKEN").as_deref(), Some("miro-secret"));
+        assert_eq!(
+            crate::env::expand_with("Bearer ${MIRO_TOKEN}", &*env).unwrap(),
+            "Bearer miro-secret"
+        );
+    }
+
+    #[cfg(feature = "credentials")]
+    #[test]
+    fn a_mapped_variable_the_spec_does_not_use_fails_the_start() {
+        let dir = TestDir::new("host-credentials-spec-typo");
+        let spec = miro_spec(&dir, "MIRO_TOKN");
+        let error = env_for(Arc::new(MapEnv::default()), Some(&spec))
+            .err()
+            .unwrap();
+        assert!(
+            error.contains("MIRO_TOKN is mapped in [credentials.variables] but neither grauwolf nor the spec uses it"),
+            "{error}"
+        );
     }
 
     #[cfg(not(feature = "credentials"))]

@@ -98,6 +98,28 @@ pub mod kinds {
         "customresourcedefinitions",
         false,
     );
+    pub const CLUSTER_ROLE: Kind = kind(
+        "rbac.authorization.k8s.io",
+        "v1",
+        "ClusterRole",
+        "clusterroles",
+        false,
+    );
+    pub const CLUSTER_ROLE_BINDING: Kind = kind(
+        "rbac.authorization.k8s.io",
+        "v1",
+        "ClusterRoleBinding",
+        "clusterrolebindings",
+        false,
+    );
+    pub const ROLE: Kind = kind("rbac.authorization.k8s.io", "v1", "Role", "roles", true);
+    pub const ROLE_BINDING: Kind = kind(
+        "rbac.authorization.k8s.io",
+        "v1",
+        "RoleBinding",
+        "rolebindings",
+        true,
+    );
     pub const CLUSTER_SPIFFE_ID: Kind = kind(
         "spire.spiffe.io",
         "v1alpha1",

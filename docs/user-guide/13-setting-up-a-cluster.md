@@ -124,8 +124,8 @@ agent reviewer: resolved ATLASSIAN_API_TOKEN from openbao (32 bytes)
    value is read from **stdin** (`printf %s "$TOKEN" | grauwolf-k8-ops secret set ...`) or, on a
    terminal, from a hidden prompt – never from an argument or the environment, and never printed.
    `--variable NAME` also maps the configuration variable `NAME` to the secret in the agent's
-   ConfigMap. `secret list <agent> [--json]` shows keys and versions, never values; `secret delete
-   <agent> <key>` removes all versions.
+   ConfigMap; any valid variable name is accepted except those grauwolf reads directly (`PATH`, `HOME`, `SPIFFE_*`, `OTEL_*`, …). For a name that is not one of grauwolf's variables (say `MIRO_TOKEN` for a header `Bearer ${MIRO_TOKEN}`) it prints `note: MIRO_TOKEN is not a variable of grauwolf; the agent reads it only if its spec uses ${MIRO_TOKEN} (or lists it in builtin_tools.command.env)`: if the spec does not use it, the agent refuses to start. `secret list <agent> [--json]` shows keys and versions, never values; `secret delete
+   <agent> <key>` removes all versions. The studio does the same for a harness's agent in its inspector (Secrets section, see chapter 16), with the OpenBao token stored in the deployment setup.
 5. **`agent check <name> --image <image>`** runs `grauwolf credentials check` as a Job in the agent's
    namespace under the restricted standard (numeric user 65532, seccomp `RuntimeDefault`, all
    capabilities dropped), waits (`--timeout`, default 120 s), prints the log and deletes the Job –
@@ -218,8 +218,12 @@ works through it.
 
 What it makes, in the agent's namespace:
 
-- **A Deployment** `<name>` with one replica (strategy `Recreate`, so a volume is never used by two
-  pods). The pod follows the restricted Pod Security Standard (numeric user 65532, seccomp
+- **A Deployment** `<name>` with one replica. A new pod is started first and the old one stops only when the new
+  one is Ready (strategy `RollingUpdate`, `maxSurge` 1, `maxUnavailable` 0), so callers over A2A meet
+  no gap when the pod is replaced; `/health` is Ready only when the mTLS port is up. With a data volume
+  (`--data-size`, a ReadWriteOnce claim that two pods on different nodes could not both mount) the strategy is
+  `Recreate` and the old pod stops first: `agent deploy` says `recreate: the data volume is ReadWriteOnce` and
+  a rollout has a short gap. The pod follows the restricted Pod Security Standard (numeric user 65532, seccomp
   `RuntimeDefault`, all capabilities dropped, no privilege escalation, no service account token),
   mounts the SPIFFE CSI volume (`SPIFFE_ENDPOINT_SOCKET`, `SPIFFE_FETCH_TIMEOUT=2m` for the start-up
   race) and the ConfigMap `grauwolf-config` as `grauwolf.toml` (`GRAUWOLF_CREDENTIALS` points at it),
@@ -324,7 +328,7 @@ number of pods (strategy `Recreate` for one, `RollingUpdate` for more; more than
 folders of the spec tree). `resources` (`cpu`, `memory`) and `data_size` take the place of `--cpu`, `--memory` and
 `--data-size`; `ingress` (`host`, `tls_issuer`, `class`) takes the place of `--host`, `--tls-issuer` and
 `--ingress-class`; `egress` (`true`, default `false`) takes the place of `--egress` (the flag next to it is refused; with the
-field `--egress-strict` and the other `--egress-*` options still apply; `--spec` is still needed). `image`, `port` and `env`
+field `--egress-strict` and the other `--egress-*` options still apply; `--spec` is still needed). `observability` (`otel`, `otel_endpoint`, `otel_content`, `events`; all off without it) takes the place of `--otel`, `--otel-endpoint`, `--otel-content` and `--events` (see [Events in the pod log](#events-in-the-pod-log) and [Traces in Tempo](#traces-in-tempo)). `image`, `port` and `env`
 take the place of `--image`, `--port` and `--env` (without `image`: `<registry>/<name>:<version>`
 with `[harness] registry` of the nearest `grauwolf.toml`; without `port`: 8080; `image` is an image reference such as `registry.example.com/reviewer:1.0`, without a URL scheme: a value starting with `https://` is refused at `/image`); the values of `env` go through the same checks.
 A flag for a setting the harness file sets is refused (`--image: the harness file sets `image`
@@ -470,7 +474,7 @@ one you built into your own registry:
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/grauwolf-builder:0.1.2"
+builder_image = "registry.example.com/grauwolf-builder:0.1.3"
 ```
 
 `grauwolf harness generate` and the studio's generate both read it. `registry` and `builder_image` are
@@ -519,6 +523,14 @@ $ grauwolf-k8-ops agent logs reviewer --events-only | jq -c '{event, path}'
 - Images built with an older grauwolf do not know `GRAUWOLF_EVENTS` and ignore it; build the image again.
 
 ### Traces in Tempo
+
+In a harness file the same settings are the group `observability` (ADR-0128, addendum H15), which the studio's harness inspector edits:
+
+```json
+"observability": { "otel": true, "otel_endpoint": "http://lgtm.lgtm.svc:4318", "otel_content": false, "events": true }
+```
+
+`otel` is `--otel`, `otel_endpoint` is `--otel-endpoint` (default `http://lgtm.lgtm.svc:4318`; an http(s) URL with a host), `otel_content` is `--otel-content` and `events` is `--events`. `otel_endpoint` and `otel_content` need `otel: true` (refused at `/observability/otel_endpoint` and `/observability/otel_content`). With `agent deploy --harness` a flag for a setting the file sets is refused (`--otel: the harness file sets `observability.otel` already; …`); `--otel-endpoint` and `--otel-content` without `--otel` (and without `otel` in the file) are refused. The egress policy of a harness with `egress: true` includes the collector.
 
 With `--otel` the pod exports its traces ([chapter 9](09-operations.md#opentelemetry), ADR-0049) over
 OTLP/HTTP. That is how you see in a Grafana Tempo which agent called which, and who the caller was:
@@ -797,6 +809,18 @@ $ grauwolf-k8-ops agent deny reviewer --from coordinator
 - **`agent callers <target> [--json]`** lists the IDs with their users, the agent each belongs to
   (`no such agent` for a dangling entry), whether the policy admits its namespace, and whether the policy
   `matches`, `differs` from what the callers ask for, or is `missing`.
+
+### The server token and user tokens
+
+- **`agent token rotate <agent>`** writes a new random server token (the next version in OpenBao). The agent reads
+  its token only when it starts, so the new one is in use after the next restart or deploy, and callers with the old
+  one are refused from then on. The token is not printed (`secret get <agent> server-token --reveal` reads it).
+- **`agent user add <agent> <user>`** gives a person a token for the agent's HTTP port (chapter 9, *User tokens*).
+  The token (`gw_` and 128 random bits) is **printed once**; the ConfigMap `grauwolf-users` keeps only its SHA-256.
+  A user that has a token is refused: remove it first. **`agent user list <agent>`** shows names only and
+  **`agent user remove <agent> <user>`** takes the user away. A running agent of a release that watches its users
+  file takes the change within seconds; an agent on an older image after its next restart or deploy. `agent deploy`
+  creates an empty map if there is none and never overwrites an existing one.
 
 ### The check of the calling spec
 

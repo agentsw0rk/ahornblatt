@@ -4,6 +4,8 @@ mod fetch;
 mod html;
 mod page;
 
-pub use fetch::{FETCH_TOOLS, FetchConfig, Resolver, SystemResolver, fetch_tool, fetch_tool_with};
+pub use fetch::{
+    FETCH_TOOLS, FetchConfig, HostHeaders, Resolver, SystemResolver, fetch_tool, fetch_tool_with,
+};
 pub use html::html_to_text;
 pub use page::{MAX_PAGE_BYTES, Page, Validators, fetch_page};

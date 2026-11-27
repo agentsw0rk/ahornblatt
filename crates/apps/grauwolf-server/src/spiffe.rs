@@ -79,7 +79,7 @@ impl Entries {
 
 /// What identifies the file's content: the resolved path (a ConfigMap update swaps the `..data`
 /// symlink, so the resolved path changes), modification time and size.
-fn fingerprint(path: &Path) -> Option<(PathBuf, SystemTime, u64)> {
+pub(crate) fn fingerprint(path: &Path) -> Option<(PathBuf, SystemTime, u64)> {
     let resolved = std::fs::canonicalize(path).ok()?;
     let meta = std::fs::metadata(&resolved).ok()?;
     Some((resolved, meta.modified().ok()?, meta.len()))

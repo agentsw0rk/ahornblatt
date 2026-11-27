@@ -268,6 +268,13 @@ A request with Anna's token automatically runs as `anna`: the `user_id` is set f
 the body names a different `user_id`, the service answers with `403`
 (`user_id does not match the token`). You can combine the shared token and the users file.
 
+**In a cluster** the users file is the ConfigMap `grauwolf-users` of the agent (key `users.json`, hashes only),
+mounted at `/etc/grauwolf/users` and named by `GRAUWOLF_USERS_FILE`. `grauwolf-k8-ops agent user add <agent> <user>`
+makes the token and prints it once, `agent user list` names the users, `agent user remove` takes one away
+(chapter 13). The service rereads the file every two seconds, so a user added or removed takes effect without a
+restart – from the release that has the watch on; an agent on an older image reads the file only when it starts, so
+the change takes effect after its next restart or deploy.
+
 ### What belongs to whom?
 
 - **Conversations** belong to the user: `conversation_id` `trip` from Anna and `trip` from Ben are
@@ -412,8 +419,8 @@ platform that builds many agents (with kaniko, say, with a time limit and no net
 registry) there is the **builder image**, `ghcr.io/agentsw0rk/grauwolf-builder:<version>`:
 
 ```bash
-docker build -f docker/builder.Dockerfile --build-arg GRAUWOLF_VERSION=0.1.2 \
-  -t grauwolf-builder:0.1.2 .
+docker build -f docker/builder.Dockerfile --build-arg GRAUWOLF_VERSION=0.1.3 \
+  -t grauwolf-builder:0.1.3 .
 ```
 
 It contains the Rust toolchain with `wasm32-unknown-unknown`, the `grauwolf` CLI, the grauwolf
@@ -426,8 +433,8 @@ An agent is built in two steps, neither needs a network:
 
 ```bash
 # 1. Generate the crate and its Dockerfile in the builder image (tool code is compiled here).
-docker run --rm -v "$PWD:/work" -w /work grauwolf-builder:0.1.2 \
-  grauwolf spec generate spec.json --dockerfile --out agent --builder-image grauwolf-builder:0.1.2
+docker run --rm -v "$PWD:/work" -w /work grauwolf-builder:0.1.3 \
+  grauwolf spec generate spec.json --dockerfile --out agent --builder-image grauwolf-builder:0.1.3
 # 2. Build the agent image; only the agent crate is compiled.
 docker build --network none agent
 ```
@@ -442,7 +449,7 @@ same version: the pre-built dependencies only fit the grauwolf sources of that v
 `Dockerfile` enforces it (the builder sets `GRAUWOLF_VERSION`; a mismatch fails the first build step
 with a message that names both versions; `--allow-builder-mismatch` leaves the guard out). A tool
 that drives the build can read both with `grauwolf version --json`:
-`{"version": "0.1.2", "builder_image": "ghcr.io/agentsw0rk/grauwolf-builder:0.1.2"}`. Keep the
+`{"version": "0.1.3", "builder_image": "ghcr.io/agentsw0rk/grauwolf-builder:0.1.3"}`. Keep the
 generated directory out of any other build context: it holds the crate, the `Dockerfile` and `app/`.
 
 ### What the workflow publishes

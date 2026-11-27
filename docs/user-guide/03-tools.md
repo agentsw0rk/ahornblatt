@@ -854,6 +854,29 @@ More built-in tools help agents that work through several steps. They are listed
 - `spec validate` reports a missing section (`MissingBuiltinSection`), an empty list
   (`EmptyAllowedHosts`) and entries that are not hosts (`InvalidAllowedHost`).
 
+### `fetch` with a token: `fetch.headers`
+
+A service that wants a token (Miro's REST API, say) gets it from the spec, not from the model:
+
+```json
+"fetch": {
+  "allowed_hosts": ["api.miro.com"],
+  "headers": { "api.miro.com": { "Authorization": "Bearer ${MIRO_TOKEN}" } }
+}
+```
+
+- Every key of `headers` must be an entry of `allowed_hosts`; the headers go to requests to hosts
+  that match it (exact or `*.domain`), and **only** to those – not to another host after a redirect.
+- `${NAME}` is read from the environment when the agent starts, so the token can come from OpenBao
+  ([chapter 12](12-credentials-from-openbao.md): `MIRO_TOKEN = "openbao:kv/agents/bot/miro#value"`);
+  a missing variable stops the start with `missing environment variable MIRO_TOKEN`.
+- The model never sees the header: it is not in the tool description, the result, events, logs or
+  traces. If the model sends a header of the same name, the spec's wins and the result says
+  `note: header Authorization set by the spec`.
+- `spec validate` reports a key that is not in `allowed_hosts` (`HeadersHostNotAllowed`), an invalid header name
+  (`InvalidHeaderName`) and an `Authorization` header for a host that also has `auth` below
+  (`AuthorizationHeaderWithAuth`).
+
 ### `fetch` with SPIFFE: `fetch.auth`
 
 Inside a cluster that runs SPIRE, internal services can check *which agent* calls them instead of

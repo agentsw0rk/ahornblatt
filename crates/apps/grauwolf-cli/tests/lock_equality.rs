@@ -2,8 +2,9 @@
 //! the same lockfile: a diamond, a sub-agent with a tool package and a git skill, against the
 //! test registry and the test git server.
 
+use grauwolf_test::TestDir;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use grauwolf_cli::Io;
 use grauwolf_git::testing::{TestGitServer, commit_files};
@@ -12,11 +13,9 @@ use serde_json::json;
 
 const SKILL: &str = "---\nname: haiku-writer\ndescription: Writes haiku\n---\nFive.";
 
-fn work(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("lock-equality-{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh working directory of its own in the system temp dir, removed when the guard drops.
+fn work(name: &str) -> TestDir {
+    TestDir::new(&format!("lock-equality-{name}"))
 }
 
 /// root -> {writer, reviewer}, writer -> reviewer (a diamond); the reviewer has a tool package,

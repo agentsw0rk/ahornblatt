@@ -91,6 +91,10 @@ pub struct AgentRow {
     pub ingress: Option<IngressRow>,
     /// The NetworkPolicy `grauwolf-egress` exists.
     pub egress_policy: bool,
+    /// Traces of the Deployment (`--otel`); `None` when off or without a Deployment.
+    pub tracing: Option<crate::workload::Tracing>,
+    /// The Deployment has the events on (`--events`).
+    pub events: bool,
     /// Who may call the agent, sorted by SPIFFE ID; empty without a `grauwolf-callers` map.
     pub callers: Vec<CallerRow>,
     /// Why `callers` could not be read (the list is empty then).
@@ -195,7 +199,9 @@ async fn agent_row(cluster: &Cluster, namespace: &Value) -> Result<Option<AgentR
         namespace: name.to_owned(),
         owner: owner_of(namespace),
         created: text(&namespace["metadata"]["creationTimestamp"]),
-        deployment: deployment.map(|deployment| deployment_row(&deployment, &pods)),
+        deployment: deployment
+            .as_ref()
+            .map(|deployment| deployment_row(deployment, &pods)),
         pods: pods.iter().map(pod_row).collect(),
         service_ports: service
             .iter()
@@ -219,6 +225,8 @@ async fn agent_row(cluster: &Cluster, namespace: &Value) -> Result<Option<AgentR
                 .is_some_and(|tls| !tls.is_empty()),
         }),
         egress_policy,
+        tracing: deployment.as_ref().and_then(crate::workload::tracing_of),
+        events: deployment.as_ref().is_some_and(crate::workload::events_of),
         callers: Vec::new(),
         callers_note: None,
     }))

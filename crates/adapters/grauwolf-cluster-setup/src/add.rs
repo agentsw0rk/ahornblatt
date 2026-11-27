@@ -121,7 +121,7 @@ pub fn owner_line(namespace: &str, action: &OwnerAction) -> String {
 }
 
 /// A random token of 32 bytes, hex encoded.
-fn random_token() -> Result<String, String> {
+pub(crate) fn random_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes)
         .map_err(|error| format!("cannot get random bytes for the server token: {error}"))?;

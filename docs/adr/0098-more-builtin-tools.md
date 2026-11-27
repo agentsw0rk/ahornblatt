@@ -54,3 +54,5 @@ and generated code, ADR-0050):
 - Live check (Ollama `qwen3.5:9b`): one run used `fetch` of https://example.com,
   `store_value`/`retrieve_value` and the todo tools together and answered correctly with `think: true`;
   with `think: false` the model announced the steps and made no tool call at all.
+
+Addendum (2026-11-24): `fetch.headers` – headers per allowed host with `${NAME}` placeholders, added by the host only to matching hosts and never shown to the model: see the addendum of [ADR-0110](0110-workload-identity-for-tools-and-credentials.md).

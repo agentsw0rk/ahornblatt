@@ -4,26 +4,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use grauwolf_config::VARIABLES;
+use grauwolf_config::{is_grauwolf_variable, is_read_directly, is_variable_name};
 use serde::Deserialize;
 
 /// Default interval after which mapped values are read again.
 pub const DEFAULT_REFRESH: Duration = Duration::from_secs(5 * 60);
-
-/// Variables that are read from the process environment directly (by the OpenTelemetry SDK,
-/// the shell tools, the credential sources themselves) and so cannot be mapped.
-const NOT_THROUGH_ENV: &[&str] = &[
-    "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "OTEL_EXPORTER_OTLP_HEADERS",
-    "CARGO",
-    "RUSTC",
-    "HOME",
-    "PATH",
-    "DOCKER_CONFIG",
-    "GRAUWOLF_CREDENTIALS",
-    "SPIFFE_ENDPOINT_SOCKET",
-    "SPIFFE_FETCH_TIMEOUT",
-];
 
 /// Where the value of one variable comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +114,16 @@ struct RawFile {
 }
 
 impl CredentialsConfig {
+    /// The mapped variables that are not grauwolf's own: they are only valid when the spec names
+    /// them (a `${NAME}` placeholder or `command.env`, ADR-0110 addendum).
+    pub fn spec_variables(&self) -> Vec<&str> {
+        self.variables
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !is_grauwolf_variable(name))
+            .collect()
+    }
+
     /// Parses the text of a `grauwolf.toml`; `None` if it has no `[credentials]` table. Relative
     /// file paths are resolved against `base`, the directory of the file.
     pub fn parse(text: &str, base: &Path) -> Result<Option<Self>, String> {
@@ -142,12 +137,12 @@ impl CredentialsConfig {
         };
         let mut variables = BTreeMap::new();
         for (name, source) in &raw.variables {
-            if !VARIABLES.iter().any(|variable| variable.name == name) {
+            if !is_variable_name(name) {
                 return Err(format!(
-                    "credentials.variables: {name} is not a variable grauwolf reads"
+                    "credentials.variables: '{name}' is not a valid variable name"
                 ));
             }
-            if NOT_THROUGH_ENV.contains(&name.as_str()) {
+            if is_read_directly(name) {
                 return Err(format!(
                     "credentials.variables: {name} is read from the process environment directly \
                      and cannot come from a credential source"
@@ -310,17 +305,33 @@ GIT_TOKEN           = "vault:github/token/reviewer#token"
     }
 
     #[test]
-    fn rejects_variables_grauwolf_does_not_read() {
-        let error = parse("[credentials.variables]\nMY_SECRET = \"file:/x\"\n").unwrap_err();
-        assert!(error.contains("MY_SECRET"), "{error}");
+    fn accepts_a_variable_the_spec_may_use() {
+        let config =
+            parse("[credentials.variables]\nMIRO_TOKEN = \"file:/x\"\nGIT_TOKEN = \"file:/y\"\n")
+                .unwrap()
+                .unwrap();
+        assert!(config.variables.contains_key("MIRO_TOKEN"));
+        // Only the variable grauwolf itself does not read is left for the spec to claim.
+        assert_eq!(config.spec_variables(), ["MIRO_TOKEN"]);
+    }
+
+    #[test]
+    fn rejects_names_that_are_no_environment_variables() {
+        for name in ["MY SECRET", "1TOKEN", "A-B", "A=B"] {
+            let text = format!("[credentials.variables]\n\"{name}\" = \"file:/x\"\n");
+            let error = parse(&text).unwrap_err();
+            assert!(error.contains("not a valid variable name"), "{error}");
+        }
     }
 
     #[test]
     fn rejects_variables_that_are_not_read_through_the_environment() {
         for name in [
             "OTEL_EXPORTER_OTLP_HEADERS",
+            "OTEL_SERVICE_NAME",
             "PATH",
             "SPIFFE_ENDPOINT_SOCKET",
+            "SPIFFE_SOMETHING_NEW",
         ] {
             let text = format!("[credentials.variables]\n{name} = \"file:/x\"\n");
             let error = parse(&text).unwrap_err();

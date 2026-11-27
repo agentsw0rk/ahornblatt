@@ -16,11 +16,17 @@ clap = { version = "4", features = ["derive"], optional = true }
 getrandom.workspace = true
 grauwolf-agent-deploy.workspace = true
 grauwolf-agent-tree.workspace = true
+grauwolf-config.workspace = true
 grauwolf-k8s.workspace = true
 grauwolf-openbao.workspace = true
 grauwolf-spec.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio = { workspace = true, features = ["time"] }
+
+[[test]]
+name = "secrets"
+required-features = ["testing"]
 
 [[test]]
 name = "grants"
@@ -40,6 +46,18 @@ required-features = ["testing"]
 
 [[test]]
 name = "doctor"
+required-features = ["testing"]
+
+[[test]]
+name = "server_token"
+required-features = ["testing"]
+
+[[test]]
+name = "test_call"
+required-features = ["testing"]
+
+[[test]]
+name = "users"
 required-features = ["testing"]
 
 [dev-dependencies]

@@ -134,6 +134,39 @@ const fn variable(name: &'static str, section: &'static str, meaning: &'static s
     }
 }
 
+/// Variables that are read from the process environment directly (by the OpenTelemetry SDK, the
+/// shell tools, the credential sources themselves) and so can never come from a credential
+/// source (ADR-0110). Besides these, every name starting with `SPIFFE_` or `OTEL_` is refused.
+pub const NOT_THROUGH_ENV: &[&str] = &[
+    "CARGO",
+    "RUSTC",
+    "HOME",
+    "PATH",
+    "DOCKER_CONFIG",
+    "GRAUWOLF_CREDENTIALS",
+];
+
+/// Whether a credential source must never supply `name`: it is read from the process environment
+/// directly (`NOT_THROUGH_ENV`, `SPIFFE_*`, `OTEL_*`).
+pub fn is_read_directly(name: &str) -> bool {
+    NOT_THROUGH_ENV.contains(&name) || name.starts_with("SPIFFE_") || name.starts_with("OTEL_")
+}
+
+/// Whether `name` can be an environment variable: letters, digits and `_`, not starting with a
+/// digit.
+pub fn is_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Whether `name` is one of the variables in [`VARIABLES`].
+pub fn is_grauwolf_variable(name: &str) -> bool {
+    VARIABLES.iter().any(|variable| variable.name == name)
+}
+
 /// Every environment variable grauwolf reads. The table in `docs/user-guide/reference-cli.md`
 /// lists the same names (a test checks it).
 pub const VARIABLES: &[Variable] = &[

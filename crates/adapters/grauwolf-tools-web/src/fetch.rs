@@ -39,6 +39,28 @@ pub struct FetchConfig {
     /// `https://`, with mTLS (the server's SPIFFE ID is checked) or a fresh JWT-SVID as
     /// `Authorization: Bearer`. Hosts without an entry get no identity.
     pub auth: Vec<(String, Arc<ClientAuth>)>,
+    /// Headers the host adds to requests to a matching host (`builtin_tools.fetch.headers`), in
+    /// the order of the spec. They are added on every hop for the host of that hop only, so a
+    /// redirect to another host does not carry them; the model never sees them.
+    pub headers: Vec<HostHeaders>,
+}
+
+/// Headers for the hosts matching `pattern` (exact or `*.domain`). `Debug` hides the values.
+#[derive(Clone, Default)]
+pub struct HostHeaders {
+    pub pattern: String,
+    /// `(name, value)`; a header of the model with the same name is replaced.
+    pub headers: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for HostHeaders {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("HostHeaders")
+            .field("pattern", &self.pattern)
+            .field("headers", &names)
+            .finish()
+    }
 }
 
 /// Port: resolves a host name to addresses (replaceable in tests).
@@ -145,6 +167,44 @@ impl FetchTool {
             .map(|(_, auth)| auth)
     }
 
+    /// `headers` of the model with the spec's headers for `host` applied (they win); the names
+    /// of the replaced model headers are added to `notes`.
+    fn with_spec_headers(
+        &self,
+        host: &str,
+        mut headers: HeaderMap,
+        notes: &mut Vec<String>,
+    ) -> Result<HeaderMap, ToolError> {
+        let host = host.to_ascii_lowercase();
+        for entry in self
+            .config
+            .headers
+            .iter()
+            .filter(|entry| host_matches(&entry.pattern, &host))
+        {
+            for (name, value) in &entry.headers {
+                let (name, value) = (
+                    reqwest::header::HeaderName::from_bytes(name.as_bytes()),
+                    reqwest::header::HeaderValue::from_str(value),
+                );
+                let (Ok(name), Ok(mut value)) = (name, value) else {
+                    return Err(Self::failure(format!(
+                        "a header the spec sets for '{host}' is not valid"
+                    )));
+                };
+                value.set_sensitive(true);
+                if headers.contains_key(&name) {
+                    let note = format!("note: header {name} set by the spec");
+                    if !notes.contains(&note) {
+                        notes.push(note);
+                    }
+                }
+                headers.insert(name, value);
+            }
+        }
+        Ok(headers)
+    }
+
     /// Checks scheme and host of `url` and returns the address to connect to.
     async fn check(&self, url: &Url) -> Result<(String, SocketAddr), ToolError> {
         match url.scheme() {
@@ -231,6 +291,7 @@ impl FetchTool {
             }
         }
         let mut body = args["body"].as_str().map(str::to_owned);
+        let mut notes = Vec::new();
         for _ in 0..=MAX_REDIRECTS {
             let (host, address) = self.check(&url).await?;
             let mut builder = reqwest::Client::builder()
@@ -265,9 +326,10 @@ impl FetchTool {
             let client = builder
                 .build()
                 .map_err(|error| Self::failure(error.to_string()))?;
+            let hop_headers = self.with_spec_headers(&host, headers.clone(), &mut notes)?;
             let mut request = client
                 .request(method.clone(), url.clone())
-                .headers(headers.clone());
+                .headers(hop_headers);
             if let Some(token) = bearer {
                 request = request.bearer_auth(token);
             }
@@ -301,7 +363,11 @@ impl FetchTool {
                 }
                 continue;
             }
-            return render(response).await;
+            let mut text = render(response).await?;
+            for note in &notes {
+                text.push_str(&format!("\n\n{note}"));
+            }
+            return Ok(text);
         }
         Err(Self::failure(format!(
             "too many redirects (more than {MAX_REDIRECTS})"
