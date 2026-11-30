@@ -50,7 +50,16 @@ fn is_excluded(path: &str) -> bool {
 #[test]
 fn the_domain_is_named_in_cname() {
     let cname = fs::read_to_string(root().join("CNAME")).expect("CNAME exists in the root");
-    assert_eq!(cname.trim(), "grauwolf.agentswork.de");
+    assert_eq!(cname.trim(), "grauwolf-info.agentswork.de");
+}
+
+#[test]
+fn pages_serves_the_files_as_they_are() {
+    // Without .nojekyll GitHub Pages runs Jekyll, which fails on the {{ … }} in the Markdown docs.
+    assert!(
+        root().join(".nojekyll").exists(),
+        ".nojekyll exists in the root"
+    );
 }
 
 #[test]

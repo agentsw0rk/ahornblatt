@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  🌐 <a href="https://grauwolf.agentswork.de">grauwolf.agentswork.de</a>
+  🌐 <a href="https://grauwolf-info.agentswork.de">grauwolf-info.agentswork.de</a>
 </p>
 
 <p align="center">
