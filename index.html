@@ -116,6 +116,8 @@
       .problem div { border-top: 2px solid var(--line-2); padding-top: 20px; }
       .problem h3 { font-size: 1.3rem; margin-bottom: 10px; }
       .problem p { color: var(--muted); }
+      .problem .solved { display: inline-block; margin-top: 12px; font-family: var(--mono); font-size: 0.82rem; color: var(--accent); text-decoration: none; }
+      .problem .solved:hover { text-decoration: underline; }
       .problem .n { font-family: var(--mono); color: var(--accent); font-size: 0.85rem; margin-bottom: 10px; }
 
       /* pillars */
@@ -208,13 +210,14 @@
         section { padding: 80px 0; }
         .hero-grid, .studio-grid, .how-grid, .install { grid-template-columns: 1fr; }
         .pillars { grid-template-columns: 1fr 1fr; }
-        .problem { grid-template-columns: 1fr; }
+        .problem { grid-template-columns: 1fr 1fr; }
         .steps { grid-template-columns: 1fr 1fr; }
         .caps { grid-template-columns: 1fr 1fr; }
         .nav ul li:not(:last-child) { display: none; }
       }
       @media (max-width: 700px) {
         .pillars { grid-template-columns: 1fr; }
+        .problem { grid-template-columns: 1fr; }
         .hero-art-d { display: none; }
         .hero-art-m { display: block; max-width: 360px; margin: 0 auto; }
       }
@@ -294,11 +297,14 @@
       <section class="alt" id="problem">
         <div class="wrap">
           <p class="eyebrow">The problem</p>
-          <h2>Agent prototypes rarely reach production safely</h2>
+          <h2>Agent prototypes rarely make it to production</h2>
           <div class="problem">
-            <div><p class="n">01</p><h3>Secrets in environment variables</h3><p>API keys and tokens sit in plain text next to the process, long-lived and easy to leak.</p></div>
-            <div><p class="n">02</p><h3>No identity, tools with full access</h3><p>Nobody can say which agent called what, and its tools run with the rights of the whole host.</p></div>
-            <div><p class="n">03</p><h3>No path from prototype to service</h3><p>The notebook that worked on a laptop has no route to a reviewed, deployed, observable workload.</p></div>
+            <div><p class="n">01</p><h3>A prototype has to be rewritten</h3><p>The notebook or script that worked on a laptop is not the service you deploy, so the work is done twice.</p><a class="solved" href="#pillar-spec">Solved by: One spec, two modes &rarr;</a></div>
+            <div><p class="n">02</p><h3>Secrets, identity and tool rights</h3><p>Keys sit in environment variables, agents have no identity, tools run with the rights of the whole host, and nobody knows on whose behalf an agent acts.</p><a class="solved" href="#pillar-trust">Solved by: Zero trust by default &rarr;</a></div>
+            <div><p class="n">03</p><h3>No repeatable path to a cluster</h3><p>Getting from a laptop to a running, reviewed workload is a manual, one-off effort.</p><a class="solved" href="#pillar-kubernetes">Solved by: Ships to Kubernetes &rarr;</a></div>
+            <div><p class="n">04</p><h3>Cooperation is glued together by hand</h3><p>Agents that should work together are wired up with custom code and ad-hoc calls.</p><a class="solved" href="#pillar-together">Solved by: Agents that work together &rarr;</a></div>
+            <div><p class="n">05</p><h3>A crash or an outage stops the run</h3><p>A crash loses the run, costs can run away, and one model outage halts everything.</p><a class="solved" href="#pillar-reliable">Solved by: Reliable in production &rarr;</a></div>
+            <div><p class="n">06</p><h3>Nobody sees what happened</h3><p>It stays unclear what the agent did, which tools it called and what it cost.</p><a class="solved" href="#pillar-observable">Solved by: Observable &rarr;</a></div>
           </div>
         </div>
       </section>
@@ -308,7 +314,7 @@
           <p class="eyebrow">What you get</p>
           <h2>What makes agents shippable</h2>
           <div class="pillars">
-            <article class="card pillar">
+            <article class="card pillar" id="pillar-spec">
               <svg viewBox="0 0 280 120" role="img" aria-label="One spec document branching into an interpreter and a compiled Rust crate">
                 <g fill="none" stroke-width="1.5">
                   <rect x="10" y="38" width="52" height="44" rx="8" fill="#0a0d10" stroke="#38414b" />
@@ -328,7 +334,7 @@
                 <li>Mermaid diagrams, and a builder agent that writes and repairs specs</li>
               </ul>
             </article>
-            <article class="card pillar">
+            <article class="card pillar" id="pillar-trust">
               <svg viewBox="0 0 280 120" role="img" aria-label="A shield with a lock around a sandboxed tool, a person who signs in, and a single allowed outbound connection">
                 <g fill="none" stroke-width="1.5">
                   <path d="M70 12l44 14v32c0 26-18 42-44 52C44 100 26 84 26 58V26z" fill="#0a0d10" stroke="#7fb9d4" stroke-width="2" />
@@ -353,7 +359,7 @@
                 <li>Tokens for the users of an agent, stored as hashes; grants for scheduled runs</li>
               </ul>
             </article>
-            <article class="card pillar">
+            <article class="card pillar" id="pillar-kubernetes">
               <svg viewBox="0 0 280 120" role="img" aria-label="A command deploys an agent pod in a cluster; two pods are linked by mutual TLS">
                 <g fill="none" stroke-width="1.5">
                   <rect x="4" y="6" width="272" height="108" rx="12" fill="#0a0d10" stroke="#38414b" stroke-dasharray="4 5" />
@@ -373,7 +379,7 @@
                 <li>Agents call each other over mTLS; callers are admitted explicitly</li>
               </ul>
             </article>
-            <article class="card pillar">
+            <article class="card pillar" id="pillar-together">
               <svg viewBox="0 0 280 120" role="img" aria-label="A coordinating agent calling a sub-agent, a fan-out over a list and a remote agent">
                 <g fill="none" stroke-width="1.5">
                   <rect x="10" y="38" width="70" height="44" rx="8" fill="#0a0d10" stroke="#7fb9d4" />
@@ -395,7 +401,7 @@
                 <li>MCP servers as tools, and your agent as an MCP server</li>
               </ul>
             </article>
-            <article class="card pillar">
+            <article class="card pillar" id="pillar-reliable">
               <svg viewBox="0 0 280 120" role="img" aria-label="A run of steps with checkpoints, a crash, and a resume that continues after the last checkpoint">
                 <g fill="none" stroke-width="1.5">
                   <path d="M20 66H260" stroke="#38414b" />
@@ -421,7 +427,7 @@
                 <li>Human approval before selected tools</li>
               </ul>
             </article>
-            <article class="card pillar">
+            <article class="card pillar" id="pillar-observable">
               <svg viewBox="0 0 280 120" role="img" aria-label="A trace across two agents: a coordinator span containing a reviewer span with a model call and a tool call">
                 <g fill="none" stroke-width="1.5">
                   <path d="M92 8v104" stroke="#272e36" />
