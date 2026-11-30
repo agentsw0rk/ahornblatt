@@ -12,6 +12,10 @@
 </p>
 
 <p align="center">
+  🌐 <a href="https://grauwolf.agentswork.de">grauwolf.agentswork.de</a>
+</p>
+
+<p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License"></a>
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/rust-1.85%2B-orange.svg" alt="Rust"></a>
   <a href="https://doc.rust-lang.org/edition-guide/"><img src="https://img.shields.io/badge/rust%20edition-2024-orange.svg" alt="Rust edition 2024"></a>
@@ -381,7 +385,7 @@ grauwolf = { git = "https://github.com/agentsw0rk/grauwolf", default-features = 
 | 📦 your agent | `docker/agent.Dockerfile` | a spec as a small service image (`--build-arg SPEC=… --target runtime`; distroless, port 8080, non-root) |
 
 CI builds them all; tags `v*` publish the first three for amd64 and arm64 (one multi-arch tag;
-private packages – pulling needs `docker login ghcr.io`). See
+public packages – pulling needs no login). See
 [chapter 9](docs/user-guide/09-operations.md#container-images).
 
 ### Generated crates

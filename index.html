@@ -1,0 +1,1115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="grauwolf: agents from a JSON spec, interpreted or compiled, from your laptop to a governed Kubernetes cluster. Pure Rust. Any model. Zero trust."
+    />
+    <title>grauwolf – Run with the pack. Trust no one.</title>
+    <link rel="icon" type="image/png" href="docs/assets/grauwolf-logo-dark.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600;700&amp;display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #071016;
+        --bg-2: #0c1820;
+        --panel: #101f29;
+        --panel-2: #132832;
+        --line: #24404d;
+        --line-strong: #386070;
+        --text: #ecf8fb;
+        --muted: #9db6c0;
+        --soft: #d0e3e8;
+        --cyan: #72e4ff;
+        --green: #6ff2b4;
+        --amber: #ffd166;
+        --red: #ff6b6b;
+        --shadow: 0 28px 90px rgba(0, 0, 0, 0.36);
+        --max: 1160px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background:
+          radial-gradient(circle at 16% 8%, rgba(114, 228, 255, 0.14), transparent 28rem),
+          radial-gradient(circle at 88% 6%, rgba(111, 242, 180, 0.1), transparent 24rem),
+          linear-gradient(180deg, #061016 0%, #09141b 44%, #081116 100%);
+        color: var(--text);
+        font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+        line-height: 1.6;
+      }
+
+      body::before {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        content: "";
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+        background-size: 44px 44px;
+        mask-image: linear-gradient(to bottom, black 0%, transparent 82%);
+      }
+
+      a {
+        color: inherit;
+      }
+
+      .shell {
+        width: min(var(--max), calc(100% - 40px));
+        margin: 0 auto;
+      }
+
+      .site-header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        border-bottom: 1px solid rgba(114, 228, 255, 0.12);
+        background: rgba(7, 16, 22, 0.84);
+        backdrop-filter: blur(18px);
+      }
+
+      .nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 68px;
+        gap: 24px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        text-decoration: none;
+      }
+
+      .brand-name {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.1;
+      }
+
+      .brand-name strong {
+        font-size: 1rem;
+        letter-spacing: 0;
+      }
+
+      .brand-name span {
+        color: var(--muted);
+        font-size: 0.78rem;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--soft);
+        font-size: 0.9rem;
+      }
+
+      .nav-links a {
+        border-radius: 8px;
+        padding: 9px 11px;
+        text-decoration: none;
+      }
+
+      .nav-links a:hover {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text);
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.02fr) minmax(360px, 0.98fr);
+        align-items: center;
+        gap: 40px;
+        min-height: min(700px, calc(100vh - 68px));
+        padding: 36px 0 32px;
+      }
+
+      .hero > * {
+        min-width: 0;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        max-width: 100%;
+        margin: 0 0 18px;
+        color: var(--green);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.83rem;
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+
+      .eyebrow::before {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 22px rgba(111, 242, 180, 0.8);
+        content: "";
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        line-height: 1.05;
+      }
+
+      h1 {
+        max-width: 850px;
+        font-size: clamp(2.8rem, 4.8vw, 4.5rem);
+        font-weight: 700;
+        overflow-wrap: anywhere;
+      }
+
+      .hero-copy {
+        max-width: 720px;
+        margin: 24px 0 0;
+        color: var(--soft);
+        font-size: clamp(1.08rem, 2vw, 1.28rem);
+      }
+
+      .install-stack {
+        display: inline-flex;
+        flex-direction: column;
+        gap: 10px;
+        max-width: 100%;
+        margin-top: 24px;
+      }
+
+      .install-callout {
+        display: inline-grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        max-width: 100%;
+        border: 1px solid rgba(114, 228, 255, 0.22);
+        border-radius: 8px;
+        background: rgba(6, 14, 20, 0.66);
+        box-shadow: 0 16px 46px rgba(0, 0, 0, 0.22);
+        overflow: hidden;
+      }
+
+      .install-callout span {
+        align-self: stretch;
+        display: inline-flex;
+        align-items: center;
+        box-sizing: border-box;
+        width: 124px;
+        border-right: 1px solid rgba(114, 228, 255, 0.16);
+        padding: 0 13px;
+        color: var(--green);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+
+      .install-callout code {
+        display: block;
+        min-width: 0;
+        width: 100%;
+        padding: 12px 14px;
+        color: var(--text);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: clamp(0.78rem, 2vw, 0.95rem);
+        overflow-x: auto;
+        white-space: nowrap;
+      }
+
+      .install-copy {
+        align-self: stretch;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 64px;
+        border-width: 0 0 0 1px;
+        border-color: rgba(114, 228, 255, 0.16);
+        border-radius: 0;
+        padding: 0 13px;
+        background: rgba(114, 228, 255, 0.08);
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+
+      .install-copy:hover {
+        background: rgba(114, 228, 255, 0.14);
+      }
+
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 34px;
+      }
+
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        padding: 0 16px;
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text);
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      .button.primary {
+        border-color: rgba(114, 228, 255, 0.72);
+        background: var(--cyan);
+        color: #061016;
+      }
+
+      .button:hover {
+        transform: translateY(-1px);
+      }
+
+      .terminal {
+        overflow: hidden;
+        min-width: 0;
+        border: 1px solid rgba(114, 228, 255, 0.24);
+        border-radius: 14px;
+        background: rgba(10, 22, 30, 0.94);
+        box-shadow: var(--shadow);
+      }
+
+      .terminal-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid rgba(114, 228, 255, 0.12);
+        padding: 13px 15px;
+        background: rgba(255, 255, 255, 0.035);
+      }
+
+      .lights {
+        display: flex;
+        gap: 7px;
+      }
+
+      .lights span {
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+      }
+
+      .lights span:nth-child(1) {
+        background: var(--red);
+      }
+
+      .lights span:nth-child(2) {
+        background: var(--amber);
+      }
+
+      .lights span:nth-child(3) {
+        background: var(--green);
+      }
+
+      .terminal-title {
+        color: var(--muted);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.77rem;
+      }
+
+      .terminal-body {
+        padding: 20px;
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.88rem;
+      }
+
+      .line {
+        display: block;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+
+      .prompt {
+        color: var(--green);
+      }
+
+      .cmd {
+        color: var(--text);
+      }
+
+      .out {
+        color: var(--cyan);
+      }
+
+      .dim {
+        color: var(--muted);
+      }
+
+      .terminal-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 18px;
+      }
+
+      .terminal-chip {
+        border: 1px solid rgba(114, 228, 255, 0.2);
+        border-radius: 8px;
+        padding: 10px;
+        color: var(--soft);
+        background: rgba(255, 255, 255, 0.035);
+      }
+
+      section {
+        padding: 76px 0;
+      }
+
+      .section-head {
+        display: grid;
+        grid-template-columns: minmax(0, 0.72fr) minmax(280px, 0.28fr);
+        align-items: end;
+        gap: 32px;
+        margin-bottom: 28px;
+      }
+
+      .section-kicker {
+        margin: 0 0 10px;
+        color: var(--cyan);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.82rem;
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+
+      h2 {
+        font-size: clamp(2rem, 4vw, 3.7rem);
+      }
+
+      .section-head p {
+        margin: 0;
+        color: var(--muted);
+      }
+
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .feature-card,
+      .workflow,
+      .trouble,
+      .reference-card {
+        border: 1px solid rgba(114, 228, 255, 0.16);
+        border-radius: 12px;
+        background: linear-gradient(180deg, rgba(16, 31, 41, 0.92), rgba(11, 22, 29, 0.9));
+        box-shadow: 0 16px 50px rgba(0, 0, 0, 0.17);
+      }
+
+      .feature-card {
+        min-height: 240px;
+        padding: 22px;
+      }
+
+      .feature-card h3 {
+        margin-bottom: 14px;
+        font-size: 1.24rem;
+      }
+
+      .feature-card p,
+      .workflow p,
+      .trouble p,
+      .reference-card p {
+        color: var(--muted);
+      }
+
+      .tag-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 18px;
+      }
+
+      .tag {
+        border: 1px solid rgba(114, 228, 255, 0.18);
+        border-radius: 999px;
+        padding: 5px 9px;
+        color: var(--soft);
+        background: rgba(255, 255, 255, 0.035);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.75rem;
+      }
+
+      .code-panel {
+        overflow: auto;
+        border: 1px solid rgba(114, 228, 255, 0.16);
+        border-radius: 12px;
+        background: #081219;
+      }
+
+      pre {
+        margin: 0;
+        padding: 20px;
+        color: var(--soft);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.87rem;
+        line-height: 1.7;
+      }
+
+      .copy-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid rgba(114, 228, 255, 0.14);
+        padding: 10px 12px;
+        color: var(--muted);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.78rem;
+      }
+
+      .copy-button {
+        border: 1px solid rgba(114, 228, 255, 0.28);
+        border-radius: 7px;
+        padding: 6px 9px;
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--cyan);
+        cursor: pointer;
+        font: inherit;
+      }
+
+      .input-table {
+        overflow: hidden;
+        border: 1px solid rgba(114, 228, 255, 0.16);
+        border-radius: 12px;
+      }
+
+      .budget-panel {
+        margin-top: 16px;
+      }
+
+      .budget-intro {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 16px;
+        align-items: end;
+        border-bottom: 1px solid rgba(114, 228, 255, 0.14);
+        padding: 16px;
+        background: rgba(114, 228, 255, 0.045);
+      }
+
+      .budget-intro strong {
+        display: block;
+        margin-bottom: 5px;
+        color: var(--text);
+        font-size: 1rem;
+      }
+
+      .budget-intro p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .budget-proof {
+        color: var(--green);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.82rem;
+        font-weight: 700;
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .budget-panel table {
+        font-size: 0.88rem;
+      }
+
+      .budget-panel th,
+      .budget-panel td {
+        padding: 12px;
+      }
+
+      .budget-panel td:nth-child(n + 2),
+      .budget-panel th:nth-child(n + 2) {
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .reduction {
+        color: var(--green);
+        font-weight: 700;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: rgba(16, 31, 41, 0.68);
+      }
+
+      th,
+      td {
+        border-bottom: 1px solid rgba(114, 228, 255, 0.12);
+        padding: 15px;
+        text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        color: var(--cyan);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.78rem;
+        text-transform: uppercase;
+      }
+
+      td {
+        color: var(--soft);
+      }
+
+      td code,
+      li code,
+      p code {
+        color: var(--green);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+      }
+
+      .split {
+        display: grid;
+        grid-template-columns: minmax(0, 0.42fr) minmax(0, 0.58fr);
+        gap: 18px;
+      }
+
+      .reference-card,
+      .workflow,
+      .trouble {
+        padding: 22px;
+      }
+
+      .reference-list,
+      .workflow-list,
+      .trouble-list {
+        display: grid;
+        gap: 14px;
+      }
+
+      .workflow {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 16px;
+      }
+
+      .step {
+        display: grid;
+        width: 36px;
+        height: 36px;
+        place-items: center;
+        border-radius: 9px;
+        background: rgba(114, 228, 255, 0.1);
+        color: var(--cyan);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-weight: 700;
+      }
+
+      ul {
+        margin: 12px 0 0;
+        padding-left: 20px;
+        color: var(--muted);
+      }
+
+      .footer {
+        border-top: 1px solid rgba(114, 228, 255, 0.12);
+        padding: 32px 0 44px;
+        color: var(--muted);
+      }
+
+      .footer-inner {
+        display: flex;
+        justify-content: space-between;
+        gap: 18px;
+      }
+
+      @media (max-width: 900px) {
+        .shell {
+          width: min(100% - 28px, var(--max));
+        }
+
+        .nav {
+          align-items: flex-start;
+          flex-direction: column;
+          padding: 14px 0;
+        }
+
+        .nav-links {
+          flex-wrap: wrap;
+          overflow-x: visible;
+          width: 100%;
+          padding-bottom: 4px;
+        }
+
+        .hero,
+        .section-head,
+        .split {
+          grid-template-columns: 1fr;
+        }
+
+        .hero {
+          min-height: auto;
+          padding-top: 40px;
+        }
+
+        .install-stack {
+          display: flex;
+          width: 100%;
+        }
+
+        .install-callout {
+          display: grid;
+          width: 100%;
+        }
+
+        .install-copy {
+          min-height: 44px;
+        }
+
+        .cards {
+          grid-template-columns: 1fr;
+        }
+
+      }
+
+      @media (max-width: 620px) {
+        h1 {
+          font-size: 3.1rem;
+        }
+
+        .terminal-grid {
+          grid-template-columns: 1fr;
+        }
+
+        th,
+        td {
+          display: block;
+          width: 100%;
+        }
+
+        th {
+          display: none;
+        }
+
+        tr {
+          display: block;
+          border-bottom: 1px solid rgba(114, 228, 255, 0.16);
+          padding: 10px 0;
+        }
+
+        td {
+          border: 0;
+          padding: 8px 14px;
+        }
+
+        .budget-panel td {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 12px;
+          align-items: center;
+        }
+
+        .budget-panel td::before {
+          content: attr(data-label);
+          color: var(--muted);
+          font-family: "JetBrains Mono", ui-monospace, monospace;
+          font-size: 0.72rem;
+          font-weight: 700;
+          text-transform: uppercase;
+        }
+
+        .budget-panel td:first-child {
+          display: block;
+        }
+
+        .budget-panel td:first-child::before {
+          display: block;
+          margin-bottom: 4px;
+        }
+
+        .budget-intro {
+          grid-template-columns: 1fr;
+          align-items: start;
+        }
+
+        .budget-proof {
+          text-align: left;
+          white-space: normal;
+        }
+
+        .footer-inner {
+          flex-direction: column;
+        }
+
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+
+      .brand img {
+        display: block;
+        height: 40px;
+        width: auto;
+      }
+
+      .card-list {
+        margin-top: 14px;
+      }
+
+      .card-list li {
+        margin-bottom: 4px;
+      }
+
+      .feature-card {
+        min-height: 0;
+      }
+
+      .badge {
+        display: inline-block;
+        margin-left: 8px;
+        border: 1px solid rgba(255, 209, 102, 0.5);
+        border-radius: 999px;
+        padding: 3px 9px;
+        color: var(--amber);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        vertical-align: middle;
+      }
+
+      .note {
+        margin: 14px 0 0;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+
+      .footer a {
+        color: var(--soft);
+      }
+
+      .nav-links {
+        flex-wrap: wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="shell nav">
+        <a class="brand" href="#top" aria-label="grauwolf home">
+          <img src="docs/assets/grauwolf-logo-dark.png" alt="grauwolf" />
+        </a>
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#quickstart">Quick start</a>
+          <a href="#features">Features</a>
+          <a href="#kubernetes">Kubernetes</a>
+          <a href="#cli">CLI</a>
+          <a href="#studio">Studio</a>
+          <a href="#docs">Docs</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero shell">
+        <div>
+          <p class="eyebrow">Rust · JSON spec · interpreter + codegen · Kubernetes</p>
+          <h1>Run with the pack. Trust no one.</h1>
+          <p class="hero-copy">
+            Pure Rust. Any model. Zero trust. Agents from a JSON spec – interpreted or compiled, from your laptop to a
+            governed Kubernetes cluster.
+          </p>
+          <div class="install-stack">
+            <div class="install-callout" aria-label="Run the grauwolf container image">
+              <span>Docker</span>
+              <code id="install-cli-code">docker run --rm ghcr.io/agentsw0rk/grauwolf:0.1.4 --help</code>
+              <button class="copy-button install-copy" data-copy="install-cli-code">Copy</button>
+            </div>
+            <div class="install-callout" aria-label="Install the grauwolf CLI from source">
+              <span>Cargo</span>
+              <code id="install-cargo-code">cargo install --git https://github.com/agentsw0rk/grauwolf/ grauwolf-cli</code>
+              <button class="copy-button install-copy" data-copy="install-cargo-code">Copy</button>
+            </div>
+          </div>
+          <div class="hero-actions">
+            <a class="button primary" href="#quickstart">Quick start</a>
+            <a class="button" href="https://github.com/agentsw0rk/grauwolf/">View on GitHub</a>
+          </div>
+        </div>
+
+        <div class="terminal" aria-label="grauwolf terminal example">
+          <div class="terminal-top">
+            <div class="lights" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="terminal-title">grauwolf</div>
+          </div>
+          <div class="terminal-body">
+            <span class="line"><span class="prompt">$</span> <span class="cmd">grauwolf spec validate examples/specs/calculator.json</span></span>
+            <span class="line out">examples/specs/calculator.json: valid</span>
+            <span class="line">&nbsp;</span>
+            <span class="line"><span class="prompt">$</span> <span class="cmd">grauwolf spec run assistant.json "What is the capital of France?"</span></span>
+            <span class="line dim"># interpreted: the same spec, run once</span>
+            <span class="line">&nbsp;</span>
+            <span class="line"><span class="prompt">$</span> <span class="cmd">grauwolf harness generate harnesses/reviewer.harness.json</span></span>
+            <span class="line dim"># crate, Dockerfile and app/ in build/reviewer/</span>
+            <span class="line">&nbsp;</span>
+            <span class="line"><span class="prompt">$</span> <span class="cmd">grauwolf-k8-ops agent deploy --harness harnesses/reviewer.harness.json</span></span>
+            <span class="line dim"># SPIFFE identity, mTLS port, callers, rollout and /health</span>
+            <span class="line">&nbsp;</span>
+            <div class="terminal-grid">
+              <div class="terminal-chip">Ollama · OpenAI</div>
+              <div class="terminal-chip">Anthropic · Gemini · Bedrock</div>
+              <div class="terminal-chip">WASM tools</div>
+              <div class="terminal-chip">MCP · A2A</div>
+              <div class="terminal-chip">SPIFFE · mTLS</div>
+              <div class="terminal-chip">OpenBao · OpenTelemetry</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="quickstart" class="shell">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Quick start</p>
+            <h2>Describe the agent. Run it. Ship it.</h2>
+          </div>
+          <p>One JSON spec runs in the interpreter, becomes a Rust crate, an HTTP service or a container image. Both modes behave the same.</p>
+        </div>
+        <div class="split">
+        <div class="code-panel">
+          <div class="copy-row">
+            <span>assistant.json</span>
+            <button class="copy-button" data-copy="spec-code">Copy</button>
+          </div>
+          <pre id="spec-code"><code>{
+  "spec_version": 1,
+  "name": "assistant",
+  "model": { "provider": "ollama", "id": "qwen3.5:9b" },
+  "system_prompt": "You are a helpful assistant. Answer briefly.",
+  "strategy": { "kind": "single_run" }
+}</code></pre>
+        </div>
+        <div class="code-panel">
+          <div class="copy-row">
+            <span>shell</span>
+            <button class="copy-button" data-copy="quickstart-code">Copy</button>
+          </div>
+          <pre id="quickstart-code"><code># describe the agent as a spec (assistant.json), then run it
+OLLAMA_HOST=localhost:11434 grauwolf spec run assistant.json "What is the capital of France?"
+
+# check a spec; errors come with JSON pointers
+grauwolf spec validate examples/specs/calculator.json
+
+# turn the same spec into a Rust crate with an HTTP service
+grauwolf spec generate assistant.json --out assistant --service --check
+cargo build --release --features service --manifest-path assistant/Cargo.toml
+
+# or a crate with a Dockerfile; the image builds offline FROM the builder image
+grauwolf spec generate assistant.json --dockerfile --out assistant-image
+docker build --network none -t assistant assistant-image</code></pre>
+        </div>
+        </div>
+        <p class="note">The container images on ghcr.io are public packages; pulling needs no login. The generated Dockerfile builds <code>FROM ghcr.io/agentsw0rk/grauwolf-builder</code> in the version of the CLI.</p>
+      </section>
+
+      <section id="features" class="shell">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Features</p>
+            <h2>One spec, a whole agent runtime.</h2>
+          </div>
+          <p>Everything below is implemented; the guides have the details.</p>
+        </div>
+        <div class="cards">
+          <article class="feature-card">
+            <h3>JSON spec, two modes</h3>
+            <p>Model, system prompt, types, tools and the flow as a graph. Interpreted directly or generated into a standalone, type-checked Rust crate; equivalence tests keep both the same.</p>
+            <div class="tag-row"><span class="tag">spec run</span><span class="tag">spec generate</span><span class="tag">--service</span><span class="tag">--dockerfile</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Graph flows and planners</h3>
+            <p>Nodes and typed edges, or ready-made strategies. LLM planner with critic, GOAP over typed facts, parallel branches with merges, decisions, sub-agents and <code>for_each</code>.</p>
+            <div class="tag-row"><span class="tag">react</span><span class="tag">verified</span><span class="tag">chat</span><span class="tag">GOAP</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Any model</h3>
+            <p>Ollama, OpenAI and compatible services, Anthropic, Gemini and Amazon Bedrock, with fallback models and multimodal input.</p>
+            <div class="tag-row"><span class="tag">Ollama</span><span class="tag">OpenAI</span><span class="tag">Anthropic</span><span class="tag">Gemini</span><span class="tag">Bedrock</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Sandboxed tools</h3>
+            <p>Tool code from specs is compiled to WASM and runs in a sandbox. Signed tool packages from OCI or git, a tool catalog, skills and built-in tools.</p>
+            <div class="tag-row"><span class="tag">WASM</span><span class="tag">OCI</span><span class="tag">git</span><span class="tag">catalog</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>MCP and A2A</h3>
+            <p>An agent becomes an MCP server for Claude Desktop or your IDE, calls MCP servers, and talks to other agents over Agent2Agent.</p>
+            <div class="tag-row"><span class="tag">MCP</span><span class="tag">A2A</span><span class="tag">HTTP service</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Knowledge and memory</h3>
+            <p>RAG over documents and web pages, long-term memory, pgvector, conversations. Checkpoints, resume after a crash, budgets and retries.</p>
+            <div class="tag-row"><span class="tag">RAG</span><span class="tag">memory</span><span class="tag">checkpoints</span><span class="tag">budgets</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Observability</h3>
+            <p>Events as JSON lines, OpenTelemetry with the GenAI conventions (one trace across agents), token usage and cost, human approval before selected tools.</p>
+            <div class="tag-row"><span class="tag">OpenTelemetry</span><span class="tag">events</span><span class="tag">approvals</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Zero trust by design</h3>
+            <p>Pure Rust, a domain core without I/O, sandboxed tool code, an egress list derived from the specs, credentials from a secret broker instead of the environment.</p>
+            <div class="tag-row"><span class="tag">egress list</span><span class="tag">OpenBao</span><span class="tag">sandbox</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Harnesses</h3>
+            <p>A <code>.harness.json</code> names a root spec and how its agent tree is shipped: a project with crate, Dockerfile and config per harness.</p>
+            <div class="tag-row"><span class="tag">harness generate</span><span class="tag">agent tree</span></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="kubernetes" class="shell">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Kubernetes</p>
+            <h2>A governed cluster, not a trust fall.</h2>
+          </div>
+          <p><code>grauwolf-k8-ops</code> sets up identity, secrets and policy around every agent you deploy.</p>
+        </div>
+        <div class="cards" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+          <article class="feature-card">
+            <h3>Workload identity</h3>
+            <p>Every agent gets a SPIFFE identity from SPIRE. Calls between agents run over mTLS, and callers are admitted explicitly.</p>
+            <div class="tag-row"><span class="tag">SPIFFE</span><span class="tag">SPIRE</span><span class="tag">mTLS</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Secrets</h3>
+            <p>Agents log in to OpenBao with their SVID and read their credentials from KV; the tool itself works with a restricted token.</p>
+            <div class="tag-row"><span class="tag">OpenBao</span><span class="tag">KV v2</span><span class="tag">Transit</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Callers and grants</h3>
+            <p>Allow one agent to call another, give users tokens, act on behalf of people with delegated tokens and grants for scheduled runs.</p>
+            <div class="tag-row"><span class="tag">agent allow</span><span class="tag">identity</span><span class="tag">schedule</span></div>
+          </article>
+          <article class="feature-card">
+            <h3>Doctor and harnesses</h3>
+            <p><code>doctor</code> checks the prerequisites and names the next step. Deploy from a harness file, build its image in the cluster with Kaniko, or render the objects without deploying.</p>
+            <div class="tag-row"><span class="tag">doctor</span><span class="tag">agent deploy --harness</span><span class="tag">--render</span></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="cli" class="shell">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">CLI</p>
+            <h2>Three programs, one for each job.</h2>
+          </div>
+          <p>Pick the lean program that fits: runtime, tool authoring or cluster operations.</p>
+        </div>
+        <div class="cards">
+          <article class="reference-card"><h3><code>grauwolf</code></h3><p>The full runtime: run, serve, generate and inspect agents.</p><ul class="card-list"><li><code>spec validate | run | chat | serve | mcp</code></li><li><code>spec generate | build | egress | graph | create</code></li><li><code>harness generate</code></li><li><code>tools pack | push | pull | lock</code></li><li><code>login | call | credentials check</code></li></ul></article>
+          <article class="reference-card"><h3><code>grauwolf-tools</code></h3><p>For tool authors and CI: build, check, pack, sign and push WASM tools, without the agent runtime.</p><ul class="card-list"><li><code>new | validate | build</code></li><li><code>pack | push | pull | inspect</code></li><li><code>lock | keygen | catalog</code></li></ul></article>
+          <article class="reference-card"><h3><code>grauwolf-k8-ops</code></h3><p>For operators: SPIRE, OpenBao, agents and the identity service on Kubernetes.</p><ul class="card-list"><li><code>doctor | oidc install | openbao setup</code></li><li><code>agent add | deploy | status | logs</code></li><li><code>agent allow | deny | user add</code></li><li><code>identity install</code></li></ul></article>
+        </div>
+      </section>
+
+      <section id="studio" class="shell">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">grauwolf studio</p>
+            <h2>Edit specs on a canvas.</h2>
+          </div>
+          <p>A visual editor for specs, with run panel, harness view and deployment setup.</p>
+        </div>
+        <div class="reference-card">
+          <h3>grauwolf studio <span class="badge">Enterprise</span></h3>
+          <p>One binary serves a Rust API and a canvas that edits the spec JSON of local workspaces: overview of the agent with its tools, MCP servers and knowledge, the flow with typed ports, validation at the node, and runs with streamed output and approvals. It can also run as a pod in your cluster. grauwolf studio is not part of the open source distribution.</p>
+        </div>
+      </section>
+
+      <section id="docs" class="shell">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Docs</p>
+            <h2>Read on.</h2>
+          </div>
+          <p>The guides, decisions and example specs live in the repository.</p>
+        </div>
+        <div class="links">
+          <a class="button" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/user-guide/README.md">User guide</a>
+          <a class="button" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/developer-guide/README.md">Developer guide</a>
+          <a class="button" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/handbuch/README.md">Handbuch (German)</a>
+          <a class="button" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/entwickler/README.md">Entwickler (German)</a>
+          <a class="button" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/adr/README.md">ADRs</a>
+          <a class="button" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/features/README.md">Feature catalog</a>
+          <a class="button" href="https://github.com/agentsw0rk/grauwolf/tree/main/examples/specs/">Example specs</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="shell footer-inner">
+        <span>grauwolf · Apache-2.0</span>
+        <span>
+          <a href="https://github.com/agentsw0rk/grauwolf/">GitHub</a> ·
+          <a href="https://github.com/agentsw0rk/grauwolf/releases/tag/v0.1.4">Release 0.1.4</a>
+        </span>
+      </div>
+    </footer>
+
+    <script>
+      for (const button of document.querySelectorAll("[data-copy]")) {
+        button.addEventListener("click", async () => {
+          const target = document.getElementById(button.dataset.copy);
+          const text = target ? target.innerText : "";
+          try {
+            await navigator.clipboard.writeText(text);
+            const original = button.textContent;
+            button.textContent = "Copied";
+            setTimeout(() => {
+              button.textContent = original;
+            }, 1400);
+          } catch {
+            button.textContent = "Select text";
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

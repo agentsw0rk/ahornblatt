@@ -361,14 +361,14 @@ Bei jedem Push auf `main` und jeder Pull Request baut der Workflow das CLI-Image
 
 Bei einem Tag `v<version>` (der Tag muss der Version in `Cargo.toml` entsprechen) pusht der Workflow zusätzlich nach `ghcr.io/agentsw0rk`, authentifiziert mit dem `GITHUB_TOKEN` (`packages: write`): das CLI-Image `grauwolf`, das Tool-Programm `grauwolf-tools` und das Builder-Image `grauwolf-builder`, jeweils nativ für `linux/amd64` und `linux/arm64` gebaut. Jede Architektur wird einzeln gepusht und über ihren Digest identifiziert; ein letzter Job führt die beiden Digests zu einem Multi-Arch-Tag zusammen (`docker buildx imagetools create`): `:<version>`, und `:latest` für das CLI und das Tools-Image (nicht für den Builder, der immer zum CLI passen muss, das ihn erzeugt). Alle Images tragen die Labels `org.opencontainers.image.source`, `.version` und `.revision`. Agenten-Images hängen von deiner eigenen Spec ab und werden nicht veröffentlicht; baue sie mit den oben genannten Dockerfiles.
 
-Die Pakete sind **privat**. Zum Pullen meldest du dich mit einem persönlichen Access Token an, das `read:packages` hat:
+Die Pakete sind **öffentlich**: Zum Pullen ist kein `docker login` nötig, und ein Kubernetes-Cluster, der diese Images baut oder betreibt, braucht dafür kein Image-Pull-Secret:
 
 ```bash
-echo "$TOKEN" | docker login ghcr.io -u <github-user> --password-stdin
 docker pull ghcr.io/agentsw0rk/grauwolf-builder:<version>
 ```
 
-Ein Kubernetes-Cluster, der diese Images baut oder betreibt (etwa AgentWeavers), braucht ein **Image-Pull-Secret**: `kubectl create secret docker-registry ghcr --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>`, referenziert von Pod oder Service-Account. Native arm64-Runner sind für öffentliche Repositorys kostenlos; für ein privates Repository brauchen sie womöglich einen GitHub-Plan mit arm64-Runnern (größere Runner), sonst warten die `arm64`-Jobs auf einen Runner, der nie kommt. Deshalb laufen sie nur bei Tags und manuellen Läufen; Pushes und Pull Requests bauen amd64. Wie man ein Release schneidet, beschreibt das [Entwicklerhandbuch](../entwickler/02-entwicklungsumgebung.md#210-ein-release-schneiden).
+Ein Pull-Secret braucht nur deine eigene private Registry (etwa für Agenten-Images).
+Native arm64-Runner sind für öffentliche Repositorys kostenlos; für ein privates Repository brauchen sie womöglich einen GitHub-Plan mit arm64-Runnern (größere Runner), sonst warten die `arm64`-Jobs auf einen Runner, der nie kommt. Deshalb laufen sie nur bei Tags und manuellen Läufen; Pushes und Pull Requests bauen amd64. Wie man ein Release schneidet, beschreibt das [Entwicklerhandbuch](../entwickler/02-entwicklungsumgebung.md#210-ein-release-schneiden).
 
 ## Freigaben: ein Mensch entscheidet
 

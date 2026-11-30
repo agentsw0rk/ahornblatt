@@ -999,13 +999,3 @@ pub async fn undeploy(
     .await?;
     Ok(())
 }
-
-/// Whether the Deployment of `agent` exists, for `agent remove`'s list.
-pub async fn is_deployed(cluster: &Cluster, namespace: &str, agent: &str) -> bool {
-    matches!(
-        cluster
-            .get(&kinds::DEPLOYMENT, Some(namespace), agent)
-            .await,
-        Ok(Some(_))
-    )
-}

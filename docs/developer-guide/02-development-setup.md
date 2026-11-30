@@ -392,6 +392,8 @@ Public items need doc comments. So far this is only enforced in `grauwolf-codege
 Only the owner cuts a release and sets the tag; a release is a tag `v<version>` on `main`. Images
 (`.github/workflows/images.yml`, ADR-0096) are published only from a tag. In the private repository `scripts/release.sh <version>` runs the whole procedure (bump, notes, check, export, tag, images, studio) step by step; it is not part of the public tree. Between releases, the private `scripts/studio-update.sh` pulls main, rebuilds `grauwolf-k8-ops` and the studio image (tag version plus git short sha) and deploys it.
 
+The project website is `index.html` plus `CNAME` in the repository root. GitHub Pages of the public repository serves it (Settings -> Pages: branch `main`, folder `/`), and every export updates it; `xtask/tests/site.rs` checks that its links point to existing public paths.
+
 1. **Bump the version** in `[workspace.package]` of `Cargo.toml` (every crate inherits it) and run
    `cargo check --workspace` so that `Cargo.lock` follows. The version is the contract between the
    CLI, the builder image and generated crates: the builder's `GRAUWOLF_VERSION` must equal the

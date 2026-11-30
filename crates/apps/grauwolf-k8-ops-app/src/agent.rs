@@ -4,6 +4,7 @@
 use grauwolf_agent_deploy::owner::{OwnerAction, owner_patch};
 use grauwolf_cluster_setup::add::{self, AddRequest, owner_line};
 pub use grauwolf_cluster_setup::agent::*;
+use grauwolf_cluster_setup::remove;
 use grauwolf_k8s::{Cluster, kinds};
 use serde_json::{Value, json};
 
@@ -479,104 +480,47 @@ async fn remove(
     purge_secrets: bool,
     yes: bool,
 ) -> Result<(), String> {
-    validate_name(agent)?;
-    let settings = &services.settings;
-    let bao = services.admin()?;
-    let namespace = find_namespace(&services.cluster, agent).await?;
-    let role = role_name(agent);
-    let role_exists = bao
-        .read_jwt_role(&settings.jwt_mount, &role)
-        .await
-        .map_err(|error| error.to_string())?
-        .is_some();
-    let policy_exists = bao
-        .read_policy(&role)
-        .await
-        .map_err(|error| error.to_string())?
-        .is_some();
-    let secrets = bao
-        .kv_list(&settings.kv_mount, &kv_prefix(agent))
-        .await
-        .map_err(|error| error.to_string())?;
-    // The agents that allow this one to call them keep an entry that would dangle.
-    let allowing = match &namespace {
-        Some(namespace) => callers::allowing(&services.cluster, agent, namespace).await?,
-        None => Vec::new(),
-    };
-    if namespace.is_none() && !role_exists && !policy_exists && secrets.is_empty() {
-        return Err(format!("agent {agent} not found"));
-    }
+    let plan = remove::plan(services, agent).await?;
 
     io.line(&format!("agent {agent} will be removed:"));
-    if let Some(namespace) = &namespace {
+    if let Some(namespace) = &plan.namespace {
         io.line(&format!("  namespace {namespace} with everything in it"));
-        if deploy::is_deployed(&services.cluster, namespace, agent).await {
+        if plan.deployed {
             io.line("    including the deployed agent (Deployment, Service, Ingress, data volume)");
         }
-        for (other, other_ns) in &allowing {
+        for (other, other_ns) in &plan.allowing {
             io.line(&format!(
                 "  its entry in the callers of {other} (namespace {other_ns}) and the NetworkPolicy there"
             ));
         }
     }
-    if role_exists {
+    if plan.role_exists {
         io.line(&format!(
-            "  OpenBao role auth/{}/role/{role}",
-            settings.jwt_mount
+            "  OpenBao role auth/{}/role/{}",
+            plan.jwt_mount, plan.role
         ));
     }
-    if policy_exists {
-        io.line(&format!("  OpenBao policy {role}"));
+    if plan.policy_exists {
+        io.line(&format!("  OpenBao policy {}", plan.role));
     }
     if purge_secrets {
         io.line(&format!(
-            "  {} secret(s) under {}/{}/ (all versions)",
-            secrets.len(),
-            settings.kv_mount,
-            kv_prefix(agent)
+            "  {} secret(s) under {} (all versions)",
+            plan.secrets.len(),
+            plan.secrets_path
         ));
-    } else if !secrets.is_empty() {
+    } else if !plan.secrets.is_empty() {
         io.line(&format!(
-            "  kept: {} secret(s) under {}/{}/ (use --purge-secrets to delete them)",
-            secrets.len(),
-            settings.kv_mount,
-            kv_prefix(agent)
+            "  kept: {} secret(s) under {} (use --purge-secrets to delete them)",
+            plan.secrets.len(),
+            plan.secrets_path
         ));
     }
     if !yes && !io.confirm() {
         return Err("cancelled, nothing was removed".to_owned());
     }
 
-    if let Some(namespace) = &namespace {
-        services
-            .cluster
-            .delete(&kinds::NAMESPACE, None, namespace)
-            .await
-            .map_err(|error| format!("namespace {namespace}: {error}"))?;
-        io.line(&format!("namespace {namespace}: deleted"));
-        for (other, other_ns) in &allowing {
-            callers::forget(&services.cluster, io, (agent, namespace), (other, other_ns)).await?;
-        }
-    }
-    if role_exists {
-        bao.delete_jwt_role(&settings.jwt_mount, &role)
-            .await
-            .map_err(|error| format!("OpenBao role {role}: {error}"))?;
-        io.line(&format!("OpenBao role {role}: deleted"));
-    }
-    if policy_exists {
-        bao.delete_policy(&role)
-            .await
-            .map_err(|error| format!("OpenBao policy {role}: {error}"))?;
-        io.line(&format!("OpenBao policy {role}: deleted"));
-    }
-    if purge_secrets {
-        let removed = bao
-            .kv_delete_tree(&settings.kv_mount, &kv_prefix(agent))
-            .await
-            .map_err(|error| format!("secrets of {agent}: {error}"))?;
-        io.line(&format!("secrets of {agent}: {} deleted", removed.len()));
-    }
+    remove::execute(services, &plan, purge_secrets, |step| io.line(&step.line)).await?;
     Ok(())
 }
 

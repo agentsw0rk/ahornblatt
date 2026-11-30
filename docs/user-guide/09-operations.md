@@ -473,17 +473,14 @@ identified by its digest; a last job merges the two digests into one multi-arch 
 `org.opencontainers.image.source`, `.version` and `.revision`. Agent images depend on your own spec
 and are not published; build them with the Dockerfiles above.
 
-The packages are **private**. To pull them, log in with a personal access token that has
-`read:packages`:
+The packages are **public**: pulling needs no `docker login`, and a Kubernetes cluster that builds or
+runs these images needs no image pull secret for them:
 
 ```bash
-echo "$TOKEN" | docker login ghcr.io -u <github-user> --password-stdin
 docker pull ghcr.io/agentsw0rk/grauwolf-builder:<version>
 ```
 
-A Kubernetes cluster that builds or runs these images (AgentWeaver's, for example) needs an **image
-pull secret**: `kubectl create secret docker-registry ghcr --docker-server=ghcr.io
---docker-username=<user> --docker-password=<token>`, referenced from the pod or service account.
+A pull secret is only needed for your own private registry (agent images, for example).
 Native arm64 runners are free for public repositories; for a private repository they may need a
 GitHub plan with arm64 runners (larger runners), otherwise the `arm64` jobs wait for a runner that
 never comes; they therefore run only on tags and manual runs, pushes and pull requests build amd64. Cutting a release is described in the

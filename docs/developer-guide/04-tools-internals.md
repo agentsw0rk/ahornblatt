@@ -855,7 +855,7 @@ the default catalog of the package's registry. `push` adds by default (`--no-cat
 **`new`.** `grauwolf-tools-app/templates/` holds the files of the scaffold (`{{name}}`, `{{tool}}`,
 `{{crate}}` are replaced): the manifest, the example tool, a test crate (`Cargo.toml.template`,
 `tests/support/build.rs` wraps each code body in a block in `OUT_DIR`, `tests/<tool>.rs` `include!`s it as
-a function body), README, `.gitignore` and the workflow for the `grauwolf-tools` image (which has
+a function body; its `Cargo.toml` has an empty `[workspace]` table, so the package builds on its own even inside another Cargo workspace), README, `.gitignore` and the workflow for the `grauwolf-tools` image (which has
 `git` since ADR-0124, for `checkout_of` and `SOURCE_DATE_EPOCH` in CI). Tests:
 `grauwolf-tools-app/tests/new.rs` (the slow one packs the scaffold and runs its `cargo test
 --offline`).

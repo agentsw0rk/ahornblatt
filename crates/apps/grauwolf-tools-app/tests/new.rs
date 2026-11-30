@@ -87,6 +87,23 @@ fn new_refuses_bad_names_and_a_folder_that_is_not_empty() {
 }
 
 #[test]
+#[ignore = "slow: runs the scaffold's cargo test inside another Cargo workspace"]
+fn a_new_package_inside_another_cargo_workspace_still_tests_on_its_own() {
+    let dir = work("in-workspace");
+    std::fs::write(dir.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
+    let sub = dir.join("tools");
+    std::fs::create_dir_all(&sub).unwrap();
+    assert!(tools(&["new", "greetings"], &sub).status.success());
+    let tested = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["test", "--offline"])
+        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .current_dir(sub.join("greetings"))
+        .output()
+        .unwrap();
+    assert!(tested.status.success(), "{tested:?}");
+}
+
+#[test]
 #[ignore = "slow: builds the scaffolded tool for WASM and runs its cargo test"]
 fn a_new_package_builds_packs_and_passes_its_test() {
     let dir = work("pack");

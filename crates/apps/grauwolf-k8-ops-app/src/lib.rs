@@ -133,5 +133,7 @@ pub fn check_job(
     variables: &[String],
     timeout: u64,
 ) -> serde_json::Value {
-    check::job_object(name, namespace, agent, image, variables, timeout)
+    grauwolf_cluster_setup::credentials_check::job_object(
+        name, namespace, agent, image, variables, timeout,
+    )
 }
