@@ -454,7 +454,8 @@ generated directory out of any other build context: it holds the crate, the `Doc
 
 ### What the workflow publishes
 
-On every push to `main` and every pull request, the workflow builds the CLI image and the agent
+The workflow runs on tags `v*` and when started by hand (`workflow_dispatch`), not on pushes or pull
+requests. It builds the CLI image and the agent
 image for the `echo` spec (both targets) for `linux/amd64`, runs `grauwolf --version`, starts the
 agent and checks `/health` and the agent card. A second job builds the builder image **once per
 architecture on a native runner** (`ubuntu-24.04` for amd64, `ubuntu-24.04-arm` for arm64, no
@@ -483,7 +484,7 @@ docker pull ghcr.io/agentsw0rk/grauwolf-builder:<version>
 A pull secret is only needed for your own private registry (agent images, for example).
 Native arm64 runners are free for public repositories; for a private repository they may need a
 GitHub plan with arm64 runners (larger runners), otherwise the `arm64` jobs wait for a runner that
-never comes; they therefore run only on tags and manual runs, pushes and pull requests build amd64. Cutting a release is described in the
+never comes. Cutting a release is described in the
 [developer guide](../developer-guide/02-development-setup.md#210-cutting-a-release).
 
 ## Approvals: a human decides

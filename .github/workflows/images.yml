@@ -1,19 +1,18 @@
 # Runs only in the public repository agentsw0rk/grauwolf: the images are built from the public tree
 # only. The private repository holds code (grauwolf studio) that must never enter an image, and the
 # Dockerfiles copy the whole tree. Every other job depends on `version`, so it is skipped with it.
-# Container images (ADR-0096): build and smoke-test on every push to main and every pull request
-# (amd64; arm64 too on tags and manual runs).
+# Container images (ADR-0096): built only on tags `v*` and by hand (workflow_dispatch), not on
+# pushes to main or pull requests (owner's decision 2026-11-30: a push that changes only the website
+# or the docs must not cost a 30-minute image build).
 # On tags `v*` the CLI image, the grauwolf-tools image and the builder image are built for amd64 on
 # `ubuntu-24.04` and for arm64 on the native `ubuntu-24.04-arm` runner (no QEMU), pushed per
-# architecture by digest and merged into one multi-arch tag on ghcr.io (private packages; the
+# architecture by digest and merged into one multi-arch tag on ghcr.io (public packages; the
 # owner sets the tag himself, see the release procedure in the developer guide).
 name: images
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
