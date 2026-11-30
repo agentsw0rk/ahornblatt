@@ -434,6 +434,11 @@ edge: the caller's agent shows a red marker, and hovering it says why.
   last deploy reported.
 - **Remove**: **Delete** on the selected edge, the *Remove A2A call* button, or right-click the edge for
   *Remove A2A call* – one undo step.
+- **Call grants in the cluster**: the same menu also has *Allow call in cluster* when both agents are deployed and the caller
+  may not call the target yet, and *Deny call in cluster* when it may because somebody allowed it by hand. A call that
+  the `harness:` reference grants automatically shows *Call granted automatically in cluster* instead of a deny: every deploy
+  of the caller grants it again, so remove the A2A call to withdraw it. Both ask first, as in the cluster list (see
+  *Callers by hand* in the Kubernetes section).
 
 **New harness** (the Harness menu, the Harness section of a spec's inspector, command *New harness…*) asks
 for the root spec – a spec of the workspace – and a name, suggested from the spec's name as a DNS
@@ -571,7 +576,7 @@ this workspace it belongs to), **Namespace**, **Owner** (*this project*, another
 starts, red when a pod crashes), **Pods** (one line per pod, e.g. `acme-656c964f97-cnf45: Running, 0 restarts`, the
 waiting reason such as `CrashLoopBackOff` in red), **Callers** (who may call the agent: the count and the first names – the agent's name when the caller is an agent of the
 cluster, else the user; the tooltip has the SPIFFE IDs and whether a harness's deploy granted the entry automatically or it
-was made by hand with `agent allow`; the expanded row lists them in full), **Ingress** (a link, `https` when it has TLS),
+was made by hand with `agent allow`; the expanded row lists them in full and lets you change them, see *Callers by hand* below), **Ingress** (a link, `https` when it has TLS),
 **Age** and the **Actions**. The list is read again every 10 seconds while the tab is shown, and with *Refresh*; *only this workspace* shows
 just the agents of this project. **Logs** expands the row: the last 500 lines of a pod (a select when there are several),
 *Follow* streams new lines, *Previous container* shows the log before a restart. A select above the log filters the JSON event lines of an agent deployed with events (`agent logs --events-only`): *all lines*, *events only* or *hide events*; events show as one line with the name and the key fields (path, tool, input or output, tokens), a click shows the whole event. The agent's cell has the chips *traces* (the title names the collector and whether contents are recorded) and *events* for what its Deployment has switched on – also for an agent deployed with the CLI. For an agent of one of your harnesses the
@@ -580,6 +585,17 @@ deploy of that harness; the pipeline bar's Deploy shows the tab with the row exp
 or crashes.
 
 **Secrets.** Below *Environment* the Container group has **Secrets (OpenBao)**: the agent's secrets with their key, the variable they are mapped to, the version and the time of the last write – never a value. **Add secret** takes a key, a variable (suggested from the key, `jira-token` → `JIRA_TOKEN`; empty stores the secret without mapping it) and the value in a password field; the value is sent once, the field is cleared and the studio never shows, logs or stores it. **Replace value** writes a new version, **Delete** (after a confirmation) removes all versions and the mapping. It is `grauwolf-k8-ops secret set --variable`, `list` and `delete` with the OpenBao token stored in the deployment setup (step 4); there is no way to read a value back in the studio (`secret get --reveal` stays in the command line). Variables mapped to secrets also appear in *Environment* as read-only rows *from OpenBao*, so you see the whole environment of the pod. The variable field offers the variables your spec names itself (`${MIRO_TOKEN}` in a header, the names of `command.env`) that no secret is mapped to yet; a variable must be one of grauwolf's configuration variables or be named by the harness's spec (the studio refuses `<NAME> is used neither by grauwolf nor by the spec of <harness>: the agent would refuse to start`), and not also a plain entry of *Environment*: the agent refuses to start when a variable from OpenBao is set in its environment as well, so the inspector warns and the studio refuses the save. Saving changes the agent's configuration, not the running pod: a new variable takes effect with the next **Deploy**, exactly as after `secret set --variable`. Without a stored token, with an agent that is not prepared, or with an agent of another project the section says why it is unavailable. Unlike the command line, deleting a secret in the studio also removes the variable mapped to it, so nothing points at a missing secret.
+
+**Callers by hand (F14.38).** In the expanded row the *Callers* list shows every entry with its SPIFFE ID, its user and its
+source: *automatic (harness …)* when a deploy granted it for a `harness:` reference (ADR-0128), *manual* when somebody made it
+with `grauwolf-k8-ops agent allow` or here. **Allow a caller** picks one of the cluster's other agents (the caller is always an
+agent of the cluster, never a free SPIFFE ID, as with `agent allow --from`) and optionally the user it acts as (`--as`, default the
+caller's name); the confirmation says what the caller will be able to do. **Deny** next to an entry asks "X can no longer call Y;
+running calls finish." and then takes the entry out of `grauwolf-callers` and the caller's namespace out of the NetworkPolicy,
+exactly as `agent deny` does. An **automatic** entry has no Deny (its button is disabled, the tooltip says why): the next deploy
+of the caller would grant it again, so remove the `harness:` reference from the caller's spec and deploy it – that withdraws the
+entry. Allowing an automatic entry by hand turns it into a manual one, which no deploy withdraws. The target must belong to this
+project (a previous repository counts); for another owner the confirmation names the owner. The caller may be any agent.
 
 **Access.** Below *Secrets* the **Access** section works with the agent's tokens, with the same OpenBao token and the same rules (an agent that is not prepared or belongs to another project is refused). The *server token* is shown masked with its version and time; **Copy** reads it from OpenBao only on that click and puts it on the clipboard (the studio shows, logs and stores nothing), **Rotate** asks first (callers with the old token break) and writes a new version; the agent uses it after its next restart or deploy (`grauwolf-k8-ops agent token rotate`). **Users** lists the people who have a token of their own (the ConfigMap `grauwolf-users`, names only): **Add user** makes a token, shows it **once** in a box with *Copy* (`Cache-Control: no-store`; the cluster keeps only its hash, the studio keeps nothing) and **Remove** (after a confirmation) takes the user away – `agent user add | list | remove` of the command line. A running agent of a release that watches its users file takes the change within seconds; an agent on an older image after its next restart or deploy.
 

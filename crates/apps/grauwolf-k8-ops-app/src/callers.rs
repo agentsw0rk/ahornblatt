@@ -11,7 +11,6 @@ use crate::agent;
 use crate::io::Io;
 use crate::report;
 use crate::services::Services;
-use crate::spire;
 pub use grauwolf_cluster_setup::callers::*;
 
 /// Writes the mapping; the outcome says whether anything changed. The marks of automatic grants
@@ -63,16 +62,6 @@ async fn existing_agent(cluster: &Cluster, name: &str) -> Result<String, String>
     agent::find_namespace(cluster, name).await?.ok_or_else(|| {
         format!("agent {name} not found (create it with `grauwolf-k8-ops agent add {name}`)")
     })
-}
-
-fn validate_user(user: &str) -> Result<(), String> {
-    if user.is_empty() || user.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        Err(format!(
-            "'{user}' is not a user name: it must not be empty or contain whitespace"
-        ))
-    } else {
-        Ok(())
-    }
 }
 
 /// Adds `id` as `user` to the callers of `agent` (namespace `namespace`) and makes its
@@ -137,30 +126,9 @@ pub async fn allow(
     caller: &str,
     user: Option<String>,
 ) -> Result<(), String> {
-    let cluster = &services.cluster;
-    // Refuse before anything is written.
-    let target_ns = existing_agent(cluster, target).await?;
-    let caller_ns = existing_agent(cluster, caller).await?;
-    let user = user.unwrap_or_else(|| caller.to_owned());
-    validate_user(&user)?;
-    let domain = spire::trust_domain(cluster, &services.settings).await?;
-    let id = spire::spiffe_id(&domain, &caller_ns, caller);
-    let mut callers = read_callers(cluster, &target_ns).await?.unwrap_or_default();
-
-    let entry = match callers.insert(id.clone(), user.clone()) {
-        None => "created",
-        Some(old) if old != user => "updated",
-        Some(_) => "unchanged",
-    };
-    io.line(&format!(
-        "agent {target} (namespace {target_ns}) allows {id} as user {user}: {entry}"
-    ));
-    let outcome = write_callers(cluster, &target_ns, &callers, &[id.as_str()]).await?;
-    io.line(&format!(
-        "ConfigMap {target_ns}/{CALLERS_MAP}: {}",
-        report::k8s(outcome)
-    ));
-    sync_policy(cluster, io, target, &target_ns, &callers).await
+    let change = allow_caller(services, target, caller, user).await?;
+    change.lines.iter().for_each(|line| io.line(line));
+    Ok(())
 }
 
 pub async fn deny(
@@ -169,47 +137,9 @@ pub async fn deny(
     target: &str,
     caller: &str,
 ) -> Result<(), String> {
-    let cluster = &services.cluster;
-    let target_ns = existing_agent(cluster, target).await?;
-    agent::validate_name(caller)?;
-    let Some(mut callers) = read_callers(cluster, &target_ns).await? else {
-        io.line(&format!(
-            "agent {target} (namespace {target_ns}) has no callers: unchanged"
-        ));
-        return Ok(());
-    };
-    // The caller's ID if it exists; one that was removed leaves entries that end in its name.
-    let ids: Vec<String> = match agent::find_namespace(cluster, caller).await? {
-        Some(caller_ns) => {
-            let domain = spire::trust_domain(cluster, &services.settings).await?;
-            vec![spire::spiffe_id(&domain, &caller_ns, caller)]
-        }
-        None => callers
-            .keys()
-            .filter(|id| id.rsplit_once("/sa/").is_some_and(|(_, sa)| sa == caller))
-            .cloned()
-            .collect(),
-    };
-    let mut removed = false;
-    for id in &ids {
-        if callers.remove(id).is_some() {
-            removed = true;
-            io.line(&format!(
-                "agent {target} (namespace {target_ns}) no longer allows {id}: removed"
-            ));
-        }
-    }
-    if !removed {
-        io.line(&format!(
-            "agent {target} (namespace {target_ns}) does not allow {caller}: unchanged"
-        ));
-    }
-    let outcome = write_callers(cluster, &target_ns, &callers, &[]).await?;
-    io.line(&format!(
-        "ConfigMap {target_ns}/{CALLERS_MAP}: {}",
-        report::k8s(outcome)
-    ));
-    sync_policy(cluster, io, target, &target_ns, &callers).await
+    let change = deny_caller(services, target, caller).await?;
+    change.lines.iter().for_each(|line| io.line(line));
+    Ok(())
 }
 
 pub async fn list(
