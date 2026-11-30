@@ -109,6 +109,12 @@ pub enum StudioCommand {
         /// A Secret of the namespace to pull the image with.
         #[arg(long)]
         pull_secret: Option<String>,
+        /// The namespace the tunnel (cloudflared) runs in; only it may reach the studio. Default: cloudflared.
+        #[arg(long, value_name = "NAMESPACE")]
+        tunnel_namespace: Option<String>,
+        /// Only pods with these labels of the tunnel namespace may reach the studio, as key=value[,key=value]; needs --tunnel-namespace.
+        #[arg(long, value_name = "KEY=VALUE[,KEY=VALUE]")]
+        tunnel_selector: Option<String>,
         /// Print the objects as YAML and write nothing.
         #[arg(long)]
         render: bool,

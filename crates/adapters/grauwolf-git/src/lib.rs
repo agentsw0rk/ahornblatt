@@ -2,6 +2,7 @@
 //! smart-HTTP transport with token authentication, and fetching one commit of a repository into
 //! memory. Used by the git tools and the tool packages.
 
+mod backup;
 mod checkout;
 mod fetch;
 mod project;
@@ -11,10 +12,12 @@ mod sshsig;
 pub mod testing;
 mod transport;
 
+pub use backup::{Backup, backup_local_work};
 pub use checkout::{BuildSource, Checkout, build_source, checkout_of};
 pub use fetch::{FetchRequest, Fetched, GitError, MAX_FETCHED_BYTES, Wanted, fetch_files};
 pub use project::{
-    Credentials, ProjectClone, commit_folder, ensure_project_clone, last_commit_of_folder, push,
+    Credentials, LocalWork, ProjectClone, SUBJECTS_SHOWN, check_remote_writable, commit_folder,
+    ensure_project_clone, last_commit_of_folder, local_work, push,
 };
 pub use repository::normalized_repository;
 

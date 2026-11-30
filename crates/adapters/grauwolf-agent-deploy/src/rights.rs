@@ -19,7 +19,7 @@ pub const REQUIRED_RIGHTS: &[Right] = &[
     Right {
         group: "",
         resource: "namespaces",
-        verbs: &["get", "list", "create", "delete"],
+        verbs: &["get", "list", "create", "patch", "delete"],
         why: "agent add/remove",
     },
     Right {
@@ -55,7 +55,7 @@ pub const REQUIRED_RIGHTS: &[Right] = &[
     Right {
         group: "batch",
         resource: "jobs",
-        verbs: &["get", "create", "delete"],
+        verbs: &["get", "create", "patch", "delete"],
         why: "agent check",
     },
     Right {

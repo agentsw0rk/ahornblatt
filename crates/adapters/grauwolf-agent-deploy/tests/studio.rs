@@ -3,7 +3,7 @@
 //! Set `UPDATE_GOLDEN=1` to write the golden file.
 
 use grauwolf_agent_deploy::apply::ApplyOutcome;
-use grauwolf_agent_deploy::studio::{self, StudioSettings};
+use grauwolf_agent_deploy::studio::{self, StudioSettings, TunnelSource};
 use grauwolf_agent_deploy::yaml::to_yaml;
 use grauwolf_k8s::testing::{DeploymentOutcome, FakeCluster};
 use serde_json::{Value, json};
@@ -17,6 +17,7 @@ fn settings() -> StudioSettings {
         replicas: 1,
         memory_limit: "8Gi".to_owned(),
         pull_secret: None,
+        tunnel: vec![TunnelSource::default()],
     }
 }
 
@@ -74,6 +75,33 @@ fn the_cluster_role_grants_every_right_the_doctor_checks_or_reads() {
     assert!(
         missing.is_empty(),
         "the studio's ClusterRole lacks: {missing:#?}"
+    );
+}
+
+/// Every apply is a server-side apply (HTTP PATCH, `Cluster::ensure`), so what the studio may
+/// create it must also be allowed to patch. Subresources that are never applied are the exceptions.
+#[test]
+fn every_resource_the_studio_may_create_it_may_also_patch() {
+    // pods/portforward is only opened (create), services/proxy only talks to OpenBao.
+    const NOT_APPLIED: &[&str] = &["pods/portforward", "services/proxy"];
+    let objects = studio::render(&settings());
+    let role = objects.iter().find(|o| o["kind"] == "ClusterRole").unwrap();
+    let mut without_patch = Vec::new();
+    for rule in role["rules"].as_array().unwrap() {
+        let verbs = rule["verbs"].as_array().unwrap();
+        let has = |verb: &str| verbs.iter().any(|v| v == verb);
+        if has("create") && !has("patch") {
+            for resource in rule["resources"].as_array().unwrap() {
+                let resource = resource.as_str().unwrap();
+                if !NOT_APPLIED.contains(&resource) {
+                    without_patch.push(resource.to_owned());
+                }
+            }
+        }
+    }
+    assert!(
+        without_patch.is_empty(),
+        "create without patch (ensure is a server-side apply): {without_patch:?}"
     );
 }
 
@@ -161,6 +189,28 @@ fn the_network_policy_admits_the_tunnel_namespace_and_the_studio_pods_only() {
     );
     assert!(from[1]["podSelector"]["matchLabels"].is_object());
     assert_eq!(policy["spec"]["policyTypes"], json!(["Ingress"]));
+}
+
+#[test]
+fn a_tunnel_with_a_pod_selector_is_one_entry_so_that_namespace_and_pod_must_both_match() {
+    let mut with_tunnel = settings();
+    with_tunnel.tunnel = vec![TunnelSource {
+        namespace: "default".to_owned(),
+        pod_selector: [("app".to_owned(), "cloudflared".to_owned())].into(),
+    }];
+    let objects = studio::render(&with_tunnel);
+    let policy = objects
+        .iter()
+        .find(|o| o["kind"] == "NetworkPolicy")
+        .unwrap();
+    let from = policy["spec"]["ingress"][0]["from"].as_array().unwrap();
+    assert_eq!(from.len(), 2);
+    assert_eq!(
+        from[0],
+        json!({"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "default"}},
+            "podSelector": {"matchLabels": {"app": "cloudflared"}}})
+    );
+    assert!(from[1]["podSelector"]["matchLabels"]["grauwolf.io/component"] == "studio");
 }
 
 #[tokio::test]

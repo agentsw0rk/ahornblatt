@@ -98,6 +98,54 @@ through a failure after a restart. A harness with no record but a local clone of
 repository shows the last commit that touched its folder (`from_repository`, local read only, last 500
 commits, no fetch); without a clone it stays `idle`.
 
+**Note (2026-11-28): switching `build/` to another repository.** After the project repository of a
+workspace was changed, `build/` stayed a clone of the old one and `:setup` refused
+(`409 project_repository_mismatch`). The refusal now carries `hint: "switch"` and the studio offers
+`POST …/project-repository:switch`: it deletes `build/` and clones the new repository exactly as
+`:setup` does (same branch, token, `.gitignore` line). *Our choices:* (1) nothing is ever deleted
+that is not in the old repository: `grauwolf_git::local_work` finds uncommitted changes (untracked
+files included, ignored ones not) and commits not on `origin/<branch>` (all of them without that
+ref), and any of it is `409 project_repository_unpushed` naming the commits and files – the owner
+pushes or discards it first; (2) it waits (`409 busy`) while a publication of the workspace is
+queued or running or a build runs; (3) the recorded publications (in memory and in the harness
+histories) refer to commits of the old repository, so they are reset to "not published" and the
+answer says how many (`publications_reset`); the generated projects are not in the new repository,
+so every harness needs *Generate project* (which publishes) again; (4) a symbolic link as `build/`
+is removed, never what it points to.
+
+**Note (2026-11-29): moving to another repository is one step; the switch of 2026-11-28 is
+replaced.** The owner's decision: changing the project repository of a workspace is not a conflict
+to resolve but one easy step, because `build/` is derived output and the specs are the source of
+truth. Saving a repository whose address differs from `build/`'s `origin` (`PUT`, or `:setup` on
+the mismatch) therefore moves the projects: (1) *Checked first, nothing touched:* it refuses only
+while a publication, build or move runs (`409 busy`, retry later) or when the new repository is not
+reachable and writable with the token (`502`; `check_remote_writable` connects for a push, so a
+read-only token or a missing repository shows now, not after `build/` is gone). (2) *Local work is
+never lost and never asked about:* commits not on `origin/<branch>` and uncommitted or untracked
+files are put on a commit "grauwolf: backup of uncommitted changes" and pushed to the branch
+`grauwolf/backup-<UTC date-time>` of the OLD repository; if that push fails, they are written as a git
+bundle to `<config dir>/history/<workspace>/backups/<timestamp>.bundle` (outside the workspace; the
+studio image has no `git` program and libgit2 has no bundle API, so the bundle is written with
+libgit2's pack builder – restore with `git fetch <file> refs/heads/*:refs/heads/*`); only if both
+fail the move stops with `build/` untouched. (3) `build/` is removed, the new repository cloned as
+`:setup` does, the recorded publications reset, and every harness is generated and published to the
+new repository at once (`publish_now`), so nothing is left for the owner to do. Progress goes out as
+the document event `repository_move` plus the `published` events. The route
+`POST …:switch`, the hint `switch`, the refusal `project_repository_unpushed` and the button of the
+note above are removed. `:create` may name the repository about to replace the workspace's, because
+saving it needs it to exist.
+
+**Note (2026-11-30): the old repository stays ours.** A move changes the owner marks the studio writes (`<repository>#<harness path>`), so agents deployed before it named the old repository and were refused. The workspace now remembers the repositories it moved away from (previous repositories, also when the setting changes without a clone to move) and treats agents they own as its own; see ADR-0128, note 2026-11-30.
+
+**Note (2026-11-29): failed publications are visible and retried.** A push without a token (or with
+a revoked one) failed with a bare "authentication failed (HTTP 401)" that only the harness badge's
+tooltip showed – and the commit that had been made stayed local, so the next attempt found "no
+change", ended `unchanged` and never pushed it. Now the error says what to do (no GitHub token /
+GitHub refused the token), the studio shows failed publications with the reason and a *Retry*
+(`POST …:retry`) in its status bar, a push also sends commits left over from an earlier attempt, and
+a new GitHub token (saved in the dialog, or the Secret's file changed in cluster mode) retries the
+failed publications of every workspace once by itself.
+
 ## Consequences
 - Every save may build tool code (generation resolves the agent tree) and pushes a commit: the
   project repository's history is fine-grained.

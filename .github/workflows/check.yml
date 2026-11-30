@@ -1,0 +1,82 @@
+# The full check (ADR-0108, addendum 2026-11-27): `cargo xtask check --full` on every tag `v*` and on
+# manual runs; a release needs this workflow green for its commit. The job `rust` runs in both repositories (the public export has no
+# studio code and passes it too); the job `studio-web` runs only where studio/web exists.
+name: check
+
+# Only on release tags and by hand (owner, 2026-11-27): a run costs paid Actions minutes in the
+# private repository, so pushes to main are not checked here; run it by hand before a release
+# (`gh workflow run check.yml`) or let the tag run it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # The full check needs about 25 GB; the runner image ships large toolchains we do not use.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force || true
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.99
+        run: |
+          rustup toolchain install 1.99 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+          rustup default 1.99
+          rustc --version
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential pkg-config
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: check-${{ hashFiles('Cargo.lock') }}
+
+      - name: cargo xtask check --full
+        run: cargo xtask check --full
+
+  # The studio's frontend (private repository only). `check-api` only compares the committed
+  # openapi.json with schema.d.ts (openapi-typescript), so it needs no Rust toolchain.
+  studio-web:
+    # hashFiles() is not available in a job's `if`; the studio exists only in the private repository.
+    if: github.repository == 'agentsw0rk/grauwolf-studio'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: studio/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: studio/web/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run check-api
+      - run: npm run build

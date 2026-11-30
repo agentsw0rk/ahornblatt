@@ -121,7 +121,7 @@ the reason. Changes to `Cargo.toml`, `Cargo.lock`, `.cargo/`, `xtask/` or `rust-
 the whole workspace; the examples of the guides select `grauwolf-host`; other documents run only the
 format check. It stops at the first failing step and prints that step's output.
 
-The rule (section 2.3): `--affected` before every commit, `--full` before every push and in CI. On
+The rule (section 2.3): `--affected` before every commit, `--full` in CI on tags and by hand. On
 a warm build a change in a leaf crate takes seconds, one in `grauwolf-prompt` (below almost
 everything) about two minutes.
 
@@ -134,7 +134,11 @@ cargo fmt --all
 cargo xtask check --affected
 ```
 
-Before **every** push (and in CI):
+Before **every** push nothing more is needed locally: the CI (`.github/workflows/check.yml`, ADR-0108
+addendum 2026-11-27) runs the full check on every tag `v*` and by hand (`gh workflow run check.yml --ref main`) -
+not on every push, to save paid Actions minutes; start it before a release; the job `studio-web` also runs the frontend's `npm run lint`, `npm test`, `npm run check-api`
+and `npm run build`. Run it locally only when you want to, and never on your own initiative in an
+AI session (ask the owner first):
 
 ```sh
 cargo xtask check --full
@@ -386,17 +390,18 @@ Public items need doc comments. So far this is only enforced in `grauwolf-codege
 ## 2.10 Cutting a release
 
 Only the owner cuts a release and sets the tag; a release is a tag `v<version>` on `main`. Images
-(`.github/workflows/images.yml`, ADR-0096) are published only from a tag.
+(`.github/workflows/images.yml`, ADR-0096) are published only from a tag. In the private repository `scripts/release.sh <version>` runs the whole procedure (bump, notes, check, export, tag, images, studio) step by step; it is not part of the public tree. Between releases, the private `scripts/studio-update.sh` pulls main, rebuilds `grauwolf-k8-ops` and the studio image (tag version plus git short sha) and deploys it.
 
 1. **Bump the version** in `[workspace.package]` of `Cargo.toml` (every crate inherits it) and run
    `cargo check --workspace` so that `Cargo.lock` follows. The version is the contract between the
    CLI, the builder image and generated crates: the builder's `GRAUWOLF_VERSION` must equal the
    CLI's version, or the generated `Dockerfile` refuses to build.
-2. **Full check:** `cargo xtask check --full` (the whole workspace including the slow tests).
-   Commit the bump, merge it to `main`.
+2. **Full check:** the `check` workflow (`cargo xtask check --full`, the whole workspace including
+   the slow tests) must be green for the release commit; look at its run for that commit before you
+   tag. Commit the bump, merge it to `main`.
 3. **Tag:** `git tag v<version>` on that commit and `git push origin v<version>`. The workflow
    fails at once when the tag and the workspace version differ.
-4. **What CI publishes** (private, `ghcr.io/agentsw0rk`): after the smoke tests, the CLI image
+4. **What CI publishes** (public packages on `ghcr.io/agentsw0rk`): after the smoke tests, the CLI image
    `grauwolf`, `grauwolf-tools` and the builder image `grauwolf-builder`, each built natively for
    `linux/amd64` (`ubuntu-24.04`) and `linux/arm64` (`ubuntu-24.04-arm`), pushed per architecture
    by digest and merged into one multi-arch tag `:<version>` (`:latest` for the CLI and the tools
@@ -412,9 +417,9 @@ The repository's token needs `packages: write` (set in the workflow); the label
 inherits the repository's access. A package that exists already may need the repository added
 under its "Manage Actions access" setting.
 
-**Pulling private images:** `docker login ghcr.io` with a personal access token that has
-`read:packages`. A cluster (AgentWeaver's, which pulls the builder image in its kaniko builds and
-the CLI image for its backend) needs an image pull secret for `ghcr.io` with such a token.
+**Pulling the images:** the packages are public (since 2026-11-27), so no login and no image pull
+secret is needed; `[harness] builder_image = "ghcr.io/agentsw0rk/grauwolf-builder:<version>"` can be
+used directly.
 Native arm64 runners are free for public repositories only; for a private one a GitHub plan with
 arm64 (larger) runners may be needed. The arm64 jobs therefore run only on tags and manual runs
 (`workflow_dispatch`) – start one by hand before the first release tag to see whether the plan has
@@ -425,14 +430,14 @@ first run after a change is the real test.
 ## Key points
 
 - Rust ≥ 1.85, `rustup target add wasm32-unknown-unknown`, build tools.
-- Before every commit: `cargo fmt --all` and `cargo xtask check --affected`; before every push:
-  `cargo xtask check --full` (section 2.3).
+- Before every commit: `cargo fmt --all` and `cargo xtask check --affected`; the CI runs
+  `cargo xtask check --full` on tags and by hand (section 2.3).
 - TDD: one test case per cycle; commit = test + code + docs.
 - Tests run against `MockLlmClient` and wiremock; live tests only with an environment variable;
   equivalence tests keep interpreter and generator in line.
 - Decisions as ADRs, crate contracts in `AGENTS.md`, feature IDs in doc comments and tests.
 - Fast tier `cargo test --workspace`, slow tier with `-- --include-ignored`;
-  `cargo xtask check --affected` before commits, `--full` before pushes (section 2.3).
+  `cargo xtask check --affected` before commits, `--full` in CI on tags and by hand (section 2.3).
 - Low on space or memory: `CARGO_TARGET_DIR` outside the workspace, `-j 4`, `CARGO_INCREMENTAL=0`,
   delete `generated-equivalence` after the run.
 

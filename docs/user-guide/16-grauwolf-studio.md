@@ -478,6 +478,26 @@ background – a save never waits for it and never fails because of it. Publicat
   versioned in the project repository only.
 - **Remove** (asks first) forgets the setting; nothing is pushed any more, and the repository and
   `build/` stay as they are.
+- **Changing the repository.** `build/` only holds generated output – your specs are the source of truth – so
+  moving to another repository is one step. Type the other repository and **Save**; the studio asks
+  once: *Generated projects will move from `owner/old` to `owner/new`. They are rebuilt from your
+  specs. Continue?* After you confirm, a progress list shows each step: *moving*, the backup, *cloned*,
+  *generating …* and *published … <commit>* for each harness, and at the end *N projects published to
+  `owner/new`*. The studio refuses only while a publication or a build of the workspace is running (try
+  again when it is done) or when the new repository does not exist or the token cannot write to it – then
+  nothing is changed (**Create repository** creates the repository named in the field, before you save it).
+  Work in `build/` that is not in the old repository (commits that were not pushed, files that were not
+  committed) is never lost and never asked about: it is pushed to the branch `grauwolf/backup-<date>-<time>`
+  of the **old** repository (the progress list ends with *previous work saved in the old repository,
+  branch …*); if that push fails, it is written as a git bundle file in the studio's history folder,
+  `<config dir>/history/<workspace>/backups/<date>-<time>.bundle`, outside the workspace (*previous work
+  saved as …*; restore it with `git fetch <file> refs/heads/*:refs/heads/*`). The recorded publications of the
+  old repository are forgotten, and every harness is generated and published to the new one by
+  itself.
+- **A publication that failed** (no GitHub token, a token GitHub refuses, a rejected push) is not silent: the
+  status bar shows *publishing <harness> failed: <reason>* with **Retry**, and the harness badge says *failed*. A
+  commit that could not be pushed is pushed with the next attempt. When you set a new GitHub token, the studio
+  retries the failed publications once by itself.
 
 Each harness shows where its last publication stands – on its frame on the overview, in the Harness menu, in the
 BUILD tab (and, short, in the inspector's status line) and next to it in the Harness section of the spec inspector:
@@ -559,8 +579,7 @@ expanded row also has **Last deploy** (the objects, the rollout and the deploy l
 deploy of that harness; the pipeline bar's Deploy shows the tab with the row expanded. **Undeploy** asks first and then
 removes what `agent deploy` made – Deployment, Service, Ingress, the agent's file ConfigMap and the egress policy – exactly as
 `grauwolf-k8-ops agent undeploy`; the identity, the OpenBao role and secrets, the namespace, the callers and the data volume
-stay, so Deploy brings the agent back. An agent that belongs to another project is undone only by **Take over and undeploy**,
-which asks twice. The tab label has a blue dot while a deploy runs and a red one when an agent of this workspace is not ready
+stay, so Deploy brings the agent back. An agent that belongs to another project has two separate actions: **Take over** only changes the owner mark of its namespace to this workspace (nothing is removed, its identity, secrets and callers stay; it needs a harness of this workspace that defines the agent, otherwise the button is disabled and says so), and **Remove** undeploys it after a warning that names the owner and what is deleted. When you change the project repository, the old one is remembered as a *previous repository* of the workspace: its agents show as *ours (previous repository)*, and Deploy and Prepare take them over by themselves (the log says `took over <agent> from <repository> (a previous repository of this workspace)`). Taking an agent over from a repository also makes that repository a previous one, so its other agents follow. For agents left behind by an older move a banner above the table asks once per repository whether to take over all agents your harnesses define. The tab label has a blue dot while a deploy runs and a red one when an agent of this workspace is not ready
 or crashes.
 
 **Secrets.** Below *Environment* the Container group has **Secrets (OpenBao)**: the agent's secrets with their key, the variable they are mapped to, the version and the time of the last write – never a value. **Add secret** takes a key, a variable (suggested from the key, `jira-token` → `JIRA_TOKEN`; empty stores the secret without mapping it) and the value in a password field; the value is sent once, the field is cleared and the studio never shows, logs or stores it. **Replace value** writes a new version, **Delete** (after a confirmation) removes all versions and the mapping. It is `grauwolf-k8-ops secret set --variable`, `list` and `delete` with the OpenBao token stored in the deployment setup (step 4); there is no way to read a value back in the studio (`secret get --reveal` stays in the command line). Variables mapped to secrets also appear in *Environment* as read-only rows *from OpenBao*, so you see the whole environment of the pod. The variable field offers the variables your spec names itself (`${MIRO_TOKEN}` in a header, the names of `command.env`) that no secret is mapped to yet; a variable must be one of grauwolf's configuration variables or be named by the harness's spec (the studio refuses `<NAME> is used neither by grauwolf nor by the spec of <harness>: the agent would refuse to start`), and not also a plain entry of *Environment*: the agent refuses to start when a variable from OpenBao is set in its environment as well, so the inspector warns and the studio refuses the save. Saving changes the agent's configuration, not the running pod: a new variable takes effect with the next **Deploy**, exactly as after `secret set --variable`. Without a stored token, with an agent that is not prepared, or with an agent of another project the section says why it is unavailable. Unlike the command line, deleting a secret in the studio also removes the variable mapped to it, so nothing points at a missing secret.
@@ -1135,7 +1154,7 @@ studio's code is private; `grauwolf-k8-ops` only knows an image name.
 
    ```bash
    docker login registry.example.com
-   scripts/build-studio-image.sh local --image registry.example.com/grauwolf-studio:0.1.3
+   scripts/build-studio-image.sh local --image registry.example.com/grauwolf-studio:0.1.4
    ```
 
    The platform defaults to the architecture of the cluster's nodes (`--platform` overrides it),
@@ -1147,7 +1166,7 @@ studio's code is private; `grauwolf-k8-ops` only knows an image name.
 2. **Install it:**
 
    ```bash
-   grauwolf-k8-ops studio deploy --image registry.example.com/grauwolf-studio:0.1.3 \
+   grauwolf-k8-ops studio deploy --image registry.example.com/grauwolf-studio:0.1.4 \
      --storage-class local-path --storage-size 10Gi [--pull-secret regcred]
    ```
 
@@ -1173,7 +1192,21 @@ studio's code is private; `grauwolf-k8-ops` only knows an image name.
 
    **The setup dialog in the cluster.** The fields that would store a token (GitHub token, registry server, user and token, OpenBao token) and the kubeconfig are read-only there. Each shows the note *In the cluster this comes from the Secret grauwolf-studio-secrets*, per key whether it is *set* or *not set* (never the value) and a command to copy, for example `printf '%s' "$TOKEN" | grauwolf-k8-ops studio secret set registry-token` (for a value that is no token, such as `registry-server`, the command has a placeholder in quotes). The steps GitHub, Registry and OpenBao token turn complete when their keys are set (`github-token`; `registry-server`, `registry-username`, `registry-token`; `openbao-token`); the Kubernetes step says that the studio uses its service account. The status comes from `GET /api/v1/kubernetes` (`cluster_mode`: the Secret's name and the key names with `set`). Outside the cluster nothing changes.
 
-4. **The tunnel is yours.** The NetworkPolicy lets only the namespace `cloudflared` reach the studio.
+4. **The tunnel is yours.** The NetworkPolicy lets only the tunnel reach the studio. By default that
+   is every pod of the namespace `cloudflared`. If your tunnel runs elsewhere, name it:
+
+   ```sh
+   grauwolf-k8-ops studio deploy --image <ref> \
+     --tunnel-namespace default --tunnel-selector app=cloudflared
+   ```
+
+   `--tunnel-namespace` is the namespace of the tunnel's pods, `--tunnel-selector`
+   (`key=value[,key=value]`, needs `--tunnel-namespace`) narrows it to pods with these labels.
+   Namespace and labels go into one entry of the policy, so a pod must match both. Without
+   `--tunnel-selector` every pod of the namespace may reach the studio. Before it writes, the
+   deploy looks for a pod of the tunnel and warns (`no tunnel pod found in default (app=cloudflared)`)
+   if there is none; the warning does not stop the deploy. Run the same options again on every
+   deploy: a deploy without them puts the default (`cloudflared`) back.
    Point your tunnel at `http://grauwolf-studio.grauwolf-studio.svc:80` and protect it with your login.
 
 The studio's rights are a `ClusterRole` for the objects of agents (namespaces, service accounts,

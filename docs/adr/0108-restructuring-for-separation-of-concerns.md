@@ -678,3 +678,19 @@ new unit tests per component):
   facade); before, they did not compile without the defaults. `check --affected` stays without
   the matrix (speed).
 - **Cost:** about one minute on a warm build (four extra feature sets of the app crates).
+
+### Addendum 2026-11-27: the full check runs in CI
+- **Decision (owner, 2026-11-27):** `cargo xtask check --full` runs in GitHub Actions
+  (`.github/workflows/check.yml`, job `rust`) on every tag `v*` and by hand (`workflow_dispatch`), in the private repository and, with the export, in the public one (which has no studio
+  code). The job `studio-web` runs the frontend's lint, tests, `check-api` and build where
+  `studio/web` exists.
+- Locally nothing changes for commits: `cargo fmt --all` and `cargo xtask check --affected` before
+  every commit. `check --full` locally only on the owner's request (the rule of 2026-11-22 stays: never
+  start it on your own); before a release it is started by hand on the release commit (`gh workflow run check.yml --ref main`).
+- **Change (owner, 2026-11-27, the same day):** not on every push to `main` and not on pull requests -
+  a run costs paid Actions minutes in the private repository. Pushes are checked locally with
+  `--affected` only; the full check runs on tags and by hand.
+- A release needs a green `check` workflow for the release commit before the tag is set.
+- The export (`scripts/export-public.sh`) may skip its own full check: `--no-check` when the owner has
+  seen the workflow green for HEAD, or `--require-ci`, which asks `gh` for the conclusion of that run
+  and refuses unless it is `success`. The default of the script is unchanged (it still checks).

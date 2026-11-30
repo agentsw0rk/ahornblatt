@@ -86,6 +86,24 @@ fn with_credentials<T>(
     )
 }
 
+/// Whether `remote_url` can be reached and pushed to with `credentials`: connects for a push (the
+/// server answers the ref advertisement of `git-receive-pack` only to those who may write) and
+/// changes nothing. The error never contains the token.
+pub fn check_remote_writable(
+    remote_url: &str,
+    credentials: Option<&Credentials>,
+) -> Result<(), String> {
+    crate::init_libgit2();
+    let message_of = |error: git2::Error| error.message().to_owned();
+    let mut remote = git2::Remote::create_detached(remote_url).map_err(message_of)?;
+    with_credentials(remote_url, credentials, || {
+        remote
+            .connect_auth(git2::Direction::Push, None, None)
+            .map(drop)
+            .map_err(message_of)
+    })
+}
+
 fn remote_has_branch(
     remote_url: &str,
     branch: &str,
@@ -240,6 +258,20 @@ pub fn push(dir: &Path, branch: &str, credentials: Option<&Credentials>) -> Resu
     crate::init_libgit2();
     let message_of = |error: git2::Error| error.message().to_owned();
     let repository = git2::Repository::open(dir).map_err(message_of)?;
+    push_refspec(
+        &repository,
+        &format!("refs/heads/{branch}:refs/heads/{branch}"),
+        credentials,
+    )
+}
+
+/// Pushes `refspec` to `origin` of `repository`; a refusal by the server is an error.
+pub(crate) fn push_refspec(
+    repository: &git2::Repository,
+    refspec: &str,
+    credentials: Option<&Credentials>,
+) -> Result<(), String> {
+    let message_of = |error: git2::Error| error.message().to_owned();
     let mut remote = repository.find_remote("origin").map_err(message_of)?;
     let refused = std::cell::RefCell::new(None::<String>);
     let mut callbacks = git2::RemoteCallbacks::new();
@@ -251,14 +283,99 @@ pub fn push(dir: &Path, branch: &str, credentials: Option<&Credentials>) -> Resu
     });
     let mut options = git2::PushOptions::new();
     options.remote_callbacks(callbacks);
-    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
     let url = remote.url().unwrap_or_default().to_owned();
     with_credentials(&url, credentials, || {
-        remote.push(&[refspec.as_str()], Some(&mut options))
+        remote.push(&[refspec], Some(&mut options))
     })
     .map_err(message_of)?;
     match refused.take() {
         Some(refusal) => Err(refusal),
         None => Ok(()),
     }
+}
+
+/// What a clone holds that a new clone would not have (ADR-0130, switching the project repository).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalWork {
+    /// Paths with uncommitted changes (tracked or untracked; what `.gitignore` ignores is left out).
+    pub changed_files: Vec<String>,
+    /// Number of commits on the local branch that are not on its upstream.
+    pub unpushed_commits: usize,
+    /// The subjects (first lines) of the newest unpushed commits, newest first, at most
+    /// [`SUBJECTS_SHOWN`].
+    pub unpushed_subjects: Vec<String>,
+}
+
+/// How many subjects of unpushed commits `local_work` lists.
+pub const SUBJECTS_SHOWN: usize = 5;
+
+impl LocalWork {
+    /// Nothing would be lost by deleting the clone.
+    pub fn is_empty(&self) -> bool {
+        self.changed_files.is_empty() && self.unpushed_commits == 0
+    }
+}
+
+/// The local work in the clone `dir`: uncommitted changes and commits that are not on
+/// `refs/remotes/origin/<branch>` (as of the last fetch or push; without that ref every commit of
+/// the branch counts, an unborn branch has none). Reads the local repository only.
+pub fn local_work(dir: &Path) -> Result<LocalWork, String> {
+    crate::init_libgit2();
+    let message_of = |error: git2::Error| error.message().to_owned();
+    let repository = git2::Repository::open(dir).map_err(message_of)?;
+    let mut options = git2::StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(false);
+    let statuses = repository
+        .statuses(Some(&mut options))
+        .map_err(message_of)?;
+    let mut changed_files: Vec<String> = statuses
+        .iter()
+        .filter(|entry| entry.status() != git2::Status::CURRENT)
+        .filter_map(|entry| entry.path().ok().map(str::to_owned))
+        .collect();
+    changed_files.sort();
+    let (unpushed_commits, unpushed_subjects) = unpushed(&repository).map_err(message_of)?;
+    Ok(LocalWork {
+        changed_files,
+        unpushed_commits,
+        unpushed_subjects,
+    })
+}
+
+/// The commits of `HEAD` that are not on `refs/remotes/origin/<branch>`: their number and the
+/// subjects of the newest ones.
+fn unpushed(repository: &git2::Repository) -> Result<(usize, Vec<String>), git2::Error> {
+    let Ok(head) = repository.head() else {
+        return Ok((0, Vec::new()));
+    };
+    let Some(tip) = head.target() else {
+        return Ok((0, Vec::new()));
+    };
+    let mut walk = repository.revwalk()?;
+    walk.push(tip)?;
+    if let Ok(branch) = head.shorthand()
+        && let Ok(upstream) = repository.refname_to_id(&format!("refs/remotes/origin/{branch}"))
+    {
+        walk.hide(upstream)?;
+    }
+    let mut count = 0;
+    let mut subjects = Vec::new();
+    for id in walk {
+        count += 1;
+        if subjects.len() < SUBJECTS_SHOWN {
+            let commit = repository.find_commit(id?)?;
+            subjects.push(
+                commit
+                    .summary()
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
+        }
+    }
+    Ok((count, subjects))
 }

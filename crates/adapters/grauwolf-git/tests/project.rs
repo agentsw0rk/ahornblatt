@@ -1,6 +1,6 @@
 //! The project repository (ADR-0130): clone, commit one folder, push.
 
-use grauwolf_git::{build_source, commit_folder, ensure_project_clone, push};
+use grauwolf_git::{build_source, commit_folder, ensure_project_clone, local_work, push};
 use grauwolf_test::TestDir;
 
 /// A bare repository to be used as `origin`.
@@ -364,4 +364,80 @@ async fn a_push_over_http_without_the_token_is_refused() {
 
     assert!(error.contains("401"), "{error}");
     assert!(!error.contains("the-token"));
+}
+
+#[test]
+fn a_fresh_clone_has_no_local_work() {
+    let root = TestDir::new("project");
+    let url = bare_remote(&root);
+    seed(&root, &url, "main", &[("bot/Dockerfile", "FROM scratch\n")]);
+    let dir = root.join("build");
+    ensure_project_clone(&dir, &url, "main", None).unwrap();
+
+    let work = local_work(&dir).unwrap();
+
+    assert!(work.is_empty(), "{work:?}");
+}
+
+#[test]
+fn uncommitted_and_untracked_files_are_local_work_but_ignored_ones_are_not() {
+    let root = TestDir::new("project");
+    let url = bare_remote(&root);
+    seed(
+        &root,
+        &url,
+        "main",
+        &[
+            ("bot/Dockerfile", "FROM scratch\n"),
+            (".gitignore", "*.log\n"),
+        ],
+    );
+    let dir = root.join("build");
+    ensure_project_clone(&dir, &url, "main", None).unwrap();
+    write(&dir, "bot/Dockerfile", "FROM alpine\n");
+    write(&dir, "new/a.txt", "a\n");
+    write(&dir, "bot/run.log", "ignored\n");
+
+    let work = local_work(&dir).unwrap();
+
+    assert_eq!(work.changed_files, vec!["bot/Dockerfile", "new/a.txt"]);
+    assert_eq!(work.unpushed_commits, 0);
+    assert!(!work.is_empty());
+}
+
+#[test]
+fn local_commits_are_unpushed_until_they_are_pushed() {
+    let root = TestDir::new("project");
+    let url = bare_remote(&root);
+    seed(&root, &url, "main", &[("bot/Dockerfile", "FROM scratch\n")]);
+    let dir = root.join("build");
+    ensure_project_clone(&dir, &url, "main", None).unwrap();
+    write(&dir, "bot/Dockerfile", "FROM alpine\n");
+    commit_folder(&dir, "bot", "bot: first", "g", "g@example.com").unwrap();
+    write(&dir, "bot/Dockerfile", "FROM debian\n");
+    commit_folder(&dir, "bot", "bot: second", "g", "g@example.com").unwrap();
+
+    let work = local_work(&dir).unwrap();
+
+    assert_eq!(work.unpushed_commits, 2);
+    assert_eq!(work.unpushed_subjects, vec!["bot: second", "bot: first"]);
+    assert!(work.changed_files.is_empty());
+
+    push(&dir, "main", None).unwrap();
+    assert!(local_work(&dir).unwrap().is_empty());
+}
+
+#[test]
+fn commits_on_a_branch_the_remote_lacks_are_unpushed_and_an_empty_branch_is_not() {
+    let root = TestDir::new("project");
+    let url = bare_remote(&root);
+    let dir = root.join("build");
+    ensure_project_clone(&dir, &url, "main", None).unwrap();
+    assert!(local_work(&dir).unwrap().is_empty());
+    write(&dir, "bot/Dockerfile", "FROM scratch\n");
+    commit_folder(&dir, "bot", "bot: first", "g", "g@example.com").unwrap();
+
+    let work = local_work(&dir).unwrap();
+
+    assert_eq!(work.unpushed_commits, 1);
 }

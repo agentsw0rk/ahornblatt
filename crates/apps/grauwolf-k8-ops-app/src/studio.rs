@@ -4,7 +4,8 @@
 
 use std::time::Duration;
 
-use grauwolf_agent_deploy::studio::{self, StudioSettings, Waited};
+use grauwolf_agent_deploy::studio::{self, StudioSettings, TunnelSource, Waited};
+use grauwolf_k8s::kinds;
 
 use crate::cli::{StudioCommand, StudioSecretCommand};
 use crate::io::Io;
@@ -24,9 +25,12 @@ pub async fn run(
             replicas,
             memory_limit,
             pull_secret,
+            tunnel_namespace,
+            tunnel_selector,
             render,
             timeout,
         } => {
+            let tunnel = tunnel_of(tunnel_namespace, tunnel_selector)?;
             let settings = checked(StudioSettings {
                 image,
                 namespace,
@@ -35,6 +39,7 @@ pub async fn run(
                 replicas,
                 memory_limit,
                 pull_secret,
+                tunnel,
             })?;
             if render {
                 io.line(studio_yaml(&settings).trim_end());
@@ -66,6 +71,110 @@ pub async fn run(
             Ok(0)
         }
     }
+}
+
+/// A Kubernetes label name or value part: at most 63 characters, alphanumerics at both ends,
+/// `-`, `_` and `.` inside (an empty value is allowed).
+fn label_part_ok(part: &str, allow_empty: bool) -> bool {
+    if part.is_empty() {
+        return allow_empty;
+    }
+    let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    part.len() <= 63
+        && edge(part.chars().next())
+        && edge(part.chars().last())
+        && part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+fn label_key_ok(key: &str) -> bool {
+    match key.split_once('/') {
+        Some((prefix, name)) => {
+            !prefix.is_empty()
+                && prefix.len() <= 253
+                && prefix.split('.').all(dns_label_ok)
+                && label_part_ok(name, false)
+        }
+        None => label_part_ok(key, false),
+    }
+}
+
+fn dns_label_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 63
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+}
+
+/// `--tunnel-namespace` and `--tunnel-selector` as the tunnel sources; none given: the default.
+fn tunnel_of(
+    namespace: Option<String>,
+    selector: Option<String>,
+) -> Result<Vec<TunnelSource>, String> {
+    let Some(namespace) = namespace else {
+        if selector.is_some() {
+            return Err(
+                "--tunnel-selector requires --tunnel-namespace (the selector picks pods in that namespace)"
+                    .to_owned(),
+            );
+        }
+        return Ok(Vec::new());
+    };
+    if !dns_label_ok(&namespace) {
+        return Err(format!(
+            "--tunnel-namespace '{namespace}' is not a valid namespace name"
+        ));
+    }
+    let mut pod_selector = std::collections::BTreeMap::new();
+    for pair in selector.iter().flat_map(|text| text.split(',')) {
+        let valid = pair
+            .split_once('=')
+            .filter(|(key, value)| label_key_ok(key) && label_part_ok(value, true));
+        let Some((key, value)) = valid else {
+            return Err(format!(
+                "--tunnel-selector: '{pair}' is not a label like key=value (keys and values: letters, digits, '-', '_', '.'; at most 63 characters; start and end with a letter or digit)"
+            ));
+        };
+        pod_selector.insert(key.to_owned(), value.to_owned());
+    }
+    Ok(vec![TunnelSource {
+        namespace,
+        pod_selector,
+    }])
+}
+
+/// A warning for a tunnel source without any pod (read-only; a failed read is no warning).
+async fn tunnel_warnings(
+    cluster: &grauwolf_k8s::Cluster,
+    settings: &StudioSettings,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for source in settings.tunnel_sources() {
+        let selector = source.selector_text();
+        let pods = cluster
+            .list(
+                &kinds::POD,
+                Some(&source.namespace),
+                Some(selector.as_str()).filter(|s| !s.is_empty()),
+            )
+            .await;
+        if pods.is_ok_and(|pods| pods.is_empty()) {
+            let what = if selector.is_empty() {
+                String::new()
+            } else {
+                format!(" ({selector})")
+            };
+            warnings.push(format!(
+                "warning: no tunnel pod found in {}{what}: the studio would be unreachable through it",
+                source.namespace
+            ));
+        }
+    }
+    warnings
 }
 
 fn studio_yaml(settings: &StudioSettings) -> String {
@@ -111,6 +220,9 @@ async fn deploy(
 ) -> Result<i32, String> {
     let cluster = &services.cluster;
     let namespace = settings.namespace.as_str();
+    for warning in tunnel_warnings(cluster, settings).await {
+        io.error(&warning);
+    }
     studio::apply(cluster, settings, &mut |applied| {
         io.line(&format!(
             "{} {}: {}",
@@ -138,9 +250,14 @@ async fn deploy(
         "  - tokens: grauwolf-k8-ops studio secret set github-token --namespace {namespace} (also github-login, registry-server, registry-username, registry-token, openbao-token)"
     ));
     io.line(&format!(
-        "  - access: the tunnel is yours: point it at http://{}.{namespace}.svc:80 (only the namespace {} may reach the Service)",
+        "  - access: the tunnel is yours: point it at http://{}.{namespace}.svc:80 (only {} may reach the Service)",
         studio::NAME,
-        studio::TUNNEL_NAMESPACE
+        settings
+            .tunnel_sources()
+            .iter()
+            .map(TunnelSource::describe)
+            .collect::<Vec<_>>()
+            .join(" or ")
     ));
     Ok(0)
 }

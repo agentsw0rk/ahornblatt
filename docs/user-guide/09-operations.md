@@ -419,8 +419,8 @@ platform that builds many agents (with kaniko, say, with a time limit and no net
 registry) there is the **builder image**, `ghcr.io/agentsw0rk/grauwolf-builder:<version>`:
 
 ```bash
-docker build -f docker/builder.Dockerfile --build-arg GRAUWOLF_VERSION=0.1.3 \
-  -t grauwolf-builder:0.1.3 .
+docker build -f docker/builder.Dockerfile --build-arg GRAUWOLF_VERSION=0.1.4 \
+  -t grauwolf-builder:0.1.4 .
 ```
 
 It contains the Rust toolchain with `wasm32-unknown-unknown`, the `grauwolf` CLI, the grauwolf
@@ -433,8 +433,8 @@ An agent is built in two steps, neither needs a network:
 
 ```bash
 # 1. Generate the crate and its Dockerfile in the builder image (tool code is compiled here).
-docker run --rm -v "$PWD:/work" -w /work grauwolf-builder:0.1.3 \
-  grauwolf spec generate spec.json --dockerfile --out agent --builder-image grauwolf-builder:0.1.3
+docker run --rm -v "$PWD:/work" -w /work grauwolf-builder:0.1.4 \
+  grauwolf spec generate spec.json --dockerfile --out agent --builder-image grauwolf-builder:0.1.4
 # 2. Build the agent image; only the agent crate is compiled.
 docker build --network none agent
 ```
@@ -449,7 +449,7 @@ same version: the pre-built dependencies only fit the grauwolf sources of that v
 `Dockerfile` enforces it (the builder sets `GRAUWOLF_VERSION`; a mismatch fails the first build step
 with a message that names both versions; `--allow-builder-mismatch` leaves the guard out). A tool
 that drives the build can read both with `grauwolf version --json`:
-`{"version": "0.1.3", "builder_image": "ghcr.io/agentsw0rk/grauwolf-builder:0.1.3"}`. Keep the
+`{"version": "0.1.4", "builder_image": "ghcr.io/agentsw0rk/grauwolf-builder:0.1.4"}`. Keep the
 generated directory out of any other build context: it holds the crate, the `Dockerfile` and `app/`.
 
 ### What the workflow publishes

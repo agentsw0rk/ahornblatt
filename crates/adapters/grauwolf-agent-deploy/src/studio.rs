@@ -46,6 +46,53 @@ const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
 const MANAGER: &str = "grauwolf-k8-ops";
 const UID: u64 = 10001;
 
+/// A pod that may reach the studio: a namespace and, optionally, labels of the pods in it. The
+/// namespace is matched by `kubernetes.io/metadata.name`; with labels, namespace and pod must both
+/// match (one `from` entry of the NetworkPolicy).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelSource {
+    pub namespace: String,
+    /// Labels the pods must carry; empty: every pod of the namespace.
+    pub pod_selector: std::collections::BTreeMap<String, String>,
+}
+
+impl Default for TunnelSource {
+    /// Every pod of the namespace [`TUNNEL_NAMESPACE`].
+    fn default() -> Self {
+        Self {
+            namespace: TUNNEL_NAMESPACE.to_owned(),
+            pod_selector: Default::default(),
+        }
+    }
+}
+
+impl TunnelSource {
+    /// The label selector as `key=value,key=value`; empty without labels.
+    pub fn selector_text(&self) -> String {
+        self.pod_selector
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    /// For messages: `namespace default, pods app=cloudflared` or `namespace cloudflared`.
+    pub fn describe(&self) -> String {
+        match self.selector_text() {
+            text if text.is_empty() => format!("namespace {}", self.namespace),
+            text => format!("namespace {}, pods {text}", self.namespace),
+        }
+    }
+
+    fn peer(&self) -> Value {
+        let mut peer = json!({"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": self.namespace}}});
+        if !self.pod_selector.is_empty() {
+            peer["podSelector"] = json!({"matchLabels": self.pod_selector});
+        }
+        peer
+    }
+}
+
 /// What `studio deploy` is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StudioSettings {
@@ -62,6 +109,19 @@ pub struct StudioSettings {
     pub memory_limit: String,
     /// A Secret of the namespace to pull the image with.
     pub pull_secret: Option<String>,
+    /// Who may reach the studio from outside (the tunnel); empty: the default [`TunnelSource`].
+    pub tunnel: Vec<TunnelSource>,
+}
+
+impl StudioSettings {
+    /// The tunnel sources in effect: the given ones, or the default.
+    pub fn tunnel_sources(&self) -> Vec<TunnelSource> {
+        if self.tunnel.is_empty() {
+            vec![TunnelSource::default()]
+        } else {
+            self.tunnel.clone()
+        }
+    }
 }
 
 fn labels() -> Value {
@@ -114,7 +174,11 @@ const EXTRA_RIGHTS: &[(&str, &str, &[&str])] = &[
         "deployments",
         &["get", "list", "create", "patch", "delete"],
     ),
-    ("batch", "jobs", &["get", "list", "create", "delete"]),
+    (
+        "batch",
+        "jobs",
+        &["get", "list", "create", "patch", "delete"],
+    ),
     (
         "networking.k8s.io",
         "networkpolicies",
@@ -228,11 +292,10 @@ pub fn render(settings: &StudioSettings) -> Vec<Value> {
             "metadata": meta("grauwolf-studio-ingress", Some(ns)),
             "spec": {"podSelector": {"matchLabels": pod_labels()}, "policyTypes": ["Ingress"],
                 "ingress": [{
-                    "from": [
-                        {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": TUNNEL_NAMESPACE}}},
+                    "from": settings.tunnel_sources().iter().map(TunnelSource::peer)
                         // Stage 2: the instances forward requests to each other.
-                        {"podSelector": {"matchLabels": pod_labels()}},
-                    ],
+                        .chain([json!({"podSelector": {"matchLabels": pod_labels()}})])
+                        .collect::<Vec<_>>(),
                     "ports": [{"protocol": "TCP", "port": PORT}]}]}}),
     ]
 }

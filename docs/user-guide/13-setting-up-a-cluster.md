@@ -474,7 +474,7 @@ one you built into your own registry:
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/grauwolf-builder:0.1.3"
+builder_image = "registry.example.com/grauwolf-builder:0.1.4"
 ```
 
 `grauwolf harness generate` and the studio's generate both read it. `registry` and `builder_image` are

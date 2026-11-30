@@ -13,10 +13,14 @@
 .kubeconfig
 
 # Local notes of the AI agents (roadmap), not part of the project
-/.claude/
+/.claude/*
+!/.claude/skills/
 agentweaver
 # Output of scripts/build-macos.sh
 /dist/
 
 # macOS Finder metadata
 .DS_Store
+
+# Local settings of scripts/release.sh (copy scripts/release.env.example)
+/scripts/release.env

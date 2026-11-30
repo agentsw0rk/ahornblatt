@@ -451,9 +451,50 @@ service (RKEV) are already done.
 
 ## Versioning
 
-grauwolf is a 1.0 pre-release (crate version 0.1.3): APIs may change between commits until the first
+grauwolf is a 1.0 pre-release (crate version 0.1.4): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.1.4 (moving the project repository, taking agents over, studio deploy behind a tunnel)
+
+Makes changing the project repository of a workspace one step, separates taking an agent over from
+removing it, and lets `studio deploy` follow the tunnel setup of the cluster. The spec format is unchanged.
+
+Core:
+
+- `grauwolf-k8-ops studio deploy` takes `--tunnel-namespace` and `--tunnel-selector` (`key=value[,…]`):
+  the NetworkPolicy `grauwolf-studio-ingress` admits exactly those pods (one entry, both must match) and
+  the deploy warns when no tunnel pod is found. Without the options the namespace `cloudflared` is used as before.
+- Rights: every `ensure` is a server-side apply, so the studio's ClusterRole and `doctor` require
+  `patch` on jobs and namespaces too (in-cluster builds failed with HTTP 403); a test keeps "may create
+  implies may patch".
+- `grauwolf-git`: report the local work of a clone (uncommitted changes, unpushed commits), back it up to a
+  backup branch or a git bundle, and check push access to a remote.
+- Generated crates build the host again without the agent tree features (`spec_variables` is gated), and
+  the drain delay test runs only with the `service` feature.
+
+grauwolf studio (Enterprise):
+
+- Changing the project repository is one step: one confirmation, then local work in `build/` is backed up
+  (a branch `grauwolf/backup-<time>` in the old repository, else a bundle in the studio's history), `build/`
+  is cloned from the new repository and every harness is generated and published again, with progress lines.
+- Failed publications are visible in the status bar with the reason and a Retry; commits left over from a
+  failed push are pushed again, and a changed GitHub token retries failed publications once.
+- A workspace remembers its previous repositories; agents marked by one of them are taken over by deploy and
+  prepare with a log line and show as "ours (previous repository)".
+- The Kubernetes agent list separates *Take over* (only the owner mark changes, nothing is removed) from
+  *Remove*, and offers one take-over banner per foreign repository of the workspace's agents.
+- Private tooling for the owner: a release script and a script that brings the current main into the
+  studio in the cluster.
+
+Changed behaviour when you upgrade:
+
+- Build agent images with the 0.1.4 builder image (`builder_image ...:0.1.4` in `grauwolf.toml`) and use the
+  0.1.4 CLI and studio.
+- Re-run `grauwolf-k8-ops studio deploy` (with your tunnel options) so the studio's ClusterRole gets
+  `patch` on jobs; a deploy without the tunnel options resets the NetworkPolicy to the namespace `cloudflared`.
+- The studio API's cluster agent owner state has the new value `previous_repository`; the action formerly
+  called *Take over and undeploy* is *Remove*.
 
 ### Release 0.1.3 (A2A robustness, user tokens and grauwolf studio in Kubernetes)
 

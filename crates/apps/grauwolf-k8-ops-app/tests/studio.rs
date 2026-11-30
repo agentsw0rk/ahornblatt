@@ -88,6 +88,120 @@ async fn deploy_takes_namespace_storage_and_pull_secret_options() {
     }
 }
 
+const CF: [&str; 7] = [
+    "studio",
+    "deploy",
+    "--image",
+    IMAGE,
+    "--tunnel-namespace",
+    "default",
+    "--tunnel-selector",
+];
+
+#[tokio::test]
+async fn a_tunnel_namespace_with_a_selector_is_one_entry_of_the_policy_and_named_in_the_next_line()
+{
+    let env = env();
+    ready(&env);
+    let mut args = CF.to_vec();
+    args.extend(["app=cloudflared", "--render"]);
+    let render = env.run(&args, "").await;
+    assert_eq!(render.code, 0, "{}", render.all());
+    assert!(
+        render.out.contains("- namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: default\n      podSelector:\n        matchLabels:\n          app: cloudflared"),
+        "{}",
+        render.out
+    );
+    let mut args = CF.to_vec();
+    args.extend(["app=cloudflared", "--timeout", "5"]);
+    let run = env.run(&args, "").await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.out
+            .contains("only namespace default, pods app=cloudflared may reach"),
+        "{}",
+        run.out
+    );
+}
+
+#[tokio::test]
+async fn the_default_tunnel_is_the_namespace_cloudflared() {
+    let env = env();
+    ready(&env);
+    let run = env
+        .run(
+            &["studio", "deploy", "--image", IMAGE, "--timeout", "5"],
+            "",
+        )
+        .await;
+    assert!(
+        run.out.contains("only namespace cloudflared may reach"),
+        "{}",
+        run.out
+    );
+}
+
+#[tokio::test]
+async fn a_bad_tunnel_selector_or_namespace_or_a_selector_alone_is_refused_before_writing() {
+    let env = env();
+    for (extra, message) in [
+        (
+            vec!["--tunnel-namespace", "default", "--tunnel-selector", "app"],
+            "--tunnel-selector",
+        ),
+        (
+            vec!["--tunnel-namespace", "default", "--tunnel-selector=-a=b"],
+            "--tunnel-selector",
+        ),
+        (
+            vec![
+                "--tunnel-namespace",
+                "default",
+                "--tunnel-selector",
+                "a=b c",
+            ],
+            "--tunnel-selector",
+        ),
+        (
+            vec!["--tunnel-namespace", "Not_Valid"],
+            "--tunnel-namespace",
+        ),
+        (
+            vec!["--tunnel-selector", "app=cloudflared"],
+            "requires --tunnel-namespace",
+        ),
+    ] {
+        let mut args = vec!["studio", "deploy", "--image", IMAGE];
+        args.extend(extra.clone());
+        let run = env.run(&args, "").await;
+        assert_eq!(run.code, 1, "{extra:?}");
+        assert!(run.err.contains(message), "{extra:?}: {}", run.err);
+    }
+    assert!(env.fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_tunnel_without_a_pod_is_a_warning_and_with_a_pod_it_is_not() {
+    let env = env();
+    ready(&env);
+    let mut args = CF.to_vec();
+    args.extend(["app=cloudflared", "--timeout", "5"]);
+    let run = env.run(&args, "").await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.err.contains("warning: no tunnel pod found in default (app=cloudflared): the studio would be unreachable through it"),
+        "{}",
+        run.err
+    );
+    env.fake.insert(
+        "/api/v1/namespaces/default/pods/cloudflared-abc",
+        serde_json::json!({"apiVersion": "v1", "kind": "Pod",
+            "metadata": {"name": "cloudflared-abc", "namespace": "default", "labels": {"app": "cloudflared"}}}),
+    );
+    let run = env.run(&args, "").await;
+    assert!(!run.err.contains("no tunnel pod"), "{}", run.err);
+}
+
 #[tokio::test]
 async fn deploy_refuses_more_than_one_replica_and_a_bad_image_before_writing() {
     let env = env();
