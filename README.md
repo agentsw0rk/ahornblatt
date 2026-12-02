@@ -459,9 +459,64 @@ service (RKEV) are already done.
 
 ## Versioning
 
-ahornblatt is a 1.0 pre-release (crate version 0.1.4): APIs may change between commits until the first
+ahornblatt is a 1.0 pre-release (crate version 0.2.0): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.2.0 (ahornblatt – the project is renamed, egress per harness, a lot more studio)
+
+The project is renamed from grauwolf to **ahornblatt** (ADR-0139). Everything carries the new name and the
+old names are not read anymore; there is no transition, so existing installations are set up again. The
+spec format is unchanged apart from the harness file's new optional `egress_strict`.
+
+The rename (ADR-0139):
+
+- Programs `ahornblatt` (with the short alias `ab`), `ahornblatt-tools`, `ahornblatt-k8-ops` and
+  `ahornblatt-studio`; crates `ahornblatt-*`; environment variables `AHORNBLATT_*`; `ahornblatt.toml`,
+  `ahornblatt.lock` and `.ahornblatt`.
+- Kubernetes: annotations and labels `ahornblatt.io/…`, objects and namespaces `ahornblatt-*` (for example
+  `ahornblatt-studio`, `ahornblatt-builds`, `ahornblatt-callers`, `ahornblatt-egress`); OpenBao paths
+  `kv/ahornblatt/…`.
+- Images `ghcr.io/agentsw0rk/ahornblatt`, `ahornblatt-tools` and `ahornblatt-builder`; repositories
+  `agentsw0rk/ahornblatt`; website https://ahornblatt.agentswork.de; a new maple-leaf logo and the
+  slogan "Every leaf verified."
+
+Core:
+
+- Egress per harness (F14.42, ADR-0128 H16): `egress_strict` in the harness file; `egress_cluster_cidr`,
+  `egress_dns_namespace` and `egress_dns_selector` under `[harness]` in `ahornblatt.toml`; `agent deploy
+  --harness` reads them as defaults that the flags override.
+- `ahornblatt-k8-ops studio deploy` keeps the tunnel source of the existing NetworkPolicy when no tunnel
+  option is given.
+- `agent allow/deny`, `agent remove` and `agent check` are library code in `ahornblatt-cluster-setup` (the
+  CLI output is unchanged).
+- `ahornblatt-tools new` scaffolds a package that also builds inside another Cargo workspace.
+- The container images are built only on tags and by hand; they are public packages.
+
+ahornblatt studio (Enterprise):
+
+- Tool packages view (ADR-0138 stage 1): the catalog of the workspace registry with versions, tools,
+  signatures and the tool policy's verdict, "Used in", add to a spec and update with the lockfile diff.
+- KUBERNETES tab as list and detail: one primary action per agent, banners, the pipeline per agent, tabs
+  Overview, Callers (allow and deny callers, F14.38), Test call, Logs and Activity; cleanup actions
+  (undeploy with data, remove agent, check credentials, F14.43).
+- Deploy prepares a new agent itself; the step "Prepare" can be clicked; the builder image's version is
+  checked before a build with a one-click fix.
+- Network group with the egress targets (F14.42); forms for model parameters, fallback models, limits,
+  moderation and `auth.spiffe` (F14.41); New spec offers templates (Simple, Chat, Tools / ReAct, Graph,
+  Planner, GOAP); port types on the canvas come from the node's parameters; the side bar is collapsed by
+  default (Ctrl/Cmd+B).
+
+Changed behaviour when you upgrade:
+
+- Everything named grauwolf is gone: install the new programs, rename `grauwolf.toml`/`grauwolf.lock` to
+  `ahornblatt.toml`/`ahornblatt.lock` and `GRAUWOLF_*` variables to `AHORNBLATT_*`.
+- Clusters set up with 0.1.x are set up again: remove the agents and the studio deployed under the old
+  names, then run the setup and deploy with the 0.2.0 tools (namespaces, OpenBao roles and paths get the new
+  names).
+- Build agent images with `builder_image = "ghcr.io/agentsw0rk/ahornblatt-builder:0.2.0"` and use the 0.2.0
+  CLI and studio; the studio refuses another builder version before the build.
+- Harness files with `egress_strict` are rejected by older tools.
 
 ### Release 0.1.4 (moving the project repository, taking agents over, studio deploy behind a tunnel)
 

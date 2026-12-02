@@ -256,7 +256,7 @@ shows the current state.
 3. **Registry and builder image** – registry server, user and token (sent once), where harness
    images go, the builder image and an optional name prefix. When the builder image's tag is
    another version than the studio generates for (`…/ahornblatt-builder:0.1.3` in a studio 0.1.4),
-   an amber warning says so and **Use ahornblatt-builder:0.1.4** writes the right tag (registry and
+   an amber warning says so and **Use ahornblatt-builder:0.2.0** writes the right tag (registry and
    repository stay). A build is refused before it starts in that case: the generated Dockerfile
    would fail the same check only after the whole Kaniko run. Digests and tags that are no version
    (`latest`) are not checked. **Save & check** looks the builder
@@ -1227,7 +1227,7 @@ studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 
    ```bash
    docker login registry.example.com
-   scripts/build-studio-image.sh local --image registry.example.com/ahornblatt-studio:0.1.4
+   scripts/build-studio-image.sh local --image registry.example.com/ahornblatt-studio:0.2.0
    ```
 
    The platform defaults to the architecture of the cluster's nodes (`--platform` overrides it),
@@ -1239,7 +1239,7 @@ studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 2. **Install it:**
 
    ```bash
-   ahornblatt-k8-ops studio deploy --image registry.example.com/ahornblatt-studio:0.1.4 \
+   ahornblatt-k8-ops studio deploy --image registry.example.com/ahornblatt-studio:0.2.0 \
      --storage-class local-path --storage-size 10Gi [--pull-secret regcred]
    ```
 

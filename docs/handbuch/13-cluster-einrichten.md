@@ -256,7 +256,7 @@ Das Builder-Image, mit dem das erzeugte `Dockerfile` `FROM` beginnt, ist `ghcr.i
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/ahornblatt-builder:0.1.4"
+builder_image = "registry.example.com/ahornblatt-builder:0.2.0"
 ```
 
 `ahornblatt harness generate` und das Generieren des Studios lesen beides. `registry` und `builder_image` sind Image-Referenzen ohne URL-Schema: `registry = "https://registry.example.com"` wird mit `<Datei>: [harness] registry has no scheme: write registry.example.com without https://` abgelehnt.

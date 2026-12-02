@@ -475,7 +475,7 @@ one you built into your own registry:
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/ahornblatt-builder:0.1.4"
+builder_image = "registry.example.com/ahornblatt-builder:0.2.0"
 ```
 
 `ahornblatt harness generate` and the studio's generate both read it. `registry` and `builder_image` are
