@@ -5,7 +5,7 @@
   "system_prompt": "Du rechnest. Nutze für jede Rechnung die Tools des Pakets.",
   "tool_packages": [
     {
-      "git": "https://github.com/example/grauwolf-tools.git",
+      "git": "https://github.com/example/ahornblatt-tools.git",
       "path": "text-and-math",
       "tag": "v1.0.0",
       "tools": ["add", "count_words"],

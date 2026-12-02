@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const REPO_URL: &str = "https://github.com/agentsw0rk/grauwolf/";
+const REPO_URL: &str = "https://github.com/agentsw0rk/ahornblatt/";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -50,7 +50,7 @@ fn is_excluded(path: &str) -> bool {
 #[test]
 fn the_domain_is_named_in_cname() {
     let cname = fs::read_to_string(root().join("CNAME")).expect("CNAME exists in the root");
-    assert_eq!(cname.trim(), "grauwolf-info.agentswork.de");
+    assert_eq!(cname.trim(), "ahornblatt.agentswork.de");
 }
 
 #[test]
@@ -104,5 +104,8 @@ fn repository_links_point_to_public_paths_that_exist() {
 #[test]
 fn the_page_writes_the_project_name_in_lowercase() {
     let html = page();
-    assert!(!html.contains("Grauwolf"), "write grauwolf in lowercase");
+    assert!(
+        !html.contains("Ahornblatt"),
+        "write ahornblatt in lowercase"
+    );
 }

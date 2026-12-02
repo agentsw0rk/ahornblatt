@@ -32,7 +32,7 @@ Even `"self_tools": {}` is enough: the agent then gets an additional tool `creat
 field, no agent gets this tool.
 
 ```bash
-grauwolf spec run docs/user-guide/examples/10-tool-builder.json \
+ahornblatt spec run docs/user-guide/examples/10-tool-builder.json \
   "How many vowels does the word Donaudampfschifffahrt have?"
 ```
 
@@ -40,8 +40,8 @@ What happens now:
 
 1. The model calls `create_tool` with four arguments: `name` (snake_case), `description`, `args`
    (JSON schema of the arguments) and `code` (Rust).
-2. Because `confirm` is on by default, grauwolf asks you first (see next section).
-3. grauwolf builds the code into a WebAssembly module, just like the tools from chapter 3.
+2. Because `confirm` is on by default, ahornblatt asks you first (see next section).
+3. ahornblatt builds the code into a WebAssembly module, just like the tools from chapter 3.
 4. The model receives `Tool 'count_vowels' is available from now on.` – from the next request on,
    the new tool is on offer.
 5. The model calls the new tool and answers.
@@ -68,7 +68,7 @@ Ok(word.chars().filter(|c| "aeiouAEIOU".contains(*c)).count().to_string())
 ```
 
 Models often write the whole function including its signature. That is accepted too: if the code
-starts with `fn tool(`, grauwolf then calls the function itself. Only `std` and `serde_json` are
+starts with `fn tool(`, ahornblatt then calls the function itself. Only `std` and `serde_json` are
 allowed; there is no network, no files and no `unsafe`. If `args` is missing,
 `{ "type": "object" }` applies.
 
@@ -132,7 +132,7 @@ off the prompt with `"confirm": false`.
 
 ## Keeping built tools
 
-Normally a self-made tool lives only until the end of the run. With `save: true`, grauwolf stores
+Normally a self-made tool lives only until the end of the run. With `save: true`, ahornblatt stores
 every successfully built tool in the spec's tools directory
 ([`examples/10-tool-builder-save.json`](examples/10-tool-builder-save.json)):
 
@@ -162,7 +162,7 @@ files – in the same format as the tool files from [chapter 3](03-tools.md):
 10-tools/count_vowels.rs     the code
 ```
 
-On the next run, grauwolf loads the tools directory as usual (with `spec chat` before every line, in
+On the next run, ahornblatt loads the tools directory as usual (with `spec chat` before every line, in
 the service before every request to `/run` and `/run/stream`), and `count_vowels` is there from the
 start. Because the name is then taken, the agent does not build it again. Look at saved tools before
 you keep them permanently – you can edit or delete them like any tool file.
@@ -256,7 +256,7 @@ spec.json:/subgraphs/calculate/self_tools: `self_tools` in a subgraph needs `sel
 Self-made code runs just as isolated as the tools from chapter 3: in a **WebAssembly sandbox**
 without network and without file system. A tool can only compute text from its arguments.
 
-The real risk is the **build**: the code is compiled with `cargo` on your machine. grauwolf secures
+The real risk is the **build**: the code is compiled with `cargo` on your machine. ahornblatt secures
 this in layers:
 
 1. Before the build, forbidden constructs are rejected: `include!` and relatives, `env!`,
@@ -267,7 +267,7 @@ this in layers:
    per part, e.g.:
 
    ```bash
-   grauwolf spec serve docs/user-guide/examples/10-tool-builder.json \
+   ahornblatt spec serve docs/user-guide/examples/10-tool-builder.json \
      --build-wrapper bwrap --build-wrapper --unshare-net
    ```
 
@@ -281,7 +281,7 @@ On top of that comes approval with `confirm`: a human sees the code before it is
 
 The build needs the Rust toolchain including the target `wasm32-unknown-unknown` on the machine
 where the agent runs – as described in chapter 3. Built modules end up in the cache (`--cache`,
-default `.grauwolf/tools`); the same code is not built twice.
+default `.ahornblatt/tools`); the same code is not built twice.
 
 ## Limits
 
@@ -295,7 +295,7 @@ default `.grauwolf/tools`); the same code is not built twice.
 
 ## Key points
 
-- `self_tools` in the spec gives the agent the tool `create_tool`; it writes Rust code, grauwolf
+- `self_tools` in the spec gives the agent the tool `create_tool`; it writes Rust code, ahornblatt
   builds it into the sandbox, and the new tool is available from the next request on.
 - You set limits with `max_tools` and `max_code_bytes`; errors go back to the model as the tool
   result.

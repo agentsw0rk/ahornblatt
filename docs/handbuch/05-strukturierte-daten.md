@@ -2,7 +2,7 @@
 
 Bisher haben deine Agenten Text bekommen und Text zurückgegeben. Oft willst du aber Daten mit fester
 Form: ein Ticket mit Titel und Priorität, eine Einschätzung mit einem Ja/Nein-Feld, eine Anfrage
-mit einer Kundennummer. Dafür beschreibst du in der Spec eigene **Typen**. grauwolf sorgt dann dafür, dass
+mit einer Kundennummer. Dafür beschreibst du in der Spec eigene **Typen**. ahornblatt sorgt dann dafür, dass
 
 - das Modell die Antwort genau in dieser Form liefert (sonst bricht der Lauf mit einer klaren Meldung ab),
 - dein Ablauf nach einzelnen Feldern verzweigen kann,
@@ -37,7 +37,7 @@ Ein paar Regeln gelten:
 - **Typnamen** beginnen mit einem Großbuchstaben und bestehen nur aus Buchstaben und Ziffern
   (`Ticket`, `Einschaetzung`, `Anfrage2`). Umlaute, `_` oder Leerzeichen sind nicht erlaubt.
 - Ein Typ ist immer ein Objekt (`"type": "object"`) mit `properties`.
-- Für Felder kennt grauwolf diese Teilmenge von JSON Schema:
+- Für Felder kennt ahornblatt diese Teilmenge von JSON Schema:
 
   | `type` | Bedeutung |
   |---|---|
@@ -57,7 +57,7 @@ Ein paar Regeln gelten:
 erzeugst ([Kapitel 11](11-code-erzeugen.md)). Abweichungen meldet es mit der genauen Stelle, z. B.
 `…:/types/Ticket/properties/owner: unsupported schema: supported are "string",
 "integer", "number", "boolean" and "array"` für ein verschachteltes Objekt oder ein Feld ohne
-`type`. Zusätzliche Schlüsselwörter wie `enum` gehen mit dem Schema an das Modell; grauwolf prüft die
+`type`. Zusätzliche Schlüsselwörter wie `enum` gehen mit dem Schema an das Modell; ahornblatt prüft die
 Antwort gegen sie aber nicht.
 
 ## Die Antwort als Typ: `llm_request_structured`
@@ -94,19 +94,19 @@ Einige Dinge fallen auf:
   Hier bekommt der Agent Text und liefert ein `Ticket`.
 - Zwischen `capture` und `finish` steht keine Bedingung. Anders als `llm_request` liefert
   `llm_request_structured` keine Nachricht, sondern direkt den fertigen Wert.
-- `retries` (Standard `0`) erlaubt neue Versuche: Passt eine Antwort nicht zum Schema, meldet grauwolf
+- `retries` (Standard `0`) erlaubt neue Versuche: Passt eine Antwort nicht zum Schema, meldet ahornblatt
   dem Modell den Fehler und fragt erneut. Alle Versuche bleiben im Verlauf.
 
-grauwolf schickt das Schema an das Modell; Ollama, OpenAI, Anthropic und Gemini nutzen dafür ihre
+ahornblatt schickt das Schema an das Modell; Ollama, OpenAI, Anthropic und Gemini nutzen dafür ihre
 eingebaute Unterstützung für strukturierte Antworten. Ist die Antwort in einen Markdown-Codeblock
-gepackt (```` ```json … ``` ````), entfernt grauwolf die Zäune vor der Prüfung. Danach wird die Antwort
+gepackt (```` ```json … ``` ````), entfernt ahornblatt die Zäune vor der Prüfung. Danach wird die Antwort
 **normalisiert**: Felder, die nicht im Schema stehen, fallen weg, ebenso `null` in optionalen
 Feldern, und `number`-Felder werden zu Kommazahlen.
 
 Aufruf:
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/05-ticket.json \
+ahornblatt spec run docs/handbuch/beispiele/05-ticket.json \
   "Seit dem Update stürzt die App beim Speichern ab, und alle meine Änderungen sind weg!"
 ```
 
@@ -179,7 +179,7 @@ an das Bereitschaftsteam; sonst gibt er die vorgeschlagene Antwort aus:
 ```
 
 Die vollständige Datei: [`beispiele/05-weiche.json`](beispiele/05-weiche.json). So sieht der Ablauf mit
-`grauwolf spec graph` aus:
+`ahornblatt spec graph` aus:
 
 ```mermaid
 flowchart TD
@@ -208,7 +208,7 @@ ist exakt: `"Rechnung"` ist nicht `"rechnung"`.
 Aufruf, z. B.:
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/05-weiche.json \
+ahornblatt spec run docs/handbuch/beispiele/05-weiche.json \
   "Ich wurde für dieselbe Bestellung dreimal abgebucht!"
 ```
 
@@ -220,7 +220,7 @@ erstattet die doppelten Abbuchungen und informiert den Kunden noch heute.
 ## Strukturierte Eingabe: `input` und JSON mit `spec run`
 
 Auch die Eingabe kann ein Typ sein. Dann übergibst du **JSON statt Text** an `spec run` (und in jeder
-Zeile von `spec chat`). grauwolf prüft die Eingabe gegen den Typ und normalisiert sie, bevor der erste
+Zeile von `spec chat`). ahornblatt prüft die Eingabe gegen den Typ und normalisiert sie, bevor der erste
 Node läuft.
 
 Nodes, die mit dem Modell sprechen (`llm_request` und seine Verwandten), erwarten Text. Deshalb holst
@@ -261,7 +261,7 @@ du zuerst mit `get_field` das Feld heraus, um das es geht:
 Die vollständige Datei: [`beispiele/05-eingabe.json`](beispiele/05-eingabe.json).
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/05-eingabe.json \
+ahornblatt spec run docs/handbuch/beispiele/05-eingabe.json \
   '{"customer": "Anna Berg", "text": "Wann kommt meine Bestellung an?"}'
 ```
 

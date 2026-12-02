@@ -1,0 +1,31 @@
+[package]
+name = "ahornblatt-generator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ahornblatt-codegen.workspace = true
+ahornblatt-spec.workspace = true
+ahornblatt-tools.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+futures-executor.workspace = true
+futures-util.workspace = true
+ahornblatt-agents.workspace = true
+ahornblatt-interpreter.workspace = true
+ahornblatt-llm.workspace = true
+ahornblatt-test.workspace = true
+insta.workspace = true
+ahornblatt-graph.workspace = true
+ahornblatt-sandbox.workspace = true
+ahornblatt-toolbuild.workspace = true
+ahornblatt-spiffe = { workspace = true, features = ["testing"] }
+ahornblatt-builtin-tools.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+wiremock.workspace = true
+serde_json.workspace = true

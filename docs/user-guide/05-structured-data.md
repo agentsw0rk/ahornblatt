@@ -2,7 +2,7 @@
 
 So far your agents have received text and returned text. Often, though, you want data with a fixed
 shape: a ticket with a title and a priority, an assessment with a yes/no field, a request with a
-customer number. For this you describe your own **types** in the spec. grauwolf then makes sure
+customer number. For this you describe your own **types** in the spec. ahornblatt then makes sure
 that
 
 - the model returns an answer in exactly this shape (or the run stops with a clear message),
@@ -38,7 +38,7 @@ A few rules apply:
 - **Type names** start with an uppercase letter and consist only of letters and digits
   (`Ticket`, `Assessment`, `Request2`). Umlauts, `_` or spaces are not allowed.
 - A type is always an object (`"type": "object"`) with `properties`.
-- For fields, grauwolf knows this subset of JSON Schema:
+- For fields, ahornblatt knows this subset of JSON Schema:
 
   | `type` | Meaning |
   |---|---|
@@ -58,7 +58,7 @@ A few rules apply:
 generate Rust code ([Chapter 11](11-code-generation.md)). It reports deviations with the exact
 location, e.g. `…:/types/Ticket/properties/owner: unsupported schema: supported are "string",
 "integer", "number", "boolean" and "array"` for a nested object or a field without `type`.
-Additional keywords such as `enum` are sent to the model along with the schema; grauwolf does not
+Additional keywords such as `enum` are sent to the model along with the schema; ahornblatt does not
 check the answer against them, though.
 
 ## The answer as a type: `llm_request_structured`
@@ -95,19 +95,19 @@ A few things stand out:
   text. Here the agent receives text and returns a `Ticket`.
 - There is no condition between `capture` and `finish`. Unlike `llm_request`,
   `llm_request_structured` does not return a message but the finished value directly.
-- `retries` (default `0`) allows new attempts: if an answer does not fit the schema, grauwolf
+- `retries` (default `0`) allows new attempts: if an answer does not fit the schema, ahornblatt
   reports the error to the model and asks again. All attempts stay in the history.
 
-grauwolf sends the schema to the model; Ollama, OpenAI, Anthropic and Gemini use their built-in support for
+ahornblatt sends the schema to the model; Ollama, OpenAI, Anthropic and Gemini use their built-in support for
 structured answers for this. If the answer is wrapped in a Markdown code block
-(```` ```json … ``` ````), grauwolf removes the fences before checking. After that the answer is
+(```` ```json … ``` ````), ahornblatt removes the fences before checking. After that the answer is
 **normalized**: fields that are not in the schema are dropped, as is `null` in optional fields,
 and `number` fields become decimal numbers.
 
 Call:
 
 ```bash
-grauwolf spec run docs/user-guide/examples/05-ticket.json \
+ahornblatt spec run docs/user-guide/examples/05-ticket.json \
   "Since the update the app crashes when saving, and all my changes are gone!"
 ```
 
@@ -180,7 +180,7 @@ to the on-call team; otherwise it outputs the suggested answer:
 ```
 
 The complete file: [`examples/05-switch.json`](examples/05-switch.json). This is what the flow
-looks like with `grauwolf spec graph`:
+looks like with `ahornblatt spec graph`:
 
 ```mermaid
 flowchart TD
@@ -209,7 +209,7 @@ is exact: `"Invoice"` is not `"invoice"`.
 Call, for example:
 
 ```bash
-grauwolf spec run docs/user-guide/examples/05-switch.json \
+ahornblatt spec run docs/user-guide/examples/05-switch.json \
   "I was charged three times for the same order!"
 ```
 
@@ -221,7 +221,7 @@ refund the duplicate charges and inform the customer today.
 ## Structured input: `input` and JSON with `spec run`
 
 The input can be a type, too. Then you pass **JSON instead of text** to `spec run` (and in every
-line of `spec chat`). grauwolf checks the input against the type and normalizes it before the
+line of `spec chat`). ahornblatt checks the input against the type and normalizes it before the
 first node runs.
 
 Nodes that talk to the model (`llm_request` and its relatives) expect text. So you first use
@@ -262,7 +262,7 @@ Nodes that talk to the model (`llm_request` and its relatives) expect text. So y
 The complete file: [`examples/05-input.json`](examples/05-input.json).
 
 ```bash
-grauwolf spec run docs/user-guide/examples/05-input.json \
+ahornblatt spec run docs/user-guide/examples/05-input.json \
   '{"customer": "Anna Berg", "text": "When will my order arrive?"}'
 ```
 

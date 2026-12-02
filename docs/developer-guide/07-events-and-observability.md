@@ -1,7 +1,7 @@
 # Chapter 7: Events and observability
 
 An agent should be traceable: Which model was asked, what did it answer, which tool ran with which
-arguments, what did it cost? grauwolf answers this with **domain events** – typed events that the
+arguments, what did it cost? ahornblatt answers this with **domain events** – typed events that the
 agent reports during the run
 ([ADR-0007](../adr/0007-observability.md)). Two extension points build on them:
 
@@ -33,13 +33,13 @@ flowchart LR
 
 ## 7.1 The event kinds
 
-All events are variants of `AgentEvent` in `crates/domain/grauwolf-agents/src/events.rs`.
+All events are variants of `AgentEvent` in `crates/domain/ahornblatt-agents/src/events.rs`.
 They are serializable (`#[serde(tag = "event", rename_all = "snake_case")]`); as JSON, every event
 carries its name in the field `event`, e.g. `{"event":"tool_call_completed", …}`.
 
 | Event | Fields | Reported by |
 |---|---|---|
-| `AgentStarting` | `input`, `caller?` (SPIFFE ID of the calling workload, ADR-0109), `trace_parent?` (`TraceParent { traceparent, tracestate? }`, the caller's W3C trace context as raw header values, ADR-0123); both skipped when `None`, old JSON without them parses | run lifecycle (`grauwolf_agents::run_lifecycle`, shared by the interpreter and generated code), at the start of every run (also when resuming) |
+| `AgentStarting` | `input`, `caller?` (SPIFFE ID of the calling workload, ADR-0109), `trace_parent?` (`TraceParent { traceparent, tracestate? }`, the caller's W3C trace context as raw header values, ADR-0123); both skipped when `None`, old JSON without them parses | run lifecycle (`ahornblatt_agents::run_lifecycle`, shared by the interpreter and generated code), at the start of every run (also when resuming) |
 | `AgentCompleted` | `output`, `usage?`, `cost?` | run lifecycle, at the end – after the conversation was saved |
 | `AgentFailed` | `error`, `usage?`, `cost?` | run lifecycle, on error (including budget, an output that cannot be converted, a failed conversation save); every run ends with exactly one of `AgentCompleted` / `AgentFailed` |
 | `NodeStarting` / `NodeCompleted` | `path`, `input` or `output` | `AgentObserver` at every node boundary |
@@ -52,7 +52,7 @@ carries its name in the field `event`, e.g. `{"event":"tool_call_completed", …
 | `DecisionStarting` / `DecisionCompleted` / `DecisionFailed` | `node` (ID of the `decide` node), `answer`, `probability?`, `confidence?`, `model?` or `error` | decision nodes ([ADR-0100](../adr/0100-decision-node.md)); the judged value is never in the event |
 | `ForEachItemStarting` / `ForEachItemCompleted` / `ForEachItemFailed` | `node` (ID of the `for_each` node), `index` (from 0), `error` | `for_each` nodes, per element ([ADR-0101](../adr/0101-multi-agent-flows.md)); OpenTelemetry records them as span events of the open span |
 | `MemoryRecalled` / `MemoryRemembered` / `MemoryFailed` | `facts` or `error` | automatic memory ([ADR-0069](../adr/0069-automatic-memory.md)) |
-| `PlanBuilt` / `PlanStepExecuted` | `iteration`, `plan` | planner (`grauwolf-planner`) |
+| `PlanBuilt` / `PlanStepExecuted` | `iteration`, `plan` | planner (`ahornblatt-planner`) |
 | `SkillLoaded` | `name` | after a successful `load_skill` call (tool execution; ADR-0103) |
 
 A few rules you should know when evaluating events:
@@ -87,7 +87,7 @@ A feature must never abort the run; it swallows errors.
 ### The simplest feature: collecting events
 
 In tests, events are usually collected in a `Mutex<Vec<_>>` (based on
-`crates/domain/grauwolf-agents/tests/events.rs`):
+`crates/domain/ahornblatt-agents/tests/events.rs`):
 
 ```rust
 /// Feature that collects all events.
@@ -130,7 +130,7 @@ as the interpreter uses via `run_observed`.
 ### `JsonlEventLog`: one line per event
 
 The facade comes with a ready-made feature that writes every event as a JSON line
-(`crates/apps/grauwolf-host/src/features.rs`):
+(`crates/apps/ahornblatt-host/src/features.rs`):
 
 ```rust
 impl<W: Write + Send> Feature for JsonlEventLog<W> {
@@ -144,7 +144,7 @@ impl<W: Write + Send> Feature for JsonlEventLog<W> {
 ```
 
 The CLI switches it on with `--events` and writes to stderr
-(`crates/apps/grauwolf-cli/src/commands/spec/loader.rs`, `observed_loader`):
+(`crates/apps/ahornblatt-cli/src/commands/spec/loader.rs`, `observed_loader`):
 
 ```rust
 if options.events {
@@ -158,22 +158,22 @@ Instead of `stderr` you can pass any `Write`, e.g. a `File`.
 
 **OpenTelemetry** (OTel) is an open standard for traces: a run becomes a tree of
 **spans** (time segments with attributes), displayed by a collector, Jaeger, Langfuse or Datadog.
-grauwolf generates the spans from the events
+ahornblatt generates the spans from the events
 ([ADR-0049](../adr/0049-opentelemetry.md)) – the engine and nodes know nothing about it.
 
-### `OtelFeature` (adapter `grauwolf-otel`)
+### `OtelFeature` (adapter `ahornblatt-otel`)
 
 `OtelFeature` is an ordinary `Feature` that receives a tracer and names the spans according to the
 **GenAI Semantic Conventions** – the OTel conventions for AI applications:
 
 | Span | Arises from | Attributes |
 |---|---|---|
-| `invoke_agent <name>` | `AgentStarting` … `AgentCompleted`/`AgentFailed` | `gen_ai.operation.name = invoke_agent`, `gen_ai.agent.name`, `grauwolf.caller` (when the call came with a SPIFFE ID), usage, `grauwolf.cost` |
-| `node <path>` | `NodeStarting` … `NodeCompleted` | `grauwolf.node.path` |
-| `chat <model>` | `LlmCallStarting` … `LlmCallCompleted`/`Failed` | `gen_ai.operation.name = chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `grauwolf.tools`, usage, `grauwolf.cost` |
+| `invoke_agent <name>` | `AgentStarting` … `AgentCompleted`/`AgentFailed` | `gen_ai.operation.name = invoke_agent`, `gen_ai.agent.name`, `ahornblatt.caller` (when the call came with a SPIFFE ID), usage, `ahornblatt.cost` |
+| `node <path>` | `NodeStarting` … `NodeCompleted` | `ahornblatt.node.path` |
+| `chat <model>` | `LlmCallStarting` … `LlmCallCompleted`/`Failed` | `gen_ai.operation.name = chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `ahornblatt.tools`, usage, `ahornblatt.cost` |
 | `execute_tool <name>` | `ToolCallStarting` … `ToolCallCompleted` (via the call ID) | `gen_ai.tool.name`, `gen_ai.tool.call.id` |
-| `decide <node>` | `Decision*` | `grauwolf.decision.node`, `.answer`, `.probability`, `.confidence`, `.model`; the chat span of a model-based decider is nested in it |
-| `moderate <model>` | `Moderation*` | `gen_ai.operation.name = moderation`, `grauwolf.moderation.harmful`, `grauwolf.moderation.categories` |
+| `decide <node>` | `Decision*` | `ahornblatt.decision.node`, `.answer`, `.probability`, `.confidence`, `.model`; the chat span of a model-based decider is nested in it |
+| `moderate <model>` | `Moderation*` | `gen_ai.operation.name = moderation`, `ahornblatt.moderation.harmful`, `ahornblatt.moderation.categories` |
 
 Token usage is recorded in `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`,
 `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`. The model
@@ -181,7 +181,7 @@ the provider reports (`Completion.model`, event field `model`) is recorded in
 `gen_ai.response.model`.
 Memory and planner events become **span events** on the innermost open span
 (`memory_recalled`, `plan_built`, `skill_loaded` …); `LlmFallback` becomes the span event `llm_fallback` on the
-open chat span (`grauwolf.fallback.from`, `grauwolf.fallback.to`, `error.message`). Errors set the span status; a tool result that starts with
+open chat span (`ahornblatt.fallback.from`, `ahornblatt.fallback.to`, `error.message`). Errors set the span status; a tool result that starts with
 `Error:` counts as an error.
 
 Content – answers (`gen_ai.output.messages`), tool arguments and results, plans – is only recorded
@@ -211,10 +211,10 @@ the tool call `call`, or, without an ID, the innermost open decision, node or th
 it with the SDK's `TraceContextPropagator` (the only place in the workspace that uses the propagator;
 the adapter depends on `opentelemetry_sdk` for that alone). The agent runtime asks the installed
 features for the headers right before it runs the call and wraps the call in
-`grauwolf_tools::with_trace_headers(headers, future)`: `ToolExecution` for a tool call of the model
+`ahornblatt_tools::with_trace_headers(headers, future)`: `ToolExecution` for a tool call of the model
 (with its call ID, so parallel calls each get their own span), `AgentContext::run_agent_step` for an
 `agent` node or a `for_each` element (the node's span). A2A and MCP clients read
-`grauwolf_tools::current_trace_headers()` when they build a request and add the pairs: the A2A
+`ahornblatt_tools::current_trace_headers()` when they build a request and add the pairs: the A2A
 `SendMessage` and `SendStreamingMessage`, and the `POST` requests of MCP Streamable HTTP and HTTP+SSE.
 The handshake, the agent card and the tool listing happen outside a run and carry none; stdio has no
 headers.
@@ -235,24 +235,24 @@ was given, so its `invoke_agent` span is a child of the caller's `node` or `exec
 (generated code: `RunOptions.trace_parent` → `RunHandles.trace_parent`). `OtelFeature` parses it with
 the propagator and starts `invoke_agent` with that remote span context as the parent, in the caller's
 trace. A header that does not parse, or has an all-zero ID, is ignored and the agent starts a new trace.
-`grauwolf.caller` is set as before.
+`ahornblatt.caller` is set as before.
 
-The tests are in `crates/adapters/grauwolf-otel/tests/spans.rs` (headers per span, parenting, malformed
-headers), `crates/domain/grauwolf-tools/src/trace_headers.rs` (the scope), and
-`crates/apps/grauwolf-server/tests/trace_context.rs`: a traced run against a wiremock A2A agent and a
+The tests are in `crates/adapters/ahornblatt-otel/tests/spans.rs` (headers per span, parenting, malformed
+headers), `crates/domain/ahornblatt-tools/src/trace_headers.rs` (the scope), and
+`crates/apps/ahornblatt-server/tests/trace_context.rs`: a traced run against a wiremock A2A agent and a
 wiremock MCP server inspects the `traceparent` that arrives; every route hands the incoming header to the
 run; and a coordinator and a reviewer service, both traced into one in-memory exporter over a JWT-SVID
-call, give one trace ID with `grauwolf.caller` set.
+call, give one trace ID with `ahornblatt.caller` set.
 
 ### Setting up export: `OtelTracing` (facade)
 
-Export via OTLP/HTTP is set up by `grauwolf::otel::OtelTracing` (Cargo feature `otel`).
+Export via OTLP/HTTP is set up by `ahornblatt::otel::OtelTracing` (Cargo feature `otel`).
 Without an endpoint, the standard variables `OTEL_EXPORTER_OTLP_ENDPOINT`,
-`OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_SERVICE_NAME` (default `grauwolf`) apply. The test
-`crates/apps/grauwolf-host/tests/otel.rs` shows the whole path against a recording server:
+`OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_SERVICE_NAME` (default `ahornblatt`) apply. The test
+`crates/apps/ahornblatt-host/tests/otel.rs` shows the whole path against a recording server:
 
 ```rust
-let tracing = grauwolf::otel::OtelTracing::init(Some(&collector.uri())).unwrap();
+let tracing = ahornblatt::otel::OtelTracing::init(Some(&collector.uri())).unwrap();
 let feature = tracing.feature("echo", false);
 
 feature.on_event(&AgentEvent::AgentStarting { input: json!("Hello"), caller: None, trace_parent: None });
@@ -271,16 +271,16 @@ loader = loader.with_agent_features(Arc::new(move |spec: &AgentSpec| {
 }));
 ```
 
-**Generated services** have no flags, so `grauwolf::service::main` reads `ServiceConfig.otel` /
-`otel_content` (`GRAUWOLF_OTEL`, `GRAUWOLF_OTEL_CONTENT`, parsed by the host's `ServiceConfig`) and
+**Generated services** have no flags, so `ahornblatt::service::main` reads `ServiceConfig.otel` /
+`otel_content` (`AHORNBLATT_OTEL`, `AHORNBLATT_OTEL_CONTENT`, parsed by the host's `ServiceConfig`) and
 starts `ServiceTracing::start(&config, &env)` before the runtime. `GeneratedAgent::traced_by` puts the
 feature of the main agent into every run's options, and `provision_options_traced(env, chat_api,
 tracing)` gives each sub-agent its own through `with_agent_features`. After `serve` returns (SIGTERM or
 Ctrl+C) `main` calls `shutdown`, outside the runtime because it blocks. The Cargo feature `otel` of
-`grauwolf-server` (forwarded by the facade's `otel`) switches this on; without it `GRAUWOLF_OTEL=1`
+`ahornblatt-server` (forwarded by the facade's `otel`) switches this on; without it `AHORNBLATT_OTEL=1`
 fails at start with `this build has no OpenTelemetry (feature `otel`)`.
 
-The event log of `--events` is the same for a generated service: `ServiceConfig.events` (`GRAUWOLF_EVENTS`,
+The event log of `--events` is the same for a generated service: `ServiceConfig.events` (`AHORNBLATT_EVENTS`,
 parsed by the host's `ServiceConfig`) makes `main` attach `stderr_event_log()` (one `JsonlEventLog` on stderr,
 shared, so lines never mix) to the main agent (`GeneratedAgent::logged_by`) and, through
 `provision_options_logged(env, chat_api, tracing, events)`, to every sub-agent.
@@ -316,7 +316,7 @@ Multiple interceptors act in installation order; forks of parallel branches inhe
 
 ### Flow of a tool call
 
-`AgentContext::execute_tool` (`crates/domain/grauwolf-agents/src/context.rs`, the steps in
+`AgentContext::execute_tool` (`crates/domain/ahornblatt-agents/src/context.rs`, the steps in
 `tool_execution.rs`) connects the hooks with the events in this order:
 
 ```mermaid
@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### Example: editing request and answer
 
-Based on `crates/domain/grauwolf-agents/tests/interceptors.rs` – adds an
+Based on `crates/domain/ahornblatt-agents/tests/interceptors.rs` – adds an
 instruction, hides a tool and redacts a secret in the answer:
 
 ```rust
@@ -360,7 +360,7 @@ impl Interceptor for Guard {
     fn after_llm_call(&self, answer: &mut Message) {
         if let Message::Assistant(answer) = answer {
             for part in &mut answer.parts {
-                if let grauwolf_prompt::AssistantPart::Text { text } = part {
+                if let ahornblatt_prompt::AssistantPart::Text { text } = part {
                     *text = text.replace("secret123", "[removed]");
                 }
             }
@@ -400,12 +400,12 @@ except `y` or `yes` (`j`/`ja` also work) with `The user refused the call of <nam
 ### Moderation
 
 The text of a moderation (`AgentContext::moderate`, node `llm_moderate`) also passes through
-`before_llm_call`: as a prompt with the ID `grauwolf_agents::MODERATION_PROMPT_ID` (`"moderation"`),
+`before_llm_call`: as a prompt with the ID `ahornblatt_agents::MODERATION_PROMPT_ID` (`"moderation"`),
 one user message and no tools. Afterwards the text of the user messages is checked –
 so an interceptor can, for example, mask personal data before the text goes to a
 moderation service, and recognize moderations by the ID. `after_llm_call` does not apply here (the
 verdict is not a message); `llm_moderate` passes on the original text in the field `text`
-(ADR-0047 addendum). Test: `crates/domain/grauwolf-agents/tests/moderation.rs`.
+(ADR-0047 addendum). Test: `crates/domain/ahornblatt-agents/tests/moderation.rs`.
 
 ### Where interceptors are attached
 
@@ -429,7 +429,7 @@ Some tools should only run if someone agrees – for example a human in the web 
 
 Without an approver the gate refuses (`tool '<name>' needs an approval that nobody can give
 here`). Every sub-agent behaves the same way, because sub-agents have no approver. Based on
-`crates/domain/grauwolf-interpreter/tests/tool_approval.rs`:
+`crates/domain/ahornblatt-interpreter/tests/tool_approval.rs`:
 
 ```rust
 /// Approver that only allows calls with the argument `text = "hello"`.
@@ -461,20 +461,20 @@ These three values arise in the `AgentContext` and become visible via events.
 
 **Usage** ([ADR-0067](../adr/0067-token-usage.md)): adapters provide it via
 `LlmClient::execute_with_usage` as `Completion { message, usage: Option<Usage> }`.
-`grauwolf_prompt::Usage` has `input_tokens` (all of them, cached ones included), `output_tokens` and
+`ahornblatt_prompt::Usage` has `input_tokens` (all of them, cached ones included), `output_tokens` and
 optionally `cache_read_tokens`/`cache_write_tokens`. Usage deliberately is not part of the
 `Message`; otherwise it would be in the history and be sent back to the provider.
 `AgentContext::usage()` sums all requests of the run **including forks** of parallel branches.
 
 **Costs** ([ADR-0071](../adr/0071-costs.md)): with a price table
-(`grauwolf_prompt::Prices`, prices per million tokens under `<provider>:<id>`) the context
+(`ahornblatt_prompt::Prices`, prices per million tokens under `<provider>:<id>`) the context
 calculates an amount per call. It appears in `LlmCallCompleted.cost`, the total in
 `AgentContext::cost()` and in `AgentCompleted`/`AgentFailed`. If the table does not know the model,
 there is no amount – nothing is estimated. From
-`crates/domain/grauwolf-agents/tests/usage.rs`:
+`crates/domain/ahornblatt-agents/tests/usage.rs`:
 
 ```rust
-let prices: grauwolf_prompt::Prices = serde_json::from_value(serde_json::json!({
+let prices: ahornblatt_prompt::Prices = serde_json::from_value(serde_json::json!({
     "currency": "USD",
     "models": { "mock:m": { "input": 1.0, "output": 10.0, "cache_read": 0.1 } }
 }))
@@ -489,7 +489,7 @@ block_on(branch.request_llm()).unwrap();
 // ctx.cost() includes both calls, including the one in the fork
 ```
 
-**Budget** ([ADR-0072](../adr/0072-run-budget.md)): `grauwolf_agents::Budget { max_tokens, max_cost,
+**Budget** ([ADR-0072](../adr/0072-run-budget.md)): `ahornblatt_agents::Budget { max_tokens, max_cost,
 max_tool_calls, max_prompt_tokens }` limits a run (it implements `Default`). Before **every** LLM request – normal, streaming, structured, multiple
 answers, summary, fact request, moderation – the context checks the total so far.
 If a limit is reached, you get `LlmError::BudgetExceeded`; the executor does not retry it,
@@ -504,7 +504,7 @@ answer now without further tools.` and the run goes on.
 
 ```rust
 let mut ctx = AgentContext::new(Arc::new(executor), LlModel::new("mock", "m"), prompt)
-    .with_budget(grauwolf_agents::Budget { max_tokens: Some(127), ..Default::default() });
+    .with_budget(ahornblatt_agents::Budget { max_tokens: Some(127), ..Default::default() });
 
 block_on(ctx.request_llm()).unwrap();          // uses 120 + 7 = 127 tokens
 let second = block_on(ctx.request_llm());      // Err(LlmError::BudgetExceeded { .. })

@@ -75,7 +75,7 @@ and works with the local model; `assess` gets no tools at all and its own model 
 ```
 
 The complete file with both tools: [`examples/06-subgraph.json`](examples/06-subgraph.json).
-`grauwolf spec graph` draws subgraphs as separate blocks; the dashed line shows where they are
+`ahornblatt spec graph` draws subgraphs as separate blocks; the dashed line shows where they are
 included:
 
 ```mermaid
@@ -122,7 +122,7 @@ flowchart TD
 Call, for example:
 
 ```bash
-grauwolf spec run docs/user-guide/examples/06-subgraph.json \
+ahornblatt spec run docs/user-guide/examples/06-subgraph.json \
   "The dog is sleeping. So is the cat. Only the parrot talks nonstop."
 ```
 
@@ -215,7 +215,7 @@ A cargo bike is expensive to buy and needs a secure parking spot. ...
 ```
 
 ```bash
-grauwolf spec run docs/user-guide/examples/06-parallel.json "Should I buy a cargo bike?"
+ahornblatt spec run docs/user-guide/examples/06-parallel.json "Should I buy a cargo bike?"
 ```
 
 ```text
@@ -286,7 +286,7 @@ with `plan not fulfilled after 8 steps`. With `--events` you see the plans as th
 `plan_built` and `plan_step_executed`.
 
 ```bash
-grauwolf spec run docs/user-guide/examples/06-plan.json \
+ahornblatt spec run docs/user-guide/examples/06-plan.json \
   "Plan two days in Hamburg with kids in the rain, with times."
 ```
 
@@ -301,7 +301,7 @@ but the order should follow from the situation. You describe
 - **actions** with preconditions (`pre`), effects (`effects`) and costs (`cost`),
 - **goals** as desired facts, optionally with a `priority`.
 
-Before every step, grauwolf then searches for the cheapest path from the current state to a goal
+Before every step, ahornblatt then searches for the cheapest path from the current state to a goal
 (using the A* search algorithm) and executes the next action through its subgraph (or a sub-agent). The planning
 itself therefore costs no model request.
 
@@ -363,7 +363,7 @@ How an action runs:
   search limits`.
 
 ```bash
-grauwolf spec run docs/user-guide/examples/06-goap.json "A short article about urban bees."
+ahornblatt spec run docs/user-guide/examples/06-goap.json "A short article about urban bees."
 ```
 
 The output is roughly the checked article from `check_facts`.
@@ -472,7 +472,7 @@ flowchart TD
 
 ### Choosing between goals
 
-If several goals can be reached, grauwolf computes the cheapest plan for each and pursues the goal
+If several goals can be reached, ahornblatt computes the cheapest plan for each and pursues the goal
 with the smallest *cost / (priority + 1)*. A goal with `"priority": 1` therefore counts as half as
 expensive as one without; with equal values the goal declared first wins. The run ends as soon as
 any goal holds.

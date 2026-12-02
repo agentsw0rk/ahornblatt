@@ -13,7 +13,7 @@ A user who wants a tool for a service without a built-in tool (Miro, an internal
 ## Decision (proposed)
 A WASM tool may make HTTP requests through **one host function**, and only within a grant that the **spec** gives it. Credentials are referenced **by name** and inserted by the host; the tool never holds a secret.
 
-1. **ABI v2 with one import.** A tool module may import `grauwolf.http_request` (request as JSON: method, url, headers, body up to a limit; response as JSON: status, selected headers, body up to a limit, or an error). Modules without the import stay ABI v1 and run exactly as today. The call is synchronous for the module; the host runs it on its async runtime with the tool's existing time and fuel limits (ADR-0014) - a request counts against the tool's time limit.
+1. **ABI v2 with one import.** A tool module may import `ahornblatt.http_request` (request as JSON: method, url, headers, body up to a limit; response as JSON: status, selected headers, body up to a limit, or an error). Modules without the import stay ABI v1 and run exactly as today. The call is synchronous for the module; the host runs it on its async runtime with the tool's existing time and fuel limits (ADR-0014) - a request counts against the tool's time limit.
 2. **The tool declares, the spec grants.** The tool's manifest (package metadata, ADR-0124; for code in a spec its tool entry) declares what it needs: `"network": { "hosts": ["api.miro.com"], "credentials": ["MIRO_TOKEN"] }`. The spec grants it per tool:
    ```json
    "tools": { "miro_board": { "package": "…", "network": {
@@ -30,13 +30,13 @@ A WASM tool may make HTTP requests through **one host function**, and only withi
 ## Consequences
 - WASM tools can integrate APIs without ever seeing a secret; the pattern is the same as for built-in tools and `fetch`.
 - The sandbox is no longer "no network" for every tool: a reviewer has to look at the grant. The default stays closed (no grant, no network), and the spec is the single place that opens it.
-- ABI v2 needs host support in the interpreter, the generated services (codegen) and `grauwolf-tools`; tools built for v2 do not run on an older runtime (the runtime refuses the unknown import with a clear message).
+- ABI v2 needs host support in the interpreter, the generated services (codegen) and `ahornblatt-tools`; tools built for v2 do not run on an older runtime (the runtime refuses the unknown import with a clear message).
 - More surface to test: request limits, redirects, masking, egress derivation, catalog metadata.
 
 ## Open decisions (owner)
 1. **Response size and time limits:** e.g. 1 MiB body and the tool's time limit, or separate per-request limits?
 2. **Methods:** all methods, or GET/POST only at first?
 3. **Self-made tools:** network never, or only with the explicit `self_made.network` grant (proposed)?
-4. **Where the grant lives for a package from the catalog:** in the spec's tool entry (proposed) or in `grauwolf.toml` per workspace?
+4. **Where the grant lives for a package from the catalog:** in the spec's tool entry (proposed) or in `ahornblatt.toml` per workspace?
 5. **Other capabilities later** (key-value store, clock, files) through the same import mechanism - in scope of this ADR or each one separately?
 6. **Order:** ABI v2 and `http_request` for tools in specs first, then packages, signatures and the catalog?

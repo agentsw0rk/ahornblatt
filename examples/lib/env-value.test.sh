@@ -23,7 +23,7 @@ check() { # NAME EXPECTED ACTUAL
 }
 tab=$(printf '\t')
 F=$tmp/env
-export GRAUWOLF_ENV_FILE=$F
+export AHORNBLATT_ENV_FILE=$F
 
 printf 'A=from-file\n' >"$F"
 out=$(setting A 2>&1); check "file used" "from-file" "$out"
@@ -70,14 +70,14 @@ EMPTYF=$tmp/empty; : >"$EMPTYF"
 if [ -n "${BASH_VERSION:-}" ]; then
   for sh in bash zsh; do
     p=$(command -v $sh 2>/dev/null) || { echo "SKIP env.sh in $sh: not installed"; continue; }
-    run() { (cd "$tmp" && GRAUWOLF_ENV_FILE=$EMPTYF "$p" -c "$1" env-sh "$ENVSH" 2>&1); }
+    run() { (cd "$tmp" && AHORNBLATT_ENV_FILE=$EMPTYF "$p" -c "$1" env-sh "$ENVSH" 2>&1); }
     out=$(run 'TRUST_DOMAIN=keep.example; . "$1"; printf %s "$TRUST_DOMAIN"'); check "env.sh in $sh: set (unexported) TRUST_DOMAIN survives" "keep.example" "$out"
     out=$(run 'export TRUST_DOMAIN=keep.example; . "$1"; printf %s "$TRUST_DOMAIN"'); check "env.sh in $sh: exported TRUST_DOMAIN survives" "keep.example" "$out"
     out=$(run 'unset TRUST_DOMAIN; . "$1"; printf %s "$TRUST_DOMAIN"'); check "env.sh in $sh: default only when unset" "agentswork.de" "$out"
     printf 'TRUST_DOMAIN=file.example\n' >"$tmp/envt"
-    out=$(cd "$tmp" && GRAUWOLF_ENV_FILE=$tmp/envt "$p" -c 'unset TRUST_DOMAIN; . "$1"; printf %s "$TRUST_DOMAIN"' env-sh "$ENVSH" 2>&1); check "env.sh in $sh: value from the .env file" "file.example" "$out"
-    out=$(run 'unset GRAUWOLF_IMAGE; . "$1"; printf %s "${GRAUWOLF_IMAGE-unset}"'); check "env.sh in $sh: GRAUWOLF_IMAGE unset without value" "unset" "$out"
-    out=$(run 'GRAUWOLF_IMAGE=img:1; . "$1"; printf %s "${GRAUWOLF_IMAGE-unset}"'); check "env.sh in $sh: GRAUWOLF_IMAGE kept" "img:1" "$out"
+    out=$(cd "$tmp" && AHORNBLATT_ENV_FILE=$tmp/envt "$p" -c 'unset TRUST_DOMAIN; . "$1"; printf %s "$TRUST_DOMAIN"' env-sh "$ENVSH" 2>&1); check "env.sh in $sh: value from the .env file" "file.example" "$out"
+    out=$(run 'unset AHORNBLATT_IMAGE; . "$1"; printf %s "${AHORNBLATT_IMAGE-unset}"'); check "env.sh in $sh: AHORNBLATT_IMAGE unset without value" "unset" "$out"
+    out=$(run 'AHORNBLATT_IMAGE=img:1; . "$1"; printf %s "${AHORNBLATT_IMAGE-unset}"'); check "env.sh in $sh: AHORNBLATT_IMAGE kept" "img:1" "$out"
   done
 fi
 

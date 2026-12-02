@@ -15,14 +15,14 @@ the knowledge search tool, memory tools, built-in tools, skill tools, sub-agents
 computed in five places with different rules (facts from the architecture review, 2026-11-13):
 `tool_names()` (own + external + packages + self tools), the tool-package check (without packages),
 the built-in check (own + MCP + sub-agents only – it misses knowledge, memory and skills), the
-package resolver in `grauwolf-toolpkg`, and `tools_dir` in the CLI (own + external). The list of
+package resolver in `ahornblatt-toolpkg`, and `tools_dir` in the CLI (own + external). The list of
 built-in groups – their tools, the required section, whether `root` is needed, the Cargo feature – is
 kept three times: in the spec checks (three lists), in the host (an exclusion list over nine groups
 plus per-group dispatch) and in the generator (group → facade feature). Every new tool kind or group
 has to be added in all of these places.
 
 ## Decision
-1. **Tool namespace module in `grauwolf-spec-model`.** It lists every tool of a spec with its name,
+1. **Tool namespace module in `ahornblatt-spec-model`.** It lists every tool of a spec with its name,
    its origin (own, MCP, MCP resource, knowledge, memory, built-in group, skills, sub-agent, package,
    self-build, code piece) and the JSON pointer of the place that declares it. Queries: all entries,
    the names taken, the names taken by everything except a given origin or pointer, duplicates.
@@ -30,7 +30,7 @@ has to be added in all of these places.
    from one rule and name the other tool and its pointer), the package resolver, `tools_dir` loading
    and provisioning. Tools whose names are only known after resolving (packages without `tools`)
    stay a resolve-time check, as today.
-2. **Built-in group table in `grauwolf-spec-model`.** One row per group: its tools, the required
+2. **Built-in group table in `ahornblatt-spec-model`.** One row per group: its tools, the required
    spec section (if any), whether `root` is needed. The spec checks, the host's dispatch (which group
    a configured tool belongs to) and the generator read it. **Cargo feature names stay out of the
    domain** (ADR-0016): the generator maps a group to its facade feature in its own small table, and
@@ -55,7 +55,7 @@ has to be added in all of these places.
 Commits in the order of the decision: namespace module → spec checks on it → built-in table →
 spec checks, host dispatch and generator on the table → package resolver and `tools_dir` → docs.
 
-- **Namespace:** `grauwolf-spec-model/src/namespace.rs` (`ToolNamespace`, `ToolEntry`, `ToolOrigin`,
+- **Namespace:** `ahornblatt-spec-model/src/namespace.rs` (`ToolNamespace`, `ToolEntry`, `ToolOrigin`,
   `ToolCollision`, `AgentSpec::tool_namespace()`), 9 unit tests. Declaration order: own, MCP (per
   server tools, then resource tools), knowledge, memory, built-in, skills, sub-agents, package tools,
   self-build tool, code pieces. `AgentSpec::external_tools()` is now the namespace filtered to the
@@ -64,21 +64,21 @@ spec checks, host dispatch and generator on the table → package resolver and `
   check for its own origin at its old place in `validate_with`; `tool_names()` and the `seen` sets
   are gone, also in the subgraph tool lists. `DuplicateToolName` gained `other_origin` and
   `other_pointer`; the text is `tool name '<n>' is used more than once (the other one is the <origin>
-  at <pointer>)`. 7 new tests in `grauwolf-spec/tests/tool_namespace.rs`, the old per-place
+  at <pointer>)`. 7 new tests in `ahornblatt-spec/tests/tool_namespace.rs`, the old per-place
   collision tests now assert the other tool, too.
 - **New collisions:** a knowledge or memory tool, MCP tool or sub-agent named like another
   declaration is reported at the later one for every pair, among them what the built-in check missed
   (knowledge, memory, skills). Built-in tool names are fixed, so the collisions are reported at the
   custom side: a knowledge tool named `think` is reported at the built-in tool, a knowledge tool
   named `load_skill` at `/skills`.
-- **Deviations:** (1) Code pieces are not built by `grauwolf-spec-model` (they need the graph
+- **Deviations:** (1) Code pieces are not built by `ahornblatt-spec-model` (they need the graph
   catalogs): the caller adds them with `ToolNamespace::push`; the spec check does. (2) `ToolOrigin::
   Builtin` carries no group; `BuiltinGroup::of_tool` gives it. (3) A collision is reported once, at
   the later declaration: where two checks used to report both sides (memory tools with equal names,
   a package tool and the self-build tool) only the later one is reported, and an own tool named like
   a skill tool is now reported at `/skills` (it was at the own tool). (4) Names that are invalid ids
   and unknown built-in tools are not checked for collisions (their own error is reported).
-- **Table:** `grauwolf-spec-model/src/builtin_groups.rs` (`BUILTIN_GROUPS`, `BuiltinGroup`,
+- **Table:** `ahornblatt-spec-model/src/builtin_groups.rs` (`BUILTIN_GROUPS`, `BuiltinGroup`,
   `BuiltinGroupInfo`, `BuiltinToolsSpec::tools_of/groups/has_section`), 6 unit tests. The row order
   is the host's build order; the `BUILTIN_*_TOOLS` constants stay as the data of the rows. The
   order of `MissingBuiltinSection` errors follows the table (fetch, command, jira, confluence,

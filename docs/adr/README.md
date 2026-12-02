@@ -13,8 +13,8 @@
 | [0009](0009-web-axum.md) | Web integration with axum | Accepted |
 | [0010](0010-serde-node-data.md) | All node data is serde-capable; persistence via sqlx | Accepted |
 | [0011](0011-edition-msrv.md) | Edition 2024, MSRV 1.85 | Accepted |
-| [0012](0012-project-name.md) | Project name grauwolf | Accepted |
-| [0013](0013-codegen-fork.md) | Fork of carllerche/codegen as grauwolf-codegen | Accepted |
+| [0012](0012-project-name.md) | Project name ahornblatt | Accepted |
+| [0013](0013-codegen-fork.md) | Fork of carllerche/codegen as ahornblatt-codegen | Accepted |
 | [0014](0014-wasm-tool-sandbox.md) | Tool code from specs runs in a WASM sandbox | Accepted |
 | [0015](0015-vertical-slices.md) | Vertical slices, spec-first | Accepted |
 | [0016](0016-layered-architecture.md) | Layers domain/adapters/support/apps (ports & adapters) | Accepted |
@@ -37,7 +37,7 @@
 | [0033](0033-streaming-port.md) | Streaming port and frames | Accepted |
 | [0034](0034-subgraphs-checkpoints.md) | Subgraphs in spec and engine, checkpoints at node boundaries | Accepted |
 | [0035](0035-builder-agent.md) | Builder agent creates and repairs specs | Accepted |
-| [0036](0036-mcp-client.md) | Own MCP client, MCP tools as grauwolf tools | Accepted |
+| [0036](0036-mcp-client.md) | Own MCP client, MCP tools as ahornblatt tools | Accepted |
 | [0037](0037-history-compression-chat-memory.md) | History compression as a node, chat memory via a store port | Accepted |
 | [0038](0038-rag.md) | RAG – embedder port, vector store, search as a tool | Accepted |
 | [0039](0039-planner.md) | Planner – plan loop, LLM planner with subgraph steps, node kind `plan` | Accepted |
@@ -55,9 +55,9 @@
 | [0051](0051-mcp-streamable-http.md) | MCP over Streamable HTTP | Accepted |
 | [0052](0052-progress-inside-nodes.md) | Securing progress inside long nodes (`plan`, `parallel`) | Accepted |
 | [0053](0053-http-server.md) | Agents as HTTP service (`spec serve`) | Accepted |
-| [0054](0054-a2a-server.md) | A2A server – making grauwolf agents reachable for other agents | Accepted |
+| [0054](0054-a2a-server.md) | A2A server – making ahornblatt agents reachable for other agents | Accepted |
 | [0055](0055-a2a-client.md) | A2A client – remote agents as sub-agents | Accepted |
-| [0056](0056-mcp-server.md) | MCP server – offering grauwolf agents as MCP tools | Accepted |
+| [0056](0056-mcp-server.md) | MCP server – offering ahornblatt agents as MCP tools | Accepted |
 | [0057](0057-persistent-knowledge-index.md) | Persistent knowledge index – re-embed only what changed | Accepted |
 | [0058](0058-long-term-memory.md) | Long-term memory via the tools `remember` and `recall` | Accepted |
 | [0059](0059-memory-per-user.md) | Long-term memory separated per user | Accepted |
@@ -93,7 +93,7 @@
 | [0089](0089-protocols-complete.md) | A2A and MCP like `/run` – runtime tools, resources, prompts, streaming | Accepted |
 | [0090](0090-english-documentation-and-messages.md) | Handbooks and messages in English | Accepted |
 | [0091](0091-english-everywhere.md) | English everywhere except the German handbooks | Accepted |
-| [0092](0092-agentweaver-export-backend.md) | grauwolf as an export backend of AgentWeaver | Superseded by 0126 |
+| [0092](0092-agentweaver-export-backend.md) | ahornblatt as an export backend of AgentWeaver | Superseded by 0126 |
 | [0093](0093-generated-service.md) | Generated crates as HTTP services | Accepted |
 | [0094](0094-chat-api.md) | Chat API: `/api/chat` and `/api/signature` | Accepted |
 | [0095](0095-tool-sources-in-generated-crates.md) | Tool sources in generated crates, compiled during the image build | Accepted |
@@ -119,24 +119,26 @@
 | [0115](0115-agent-tree.md) | The prepared agent tree – one walk over a spec and its sub-agents | Accepted |
 | [0116](0116-run-lifecycle.md) | The run lifecycle – one sequence for every agent run | Accepted |
 | [0117](0117-tool-namespace-and-builtin-groups.md) | One tool namespace and one table of built-in tool groups | Accepted |
-| [0118](0118-grauwolf-tools-binary.md) | `grauwolf-tools` – a lean program for building and distributing tools | Accepted |
+| [0118](0118-ahornblatt-tools-binary.md) | `ahornblatt-tools` – a lean program for building and distributing tools | Accepted |
 | [0119](0119-generated-code-parity.md) | Generated code runs like the interpreter | Accepted |
-| [0120](0120-grauwolf-k8-ops.md) | `grauwolf-k8-ops` – setting up SPIRE and OpenBao for agents on Kubernetes | Accepted |
-| [0121](0121-grauwolf-k8-ops-agent-deploy.md) | `grauwolf-k8-ops agent deploy` – running an agent in its namespace | Accepted |
+| [0120](0120-ahornblatt-k8-ops.md) | `ahornblatt-k8-ops` – setting up SPIRE and OpenBao for agents on Kubernetes | Accepted |
+| [0121](0121-ahornblatt-k8-ops-agent-deploy.md) | `ahornblatt-k8-ops agent deploy` – running an agent in its namespace | Accepted |
 | [0122](0122-spiffe-federation.md) | SPIFFE federation – agents of other trust domains | Proposed |
 | [0123](0123-traces-across-agents-and-in-generated-services.md) | One trace across agents, and tracing in generated services | Accepted |
 | [0124](0124-tool-catalog.md) | A tool catalog in the registry, richer package metadata, and a path for tool repositories | Accepted |
 | [0125](0125-grant-consent-through-the-identity-service.md) | Grant consent through the identity service as a confidential client | Proposed |
-| [0126](0126-grauwolf-studio.md) | grauwolf studio – the AgentWeaver frontend on a Rust backend | Accepted |
+| [0126](0126-ahornblatt-studio.md) | ahornblatt studio – the AgentWeaver frontend on a Rust backend | Accepted |
 | [0127](0127-mcp-authorization-tool-rules-and-boundary-exchange.md) | MCP authorization, tool access rules and a standard token exchange at the boundary | Accepted |
 | [0128](0128-harness.md) | Harnesses – the boundary of a generated, deployable project | Accepted |
 | [0129](0129-building-harness-images-in-the-cluster.md) | Building harness images in the cluster – kubeconfig, Kaniko from git, push to a registry | Accepted |
 | [0130](0130-project-repository.md) | The project repository – generated harness projects pushed to GitHub on every change | Accepted |
-| [0131](0131-deployment-setup-in-the-studio.md) | Deployment setup in grauwolf studio – a guided dialog from a new workspace to a prepared agent | Accepted |
-| [0132](0132-studio-assistant.md) | An assistant in grauwolf studio that builds the spec with an LLM | Accepted |
+| [0131](0131-deployment-setup-in-the-studio.md) | Deployment setup in ahornblatt studio – a guided dialog from a new workspace to a prepared agent | Accepted |
+| [0132](0132-studio-assistant.md) | An assistant in ahornblatt studio that builds the spec with an LLM | Accepted |
 | [0133](0133-bounded-retries-of-a2a-calls.md) | Bounded retries of A2A calls – only where the request did not run, three attempts at most | Accepted |
 | [0134](0134-improving-a-harness-from-its-runs.md) | Improving a harness from its own runs – test cases, candidates verified against a baseline, one diff for approval, experience | Proposed |
 | [0135](0135-network-access-for-wasm-tools.md) | Network access for WebAssembly tools – one host function, hosts granted by the spec, credentials inserted by name | Proposed |
-| [0137](0137-grauwolf-studio-in-kubernetes.md) | grauwolf studio in Kubernetes – n active instances, one shared volume, an owner per workspace with a Lease and forwarding | Accepted |
+| [0137](0137-ahornblatt-studio-in-kubernetes.md) | ahornblatt studio in Kubernetes – n active instances, one shared volume, an owner per workspace with a Lease and forwarding | Accepted |
+| [0138](0138-tool-packages-in-ahornblatt-studio.md) | Tool packages in ahornblatt studio – browse and use, manage, create; signing key in OpenBao | Accepted |
+| [0139](0139-rename-to-ahornblatt.md) | Rename the project to ahornblatt – no transition, programs, crates, variables, cluster objects and repositories renamed, release 0.2.0 | Accepted |
 
 New ADRs: next free number, same format (Status, Context, Decision, Consequences). Superseded ADRs are not deleted but set to `Superseded by ADR-XXXX`.

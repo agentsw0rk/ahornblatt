@@ -22,11 +22,11 @@ lowest first (`score`), or `{"true": …, "false": …}` (`noul`, optional) – 
 `{"error": {type, message}}` with 400/401/404/413/500, and 503 when all slots are busy (returned
 immediately). The state may be a string or any JSON value.
 
-grauwolf branches on values with conditions on edges; a condition may pass or transform the value
+ahornblatt branches on values with conditions on edges; a condition may pass or transform the value
 (ADR-0041), and it can read the agent context.
 
 ## Decision
-- **Port `Decider`** (domain, `grauwolf-agents`): `decide(&Decision, state: &Value) ->
+- **Port `Decider`** (domain, `ahornblatt-agents`): `decide(&Decision, state: &Value) ->
   BoxFuture<Result<Verdict, DecideError>>`.
   - `Decision { kind, question, model: Option<String> }`, `kind`: `Choice { options: [(name,
     description?)] }`, `YesNo { threshold, yes?, no? }`, `Score { levels: [description] }`.
@@ -39,7 +39,7 @@ grauwolf branches on values with conditions on edges; a condition may pass or tr
   `levels` (`[string]`, `score`, lowest first), `threshold` (0–1, default 0.5, `yes_no`), `decider`
   (`system_one` | `llm`, default `llm`), `model` (optional: System One checkpoint name, or a spec
   model for `llm`). The value is the `state` (text as a string, other values as JSON). The verdict is
-  stored in the agent storage under `grauwolf.decision` (part of checkpoints).
+  stored in the agent storage under `ahornblatt.decision` (part of checkpoints).
 - **Condition `on_decision`** (`T → T`): parameter `answers: [string]`; passes the value when the
   latest verdict's answer is one of them.
 - **Validation:** an `on_decision` edge must leave a `decide` node; answers must exist for that
@@ -48,7 +48,7 @@ grauwolf branches on values with conditions on edges; a condition may pass or tr
 - **Deciders:**
   - `llm` (domain): a structured request on the active model (or `model`) with an enum of the
     options/levels, or `yes`/`no` plus a probability; no network service needed.
-  - `system_one` (adapter `grauwolf-systemone`, reqwest): the request above with the question id
+  - `system_one` (adapter `ahornblatt-systemone`, reqwest): the request above with the question id
     `decision`; base URL `RKEV_BASE_URL`, key `RKEV_API_KEY`; timeouts 10 s connect / 60 s
     request; 503 and network errors are transient (retried with the retry policy), other errors fail
     the node with the service's message.
@@ -91,13 +91,13 @@ What the implementation settled where the decision left room, or changed:
   runtime that a service is needed.
 - **Node ID in events:** `decision_*` carry the ID of the node; the interpreter and the generated
   code pass it to the node (`implementations::decide(id, params)`, `nodes::decide::<T>(id, params)`).
-- **Verdict storage:** `grauwolf.decision` holds `{ node, answer, probability?, confidence?,
+- **Verdict storage:** `ahornblatt.decision` holds `{ node, answer, probability?, confidence?,
   probabilities, model? }`; `on_decision` reads `answer`.
-- **Retries:** `RetryingDecider` (domain, `grauwolf-agents`) wraps a decider and asks again after
+- **Retries:** `RetryingDecider` (domain, `ahornblatt-agents`) wraps a decider and asks again after
   `DecideError::Transient` as the retry policy allows; the facade wraps the System One client in it
   with `RetryPolicy::default()` and `TokioClock`.
 - **Timeouts:** the adapter builds its own `reqwest` client (10 s connect, 60 s per request), not
-  the `grauwolf-llm-http` base: that one has a connect timeout of 30 s and no total timeout.
+  the `ahornblatt-llm-http` base: that one has a connect timeout of 30 s and no total timeout.
 - **Wiring:** `Interpreter::with_decider`, `AgentLoader::with_decider`, `AppOptions.decider`; the
   facade function `systemone::decider_for(spec, provided, env)` builds the client from
   `RKEV_BASE_URL`/`RKEV_API_KEY` and fails with a clear message before the run when a spec needs a

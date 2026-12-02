@@ -6,15 +6,15 @@
 - **Date:** 2026-11-19
 - **Related:** ADR-0128 (harnesses; decision 3: the project in `build/<name>/` of the workspace,
   versioned with it; H7: the default image `<registry>/<name>:<version>`), ADR-0126 (studio;
-  decision 5.2: deployment through `grauwolf-k8-ops`; keys stored by the studio), ADR-0096 (the
-  builder image the generated `Dockerfile` builds `FROM`), ADR-0120/0121 (`grauwolf-k8-ops`,
-  `grauwolf-k8s`).
+  decision 5.2: deployment through `ahornblatt-k8-ops`; keys stored by the studio), ADR-0096 (the
+  builder image the generated `Dockerfile` builds `FROM`), ADR-0120/0121 (`ahornblatt-k8-ops`,
+  `ahornblatt-k8s`).
 
 ## Context
 A harness project (ADR-0128) is a folder with a `Dockerfile`; turning it into an image needs a
 container builder, and the studio has none. AgentWeaver built in the cluster with Kaniko: a build
 pod whose init container waited until the backend had copied the context in through `exec`, then
-Kaniko built and pushed. `grauwolf-k8s` has no `exec`.
+Kaniko built and pushed. `ahornblatt-k8s` has no `exec`.
 
 Google archived Kaniko in June 2025; maintained forks continue it – Chainguard's (source only) and
 `osscontainertools/kaniko` (images on `ghcr.io/osscontainertools/kaniko`).
@@ -34,7 +34,7 @@ Google archived Kaniko in June 2025; maintained forks continue it – Chainguard
    `GIT_PASSWORD`). Committing and pushing from the studio come with ADR-0126 part 2b; until then the
    user does it.
 3. **Kaniko image (B3):** `ghcr.io/osscontainertools/kaniko` at a pinned version by default,
-   configurable. Kaniko builds `FROM` the grauwolf builder image (ADR-0096), which the cluster must
+   configurable. Kaniko builds `FROM` the ahornblatt builder image (ADR-0096), which the cluster must
    be able to pull.
 4. **Push to a registry the user defines.** The destination is the harness's image, else its
    default image (ADR-0128 H7). Registry credentials (server, user, token) are stored by the studio
@@ -42,26 +42,26 @@ Google archived Kaniko in June 2025; maintained forks continue it – Chainguard
    in the build namespace, mounted at `/kaniko/.docker/config.json`.
 5. **Layers (B4).** Rendering the build pod (Kaniko arguments, git and registry Secrets, labels,
    deadline), starting it, following its log and reporting the outcome live in a shared adapter
-   (`grauwolf-k8s`), used by a new `grauwolf-k8-ops agent build --harness <file>` and by the
+   (`ahornblatt-k8s`), used by a new `ahornblatt-k8-ops agent build --harness <file>` and by the
    studio, so a build works without the studio as well.
-6. **Where the build runs:** a namespace of its own (default `grauwolf-builds`), one pod per build
+6. **Where the build runs:** a namespace of its own (default `ahornblatt-builds`), one pod per build
    (`<name>-build-<short commit>`), deleted after it ended; its log streams into the System tab.
 
 ## Implementation notes
-- **Shared adapter (B4).** `grauwolf-k8s` holds the build: `kaniko_job`, `registry_secret`,
+- **Shared adapter (B4).** `ahornblatt-k8s` holds the build: `kaniko_job`, `registry_secret`,
   `kaniko_repository`, `run_build_with` (Job, wait, log lines handed to a callback, Job deleted), and the
-  two constants `KANIKO_IMAGE` and `BUILD_NAMESPACE` that both programs use. `grauwolf-git::build_source`
+  two constants `KANIKO_IMAGE` and `BUILD_NAMESPACE` that both programs use. `ahornblatt-git::build_source`
   decides what may be built (committed and pushed, remote `origin`).
-- **Studio** (`grauwolf-studio`, `builds.rs`, `build_api.rs`, `kubernetes.rs`, `cluster_api.rs`): the kubeconfig and the registry
+- **Studio** (`ahornblatt-studio`, `builds.rs`, `build_api.rs`, `kubernetes.rs`, `cluster_api.rs`): the kubeconfig and the registry
   and git credentials are stored like the API keys and never shown again; a build is started with
   `POST …/harnesses/{path}:build`, kept in memory while it runs and written to the history (below) at every state change (state `running`, `succeeded`, `failed`, `timed_out`,
   `error`, `interrupted`), its log is read and streamed as server-sent events; a second build of a harness is refused while one
-  runs. The namespace carries `app.kubernetes.io/managed-by: grauwolf-studio`; its Secrets are
-  `grauwolf-studio-registry` and `grauwolf-studio-git`.
-- **Without the studio** (`grauwolf-k8-ops`, `src/build.rs`): `agent build --harness <file>` does the same
+  runs. The namespace carries `app.kubernetes.io/managed-by: ahornblatt-studio`; its Secrets are
+  `ahornblatt-studio-registry` and `ahornblatt-studio-git`.
+- **Without the studio** (`ahornblatt-k8-ops`, `src/build.rs`): `agent build --harness <file>` does the same
   flow with the kubeconfig of the operator: source from `build_source` of `build/<name>` (or `--project`),
   destination the harness's `image` else its default image, the namespace ensured (label
-  `app.kubernetes.io/managed-by: grauwolf-k8-ops`, no Pod Security level because Kaniko runs as root), the
+  `app.kubernetes.io/managed-by: ahornblatt-k8-ops`, no Pod Security level because Kaniko runs as root), the
   log printed line by line, exit code 0 or 1. `--registry-secret` and `--git-secret` name Secrets that must
   exist; `build secret registry|git <name>` makes them from a token read from stdin or a hidden prompt.
   Everything that can be checked (harness, source, image) is checked before the cluster is touched.

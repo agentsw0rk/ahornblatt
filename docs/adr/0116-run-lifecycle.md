@@ -23,7 +23,7 @@ builds of generated crates) keep the four copies in line; knowledge as context (
 added twice with its own slow test.
 
 ## Decision
-1. **New module `grauwolf_agents::run_lifecycle`** with `AgentRun`, in the domain (no tokio, no
+1. **New module `ahornblatt_agents::run_lifecycle`** with `AgentRun`, in the domain (no tokio, no
    stores – memory, knowledge, conversation store and checkpoint store come in as the existing
    ports). It owns the **order of the steps and the events** of a run; the **graph run is passed in**
    as a function, so the untyped interpreter graph and the typed generated graph both use it.
@@ -41,7 +41,7 @@ added twice with its own slow test.
 6. **Scope: only the sequence.** Generated code still lacks prices (cost), a caller budget,
    checkpoints/resume, conversations, attachments, interceptors and approvals; the lifecycle offers
    them as options, generated code adopts them in a later step (open points below).
-7. **Tests.** Order and events are verified by fast unit tests in `grauwolf-agents` with a fake LLM,
+7. **Tests.** Order and events are verified by fast unit tests in `ahornblatt-agents` with a fake LLM,
    fake memory and fake knowledge. The slow equivalence tests are reduced to "the generated graph
    behaves like the interpreted one" (node events and output); the memory and knowledge equivalence
    cases are replaced by the unit tests.
@@ -57,7 +57,7 @@ added twice with its own slow test.
   and approvals in generated code – closed by ADR-0119.
 
 ## Implementation notes (2026-11-13)
-- **Interface.** `grauwolf_agents::run_lifecycle::AgentRun::new(input)` with the options
+- **Interface.** `ahornblatt_agents::run_lifecycle::AgentRun::new(input)` with the options
   `with_memory(memory, recall, remember)`, `with_knowledge(context)`, `with_conversation(store, id)`,
   `with_attachments(..)`, `with_checkpoints(store, run_id)` and `resumed()`;
   `run(&mut ctx, |ctx, observer| Box::pin(graph_run))` returns the output of the graph run
@@ -73,7 +73,7 @@ added twice with its own slow test.
   and the closure owns a clone. Generated code builds `graph()?` before the lifecycle call, so a failing
   graph construction returns before `agent_starting` (it used to return after it, without a
   completion event).
-- **Knowledge by name.** `grauwolf_tools::knowledge_context_of(tools, name)` is the single lookup;
+- **Knowledge by name.** `ahornblatt_tools::knowledge_context_of(tools, name)` is the single lookup;
   generated code uses it on the provided external tools with the interpreter's text ("tool '<name>' was
   not provided (MCP server, knowledge, sub-agent or built-in tool)").
 - **Small differences.** A checkpoint run keeps its input for the remember step only when a memory is
@@ -82,8 +82,8 @@ added twice with its own slow test.
   conversion, recall/knowledge/remember order, memory only as asked, failed graph remembers nothing,
   conversation saved before completion, failed save is `agent_failed`, history follows the system
   prompt, checkpoints saved, resumed run skips recall and knowledge and remembers the stored input,
-  checkpoint run keeps its input; plus 2 for `knowledge_context_of`. `grauwolf-agents` lib tests 71 → 83,
-  `grauwolf-tools` +2 tests. Slow equivalence tests 10 → 8 (the memory and knowledge cases are removed
+  checkpoint run keeps its input; plus 2 for `knowledge_context_of`. `ahornblatt-agents` lib tests 71 → 83,
+  `ahornblatt-tools` +2 tests. Slow equivalence tests 10 → 8 (the memory and knowledge cases are removed
   together with `tests/support/fact_log.rs` and `knowledge_log.rs`; the `fact_keeper` case that
   covered durable facts from compression is gone with them). Durable facts from compression are
   guaranteed by construction instead: `AgentRun::remember_compressed` is the one place that hands

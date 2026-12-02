@@ -1,0 +1,188 @@
+[package]
+name = "ahornblatt-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "atlassian", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials"]
+ollama = ["dep:ahornblatt-ollama"]
+openai = ["dep:ahornblatt-openai"]
+anthropic = ["dep:ahornblatt-anthropic"]
+gemini = ["dep:ahornblatt-gemini"]
+bedrock = ["dep:ahornblatt-bedrock"]
+sandbox = ["dep:ahornblatt-sandbox"]
+credentials = ["dep:ahornblatt-credentials", "dep:ahornblatt-openbao"]
+packages = ["sandbox", "dep:ahornblatt-toolpkg", "ahornblatt-agent-tree/packages"]
+mcp = ["dep:ahornblatt-mcp"]
+builtin = ["dep:ahornblatt-builtin-tools"]
+git = ["dep:ahornblatt-tools-git"]
+fetch = ["dep:ahornblatt-tools-web"]
+command = ["dep:ahornblatt-tools-command"]
+atlassian = ["dep:ahornblatt-atlassian"]
+sql = ["dep:ahornblatt-store-sql"]
+pgvector = ["dep:ahornblatt-store-pgvector"]
+a2a = ["dep:ahornblatt-a2a"]
+systemone = ["dep:ahornblatt-systemone"]
+otel = ["dep:ahornblatt-otel", "dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetry-otlp"]
+
+[dependencies]
+base64.workspace = true
+futures-util.workspace = true
+ahornblatt-agent-tree.workspace = true
+ahornblatt-agents.workspace = true
+ahornblatt-config.workspace = true
+ahornblatt-credentials = { workspace = true, optional = true }
+ahornblatt-spiffe.workspace = true
+ahornblatt-identity.workspace = true
+ahornblatt-openbao = { workspace = true, optional = true }
+ahornblatt-a2a = { workspace = true, optional = true }
+ahornblatt-builder-agent.workspace = true
+ahornblatt-builtin-tools = { workspace = true, optional = true }
+ahornblatt-atlassian = { workspace = true, optional = true }
+ahornblatt-anthropic = { workspace = true, optional = true }
+ahornblatt-gemini = { workspace = true, optional = true }
+ahornblatt-bedrock = { workspace = true, optional = true }
+ahornblatt-egress.workspace = true
+ahornblatt-generator.workspace = true
+ahornblatt-graph.workspace = true
+ahornblatt-interpreter.workspace = true
+ahornblatt-llm.workspace = true
+ahornblatt-mcp = { workspace = true, optional = true }
+ahornblatt-ollama = { workspace = true, optional = true }
+ahornblatt-openai = { workspace = true, optional = true }
+ahornblatt-prompt.workspace = true
+ahornblatt-rag.workspace = true
+ahornblatt-sandbox = { workspace = true, optional = true }
+ahornblatt-spec.workspace = true
+ahornblatt-store-sql = { workspace = true, optional = true }
+ahornblatt-store-pgvector = { workspace = true, optional = true }
+ahornblatt-systemone = { workspace = true, optional = true }
+ahornblatt-otel = { workspace = true, optional = true }
+opentelemetry = { workspace = true, optional = true }
+opentelemetry_sdk = { workspace = true, optional = true }
+opentelemetry-otlp = { workspace = true, optional = true }
+ahornblatt-toolbuild.workspace = true
+ahornblatt-toolpkg = { workspace = true, optional = true }
+ahornblatt-tools.workspace = true
+ahornblatt-tools-git = { workspace = true, optional = true }
+ahornblatt-tools-web = { workspace = true, optional = true }
+ahornblatt-tools-command = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "sync"] }
+
+
+[dev-dependencies]
+ahornblatt-spiffe = { workspace = true, features = ["testing"] }
+ahornblatt-test.workspace = true
+ahornblatt-mcp = { workspace = true, features = ["test-sse-server"] }
+ahornblatt-git = { workspace = true, features = ["test-git-server"] }
+ahornblatt-toolpkg = { workspace = true, features = ["test-registry"] }
+reqwest.workspace = true
+tokio.workspace = true
+wiremock.workspace = true
+futures-executor.workspace = true
+
+# Integration tests that need optional features: skipped in builds without them
+# (feature matrix of `cargo xtask check --full`, ADR-0108).
+[[test]]
+name = "egress_addresses"
+required-features = ["ollama", "openai", "anthropic", "gemini", "bedrock"]
+
+[[test]]
+name = "agent_tree"
+required-features = ["mcp", "builtin", "sandbox", "a2a", "packages"]
+
+[[test]]
+name = "atlassian_git"
+required-features = ["mcp", "builtin", "git", "atlassian"]
+
+[[test]]
+name = "fetch_headers"
+required-features = ["builtin", "fetch"]
+
+[[test]]
+name = "workload_identity"
+required-features = ["mcp", "builtin", "git", "fetch", "command"]
+
+[[test]]
+name = "code_files"
+required-features = ["mcp", "builtin", "sandbox", "a2a"]
+
+[[test]]
+name = "docs_examples"
+required-features = ["mcp", "builtin", "sandbox", "a2a"]
+
+[[test]]
+name = "external"
+required-features = ["mcp", "builtin"]
+
+[[test]]
+name = "git_packages"
+required-features = ["packages"]
+
+[[test]]
+name = "loader"
+required-features = ["mcp", "builtin", "sandbox", "a2a"]
+
+[[test]]
+name = "mcp_server"
+required-features = ["mcp"]
+
+[[test]]
+name = "mcp_sse"
+required-features = ["mcp"]
+
+[[test]]
+name = "otel"
+required-features = ["otel"]
+
+
+[[test]]
+name = "pack"
+required-features = ["packages"]
+
+[[test]]
+name = "providers"
+required-features = ["ollama", "openai", "anthropic", "gemini", "bedrock"]
+
+[[test]]
+name = "self_tools"
+required-features = ["sandbox"]
+
+[[test]]
+name = "git_skills"
+required-features = ["mcp", "builtin", "packages"]
+
+[[test]]
+name = "skills"
+required-features = ["mcp", "builtin"]
+
+
+[[test]]
+name = "todo"
+required-features = ["builtin"]
+
+[[test]]
+name = "tool_files"
+required-features = ["mcp", "builtin", "sandbox", "a2a"]
+
+[[test]]
+name = "tool_policy"
+required-features = ["packages"]
+
+[[test]]
+name = "tools_dir"
+required-features = ["sandbox"]
+
+[[test]]
+name = "provisioning"
+required-features = ["mcp", "builtin", "sandbox"]
+
+[[test]]
+name = "credentials"
+required-features = ["credentials", "openai"]

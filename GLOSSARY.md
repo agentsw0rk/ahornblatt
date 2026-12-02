@@ -1,6 +1,6 @@
-# grauwolf
+# ahornblatt
 
-grauwolf runs agents described by a spec – interpreted at run time or generated as Rust code – with
+ahornblatt runs agents described by a spec – interpreted at run time or generated as Rust code – with
 tools, knowledge, memory and sub-agents.
 
 ## Agent specs
@@ -43,7 +43,7 @@ memory, built-in groups, skills, sub-agents, packages, code pieces; every name o
 _Avoid_: tool registry (that is the runtime collection), tool list
 
 **Built-in tool group**:
-A family of tools that ship with grauwolf and are switched on together in `builtin_tools`, such as
+A family of tools that ship with ahornblatt and are switched on together in `builtin_tools`, such as
 the file tools, the key-value store or the Jira tools.
 _Avoid_: builtin module, tool pack (a tool package is something else)
 

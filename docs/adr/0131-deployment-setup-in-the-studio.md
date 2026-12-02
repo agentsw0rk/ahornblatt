@@ -1,21 +1,21 @@
-# ADR-0131: Deployment setup in grauwolf studio – a guided dialog from a new workspace to a prepared agent
+# ADR-0131: Deployment setup in ahornblatt studio – a guided dialog from a new workspace to a prepared agent
 
 - **Status:** Accepted (2026-11-23) – decisions taken 2026-11-21 (see "Decisions of 2026-11-21" below) (User, 2026-11-21: "when a new workspace is made I want to do the setup in a
   modal window with all steps needed to deploy the agent: the agent's name, namespace and prefix,
-  the OpenBao registration where I enter the token only once, `grauwolf-k8-ops agent add`, and
+  the OpenBao registration where I enter the token only once, `ahornblatt-k8-ops agent add`, and
   before that a doctor check that everything is there")
 - **Date:** 2026-11-21
 - **Related:** ADR-0128 (harnesses; H11 point 5 "the studio never talks to OpenBao" – amended here,
   H12 cluster name, prefix and owner), ADR-0129 (builds, Kubernetes dialog), ADR-0130 (project
-  repository, GitHub token), ADR-0120/0121 (`grauwolf-k8-ops`: `doctor`, `agent add`, `openbao token`),
+  repository, GitHub token), ADR-0120/0121 (`ahornblatt-k8-ops`: `doctor`, `agent add`, `openbao token`),
   ADR-0110 (credentials from OpenBao), ADR-0126 (studio).
 
 ## Context
 
 Today a workspace becomes deployable in five places: the Kubernetes dialog (kubeconfig, registry),
 the GitHub dialog (token, project repository), the harness inspector (name, cluster name,
-namespace), `grauwolf.toml` by hand (`[harness] registry`, `builder_image`, `name_prefix`) and a
-terminal with `grauwolf-k8-ops doctor` and `agent add` (with `OPENBAO_TOKEN`). The order matters
+namespace), `ahornblatt.toml` by hand (`[harness] registry`, `builder_image`, `name_prefix`) and a
+terminal with `ahornblatt-k8-ops doctor` and `agent add` (with `OPENBAO_TOKEN`). The order matters
 and errors show late: Deploy refuses with `not_prepared` only at the end. The owner wants one guided
 dialog.
 
@@ -33,16 +33,16 @@ dialog.
    1. **Cluster** – the kubeconfig and its context (the Kubernetes dialog's fields, reused), Check
       (`kubernetes:check`).
    2. **Registry and builder** – registry server and credentials (as today), `[harness] registry`
-      and `builder_image` of the workspace's `grauwolf.toml` (written by the dialog; the builder image
+      and `builder_image` of the workspace's `ahornblatt.toml` (written by the dialog; the builder image
       checked to be pullable through the cluster: a short Job or the registry API – see open points).
    3. **Project repository** – GitHub token and project repository (the GitHub dialog's sections,
       reused). Needed for builds and as the agent's owner (H12).
-   4. **Cluster check (doctor)** – the checks of `grauwolf-k8-ops doctor` (prerequisites: SPIRE
+   4. **Cluster check (doctor)** – the checks of `ahornblatt-k8-ops doctor` (prerequisites: SPIRE
       agents, SPIFFE CSI driver, Pod Security Admission, rights on `services/proxy`; setup: trust
       domain, OIDC discovery provider and keys, OpenBao JWT auth and KV v2 mount, the agents'
       ClusterSPIFFEID) as a list with ok/warn/fail and the fix of each. A failed prerequisite stops
       the dialog here (the studio does not install SPIRE); a missing setup item names
-      `grauwolf-k8-ops oidc install` / `openbao setup` (see open point 1).
+      `ahornblatt-k8-ops oidc install` / `openbao setup` (see open point 1).
    5. **Agent name and namespace** – the harness (or a new one: name and root spec, as *New
       harness*), `cluster_name`, `namespace` and the workspace's `name_prefix`, with a live preview
       of what they mean in the cluster: agent name, namespace, SPIFFE ID
@@ -51,32 +51,32 @@ dialog.
       whose it is (H12 owner rules: free / ours / owned elsewhere → *Take over* with confirmation).
    6. **OpenBao token** – entered once, stored like the GitHub token (studio config folder, file
       mode 0600, never shown or logged again, Remove button); the dialog recommends the restricted
-      token of `grauwolf-k8-ops openbao token` (policy `grauwolf-k8-ops`) and checks it
+      token of `ahornblatt-k8-ops openbao token` (policy `ahornblatt-k8-ops`) and checks it
       (`auth/token/lookup-self`: valid, its policies, TTL; a `root` token is accepted with a warning,
       as `doctor` does). OpenBao is reached through the Kubernetes API service proxy, as
-      `grauwolf-k8-ops` does, so the studio needs no network route to it.
-   7. **Prepare the agent (`agent add`)** – the same code as `grauwolf-k8-ops agent add --harness`:
+      `ahornblatt-k8-ops` does, so the studio needs no network route to it.
+   7. **Prepare the agent (`agent add`)** – the same code as `ahornblatt-k8-ops agent add --harness`:
       namespace with labels and owner, service account, ClusterSPIFFEID, server token in OpenBao (kept
-      if present), `grauwolf-config`, OpenBao policy and role; each object created/updated/unchanged in
+      if present), `ahornblatt-config`, OpenBao policy and role; each object created/updated/unchanged in
       a log like the BUILD tab's. Idempotent: running it again changes nothing.
    8. **Done** – a summary and "Build & push next" (focuses the pipeline bar).
 
 3. **Shared code, no shelling out.** `doctor` and `agent add` move from the app
-   `grauwolf-k8-ops-app` into a library below the apps (with `grauwolf-agent-deploy` or a new crate,
-   e.g. `grauwolf-cluster-setup`, with `grauwolf-openbao`); `grauwolf-k8-ops` and the studio call
-   it. The studio does not run the `grauwolf-k8-ops` binary.
+   `ahornblatt-k8-ops-app` into a library below the apps (with `ahornblatt-agent-deploy` or a new crate,
+   e.g. `ahornblatt-cluster-setup`, with `ahornblatt-openbao`); `ahornblatt-k8-ops` and the studio call
+   it. The studio does not run the `ahornblatt-k8-ops` binary.
 
 4. **OpenBao in the studio – amends ADR-0128 H11 point 5.** The studio talks to OpenBao only in
    steps 4, 5 and 7 of this dialog (and their API routes), with the stored token. Deploy stays free
    of OpenBao (the token is only referenced, as today). Without a stored token step 7 shows the
-   `grauwolf-k8-ops` commands to run instead, so the CLI path keeps working.
+   `ahornblatt-k8-ops` commands to run instead, so the CLI path keeps working.
 
 5. **API sketch** (under `/api/v1`): `GET|PUT|DELETE /openbao/token` (status only, never the value),
    `POST /openbao/token:check`; `POST /kubernetes:doctor` → checks; `GET
    /workspaces/{id}/harnesses/{path}/cluster-identity` → name, namespace, SPIFFE ID, OpenBao path,
    owner, existing agent and its owner; `POST /workspaces/{id}/harnesses/{path}:prepare[?adopt=true]`
    → events like a deploy (`object`, `line`, `finished`); `PUT /workspaces/{id}/config/harness`
-   (the `[harness]` section of `grauwolf.toml`: registry, builder_image, name_prefix – keeping the
+   (the `[harness]` section of `ahornblatt.toml`: registry, builder_image, name_prefix – keeping the
    rest of the file).
 
 ## Decisions of 2026-11-21 (owner)
@@ -84,7 +84,7 @@ dialog.
 The open points are decided; these decisions win over the proposal above where they differ.
 
 - **D1 – Cluster-wide setup is only shown.** A missing setup item of the doctor step names the
-  `grauwolf-k8-ops oidc install` / `openbao setup` command to run; the dialog never runs them.
+  `ahornblatt-k8-ops oidc install` / `openbao setup` command to run; the dialog never runs them.
 - **D2 – One OpenBao token per kubeconfig context**, stored in the studio's config folder keyed by
   the stored kubeconfig and its context (file mode 0600, never shown again).
 - **D3 – The dialog opens automatically** after *New workspace* (and on the first open of a
@@ -123,13 +123,13 @@ The open points are decided; these decisions win over the proposal above where t
 - **D7 – Everything is saved as the workspace configuration.** Non-secret settings belong to the
   workspace, secrets to the studio:
   - *Workspace configuration* – a section `deployment` in the workspace's metadata (the
-    `.grauwolf-studio/workspace.json` of an own workspace, the registry entry of a registered one,
+    `.ahornblatt-studio/workspace.json` of an own workspace, the registry entry of a registered one,
     so a foreign folder is still never written): the kubeconfig (by the id of a kubeconfig stored
     in the studio) and context, the project repository and branch, the registry server and user,
-    the OpenBao address settings (namespace, mounts; defaults of `grauwolf-k8-ops`), and the setup
+    the OpenBao address settings (namespace, mounts; defaults of `ahornblatt-k8-ops`), and the setup
     state (which steps passed, when). Switching workspaces switches the cluster, repository and
     registry with them – today the kubeconfig and registry are one per studio.
-  - *grauwolf.toml* `[harness]` keeps what the CLI also needs (`registry`, `builder_image`,
+  - *ahornblatt.toml* `[harness]` keeps what the CLI also needs (`registry`, `builder_image`,
     `name_prefix`); the dialog writes it there, keeping the rest of the file.
   - *Studio secrets* (config folder, 0600): the kubeconfig contents (several, by id), registry
     tokens (by server and user), the GitHub token (one), OpenBao tokens (by kubeconfig and context).
@@ -138,7 +138,7 @@ The open points are decided; these decisions win over the proposal above where t
 
 ## Open points (decided above – kept for the record)
 
-1. **Cluster-wide setup in the dialog?** Step 4 can (a) only show `grauwolf-k8-ops oidc install` /
+1. **Cluster-wide setup in the dialog?** Step 4 can (a) only show `ahornblatt-k8-ops oidc install` /
    `openbao setup` for missing setup items, or (b) run them too (they need cluster-admin rights and
    change shared objects). Recommendation: (a) – the dialog prepares agents, not the cluster.
 2. **Scope of the OpenBao token:** one per studio (like the GitHub token) or one per kubeconfig
@@ -181,23 +181,23 @@ user, builds, deploys and the check using the workspace's configuration, the reg
 Done, backend only (no dialog steps yet; the UI follows in stage 3): the shared library, the OpenBao
 token (D2), the doctor, the list of agents (D5) and *Prepare*.
 
-- **Library: a new crate `grauwolf-cluster-setup` (adapters).** `doctor` and `agent add` need the objects
-  of an agent (`grauwolf-agent-deploy`), the OpenBao calls with their transports (`grauwolf-openbao`,
-  through the Kubernetes API service proxy or HTTP) and the cluster (`grauwolf-k8s`). Putting the
-  OpenBao client into `grauwolf-agent-deploy` would pull it into everything that only renders
-  objects, and `grauwolf-openbao` must stay free of Kubernetes, so the code that needs both has a
+- **Library: a new crate `ahornblatt-cluster-setup` (adapters).** `doctor` and `agent add` need the objects
+  of an agent (`ahornblatt-agent-deploy`), the OpenBao calls with their transports (`ahornblatt-openbao`,
+  through the Kubernetes API service proxy or HTTP) and the cluster (`ahornblatt-k8s`). Putting the
+  OpenBao client into `ahornblatt-agent-deploy` would pull it into everything that only renders
+  objects, and `ahornblatt-openbao` must stay free of Kubernetes, so the code that needs both has a
   crate of its own. It holds `Settings` (the flags of the CLI with the feature `clap`, plain data for
   the studio) and `Services` (cluster, OpenBao client, `ProxyTransport`), the readers (`spire`,
   `hcl`, `callers`, `caller_spec`, `workload`), `doctor::collect` → `Vec<Check { section, name, level,
   message, fix }>` and `add::add` with a callback of `Step { kind, name, outcome, line }` (outcome
-  `created|updated|unchanged|kept|info`). `grauwolf-k8-ops` prints exactly the same lines (its tests are
+  `created|updated|unchanged|kept|info`). `ahornblatt-k8-ops` prints exactly the same lines (its tests are
   unchanged); the checks of one agent have the section `agent`, which the CLI prints under setup.
   The fake cluster with SPIRE and the fake OpenBao of the k8-ops tests moved to the crate's feature
   `testing`, which the tests of both programs use.
 - **OpenBao token per cluster (D2).** In `kubernetes.json` (mode 0600) by (stored kubeconfig, context);
   `GET|PUT|DELETE /workspaces/{id}/deployment/openbao/token` (status only, never the value),
   `POST …/openbao/token:check` (`auth/token/lookup-self` through the service proxy: valid, policies,
-  lifetime, root warning; `grauwolf_openbao::Bao::token_info` is new). The status shows what the last
+  lifetime, root warning; `ahornblatt_openbao::Bao::token_info` is new). The status shows what the last
   check found.
 - **Doctor and agents.** `POST /workspaces/{id}/deployment:doctor` (D1: setup that is missing only shows
   the command; without a token the OpenBao checks warn `token missing`) and `GET …/deployment/agents` (D5:
@@ -205,7 +205,7 @@ token (D2), the doctor, the list of agents (D5) and *Prepare*.
   owner, `prepared`, problems).
 - **Prepare.** `POST …/deployment/agents:prepare { harnesses: [paths] | "all", adopt? }` → `202 {
   prepare_id }`; `GET …/deployment/prepares/{id}` and `…/events` (SSE: `started`, `step`, `harness_finished`,
-  `finished`). Refusals: `no_kubeconfig`, `no_openbao_token` (409, naming `grauwolf-k8-ops agent add` as
+  `finished`). Refusals: `no_kubeconfig`, `no_openbao_token` (409, naming `ahornblatt-k8-ops agent add` as
   the way without the studio), `prepare_running`. A harness owned by somebody else, or an invalid one,
   fails alone (`harness_finished { ok: false, code }`) unless `adopt`; the others go on. Prepares are kept
   in memory like builds and deploys.
@@ -221,7 +221,7 @@ Done, frontend: steps 4 to 8 of the dialog; the *coming next* placeholders are g
 - **Live identity preview** (`lib/setup-agents.ts`): `clusterIdentity` is the TypeScript twin of `Harness::cluster_identity` (the Rust code stays the authority; the backend refuses what the preview accepts wrongly). The agents list shows effective values, so a cluster name that is not `<saved prefix><name>` and a namespace that is not the cluster name count as explicit when the prefix changes in the preview.
 - **Saving a row** goes through the harness store's autosave path (`edit` + `flush`) when the harness is open in the inspector, else `GET` and `PUT` of the harness file with `identityChange`; the name prefix is `PUT …/deployment { harness: { name_prefix } }`.
 - **Prepare** (`store/setupStore.ts`): one `EventSource` on `…/prepares/{id}/events`, closed at `finished` or on a lost connection; the agents table is read again at the end. Events fold in `lib/setup-prepare.ts`; the log is the shared `LogView`.
-- **Without a stored OpenBao token** step 7 shows `OPENBAO_TOKEN=… grauwolf-k8-ops agent add --harness <file>` per harness instead of the buttons.
+- **Without a stored OpenBao token** step 7 shows `OPENBAO_TOKEN=… ahornblatt-k8-ops agent add --harness <file>` per harness instead of the buttons.
 - Not covered: the browser e2e script (and no browser run of the new steps in this stage).
 
 ## Implementation notes – the dialog until complete (2026-11-22)
@@ -231,7 +231,7 @@ Done, frontend: steps 4 to 8 of the dialog; the *coming next* placeholders are g
 ## Implementation notes – secrets per agent (2026-11-24)
 
 - **Decision (owner, gap analysis #1):** the studio manages the secrets of a harness's agent, so a variable such as `ATLASSIAN_API_TOKEN` no longer needs a terminal. It is the second place after prepare where the studio talks to OpenBao with the stored token (decision 4); the CLI keeps `secret get --reveal`, the studio has no read-back.
-- **Code:** the logic of `secret set|list|get|delete` moved to `grauwolf_cluster_setup::secrets` (`Scope::Operator` for the CLI, `Scope::Studio { owner }`); the CLI's output and tests are unchanged. `--variable` writes `NAME = "openbao:<kv>/agents/<agent>/<key>#value"` into `[credentials.variables]` of `grauwolf-config`; **it does not restart the pod** (the pod reads its configuration at start; the next deploy sees the changed configuration and rolls it), so the studio says "with the next Deploy". The studio's delete also removes the mappings to the deleted secret (the CLI does not).
+- **Code:** the logic of `secret set|list|get|delete` moved to `ahornblatt_cluster_setup::secrets` (`Scope::Operator` for the CLI, `Scope::Studio { owner }`); the CLI's output and tests are unchanged. `--variable` writes `NAME = "openbao:<kv>/agents/<agent>/<key>#value"` into `[credentials.variables]` of `ahornblatt-config`; **it does not restart the pod** (the pod reads its configuration at start; the next deploy sees the changed configuration and rolls it), so the studio says "with the next Deploy". The studio's delete also removes the mappings to the deleted secret (the CLI does not).
 - **API:** `GET /workspaces/{id}/harnesses/{path}/secrets`, `PUT …/secrets/{key}` (`{ value, variable? }`), `DELETE …/secrets/{key}`. A value is write-only and appears in no response, history, event, log or error (masked). Refusals: `409 no_openbao_token` ("store an OpenBao token in the deployment setup (step 4)"), `409 not_prepared`, `409 owned_elsewhere` (H12; no adopt), `422 variable_in_env`.
 - **Which wins, a plain variable or a mapped one?** Neither: `CredentialEnv::start` fails when a mapped variable is also set in the environment, so the agent would not start. The studio therefore refuses the mapping while the harness's `env` has that name and the inspector warns.
 - **Not done:** an assistant tool (the assistant never sees values; a read-only key list is possible later); a run against a real cluster.
@@ -239,7 +239,7 @@ Done, frontend: steps 4 to 8 of the dialog; the *coming next* placeholders are g
 ## Implementation notes – live NetworkPolicy check (2026-11-22)
 
 - **Decision (owner):** the doctor's warning "NetworkPolicy enforcement" gets a measured counterpart, run only on an explicit click or flag, because it is the one check that writes to the cluster (D1 still holds: nothing cluster-wide is installed).
-- **Library** (`grauwolf-cluster-setup`, `netpol_check`): `netpol_live_check(cluster, targets, options) -> LiveCheckResult`. Targets: deployed agents with the policy `grauwolf-mtls-callers`. Writes: namespace `grauwolf-netpol-check` (labels `app.kubernetes.io/managed-by=grauwolf-k8-ops`, `grauwolf.io/component=netpol-check`, restricted Pod Security, never an agent label, so no agent's policy admits it) and one Job (`backoffLimit 0`, `activeDeadlineSeconds 60`, `ttlSecondsAfterFinished 120`, a restricted-clean busybox pod running `nc -z -w 3`; the image is configurable, default `busybox:1.36`). The log lines `PROBE <namespace> <port> open|closed` are judged per agent: mTLS closed and http open = enforced, mTLS open = not enforced, anything else = inconclusive. Job and namespace are deleted whatever happened (unless `keep`); a namespace of that name without both labels is refused and never touched.
-- **CLI:** `grauwolf-k8-ops doctor --live [--keep] [--probe-image <image>]` replaces the warning row; a not-enforced result fails the doctor (exit code 1).
+- **Library** (`ahornblatt-cluster-setup`, `netpol_check`): `netpol_live_check(cluster, targets, options) -> LiveCheckResult`. Targets: deployed agents with the policy `ahornblatt-mtls-callers`. Writes: namespace `ahornblatt-netpol-check` (labels `app.kubernetes.io/managed-by=ahornblatt-k8-ops`, `ahornblatt.io/component=netpol-check`, restricted Pod Security, never an agent label, so no agent's policy admits it) and one Job (`backoffLimit 0`, `activeDeadlineSeconds 60`, `ttlSecondsAfterFinished 120`, a restricted-clean busybox pod running `nc -z -w 3`; the image is configurable, default `busybox:1.36`). The log lines `PROBE <namespace> <port> open|closed` are judged per agent: mTLS closed and http open = enforced, mTLS open = not enforced, anything else = inconclusive. Job and namespace are deleted whatever happened (unless `keep`); a namespace of that name without both labels is refused and never touched.
+- **CLI:** `ahornblatt-k8-ops doctor --live [--keep] [--probe-image <image>]` replaces the warning row; a not-enforced result fails the doctor (exit code 1).
 - **Studio:** `POST /workspaces/{id}/deployment/doctor:live` answers synchronously (90 s at most) in a spawned task, so the cleanup survives a closed connection; refusals `no_kubeconfig`, `cluster_unreachable`. The cluster check step's row has the button with a confirm; the result is kept in `store/setupStore.ts` until run again (`rowView` in `lib/setup-doctor.ts`).
 - **Not verified:** a run against a real cluster (the tests use `FakeCluster`): in particular that the busybox `nc` of the pinned image accepts `-z` and that the Job's pod is admitted in the restricted namespace.

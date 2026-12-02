@@ -1,0 +1,21 @@
+[package]
+name = "ahornblatt-agents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+futures-util.workspace = true
+ahornblatt-graph.workspace = true
+ahornblatt-llm.workspace = true
+ahornblatt-prompt.workspace = true
+ahornblatt-tools.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+futures-executor.workspace = true
+ahornblatt-test.workspace = true
+schemars.workspace = true

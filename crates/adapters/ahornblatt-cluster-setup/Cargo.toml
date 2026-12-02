@@ -1,0 +1,66 @@
+[package]
+name = "ahornblatt-cluster-setup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# `Settings` as clap arguments (the CLI of ahornblatt-k8-ops).
+clap = ["dep:clap"]
+# A fake cluster with SPIRE and a fake OpenBao behind its service proxy, for tests.
+testing = ["ahornblatt-k8s/testing"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"], optional = true }
+getrandom.workspace = true
+ahornblatt-agent-deploy.workspace = true
+ahornblatt-agent-tree.workspace = true
+ahornblatt-config.workspace = true
+ahornblatt-k8s.workspace = true
+ahornblatt-openbao.workspace = true
+ahornblatt-spec.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[[test]]
+name = "secrets"
+required-features = ["testing"]
+
+[[test]]
+name = "grants"
+required-features = ["testing"]
+
+[[test]]
+name = "add"
+required-features = ["testing"]
+
+[[test]]
+name = "netpol_check"
+required-features = ["testing"]
+
+[[test]]
+name = "overview"
+required-features = ["testing"]
+
+[[test]]
+name = "doctor"
+required-features = ["testing"]
+
+[[test]]
+name = "server_token"
+required-features = ["testing"]
+
+[[test]]
+name = "test_call"
+required-features = ["testing"]
+
+[[test]]
+name = "users"
+required-features = ["testing"]
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+ahornblatt-k8s = { workspace = true, features = ["testing"] }
+ahornblatt-test.workspace = true

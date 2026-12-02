@@ -9,7 +9,7 @@ Chat memory (ADR-0037) keeps the history of *one* conversation. What an agent sh
 ## Decision
 - New spec section `long_term_memory` with `store` (JSON file relative to the spec), `embedding_model`, `top_k` (default 3) and the tool names `remember_tool` (default `remember`) and `recall_tool` (default `recall`).
 - The agent decides itself what to remember: `remember` (argument `fact`) embeds the fact and stores it; `recall` (argument `query`) returns the `top_k` most similar facts. Both are external tools (ADR-0050) – interpreter and generated code stay unchanged and equivalent.
-- The tools live in the domain (`grauwolf-rag`) on top of the ports `Embedder` and `VectorStore`; the facade provides a file-based `VectorStore` that loads on opening and writes atomically after every entry (temporary file + `rename`). Identical facts are stored only once.
+- The tools live in the domain (`ahornblatt-rag`) on top of the ports `Embedder` and `VectorStore`; the facade provides a file-based `VectorStore` that loads on opening and writes atomically after every entry (temporary file + `rename`). Identical facts are stored only once.
 
 ## Consequences
 - Memories survive restarts and apply to all conversations of the agent; under `spec serve` all callers share one memory (separation by user would be a follow-up step).

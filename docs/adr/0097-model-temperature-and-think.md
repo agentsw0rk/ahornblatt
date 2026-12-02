@@ -1,6 +1,6 @@
 # ADR-0097: `temperature` and `think` in the model of a spec
 
-- **Status:** Accepted (User, 2026-11-11: "close the smaller grauwolf gaps: temperature/think (ADR-0097) and the tools think, fetch, key-value and todo (ADR-0098)"; ADR-0092)
+- **Status:** Accepted (User, 2026-11-11: "close the smaller ahornblatt gaps: temperature/think (ADR-0097) and the tools think, fetch, key-value and todo (ADR-0098)"; ADR-0092)
 - **Date:** 2026-11-10
 
 ## Context

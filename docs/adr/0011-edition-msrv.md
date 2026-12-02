@@ -10,4 +10,4 @@ Async closures and `async fn` in traits are central to the API.
 Rust edition 2024, minimum Rust version 1.85.
 
 ## Consequences
-Older toolchains are not supported. Exception: `grauwolf-sandbox` requires Rust 1.97 because the current wasmtime version requires it (ADR-0029).
+Older toolchains are not supported. Exception: `ahornblatt-sandbox` requires Rust 1.97 because the current wasmtime version requires it (ADR-0029).

@@ -1,8 +1,8 @@
-# The grauwolf CLI (ADR-0096).
+# The ahornblatt CLI (ADR-0096).
 #
-#   docker build -f docker/cli.Dockerfile -t grauwolf .
-#   docker run --rm grauwolf --version
-#   docker run --rm -v "$PWD:/work" -w /work grauwolf spec validate spec.json
+#   docker build -f docker/cli.Dockerfile -t ahornblatt .
+#   docker run --rm ahornblatt --version
+#   docker run --rm -v "$PWD:/work" -w /work ahornblatt spec validate spec.json
 #
 # Targets:
 #   runtime    (default) the CLI with ca-certificates, no Rust toolchain. Enough for
@@ -15,19 +15,19 @@
 FROM rust:1.99-slim-bookworm AS build
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked -p grauwolf-cli
+RUN cargo build --release --locked -p ahornblatt-cli
 
 FROM rust:1.99-slim-bookworm AS toolchain
 RUN rustup target add wasm32-unknown-unknown
-COPY --from=build /src/target/release/grauwolf /usr/local/bin/grauwolf
-ENTRYPOINT ["grauwolf"]
+COPY --from=build /src/target/release/ahornblatt /usr/local/bin/ahornblatt
+ENTRYPOINT ["ahornblatt"]
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 65532 --create-home --shell /usr/sbin/nologin nonroot
-COPY --from=build /src/target/release/grauwolf /usr/local/bin/grauwolf
+COPY --from=build /src/target/release/ahornblatt /usr/local/bin/ahornblatt
 USER nonroot
 WORKDIR /home/nonroot
-ENTRYPOINT ["grauwolf"]
+ENTRYPOINT ["ahornblatt"]

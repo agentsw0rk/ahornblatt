@@ -128,7 +128,7 @@ fn the_full_plan_lints_and_tests_every_build_of_the_feature_matrix_before_the_la
         .collect();
 
     assert_eq!(matrix_steps, expected.iter().collect::<Vec<_>>());
-    assert!(FEATURE_MATRIX.contains(&("grauwolf-host", &["builtin"][..])));
+    assert!(FEATURE_MATRIX.contains(&("ahornblatt-host", &["builtin"][..])));
     assert_eq!(plan.last(), Some(&Step::Arch));
 }
 
@@ -143,7 +143,7 @@ fn selected(names: &[&str]) -> Selection {
 
 #[test]
 fn the_affected_plan_checks_and_tests_only_the_selected_packages() {
-    let plan = affected_plan(&selected(&["grauwolf-cli", "grauwolf-llm"]));
+    let plan = affected_plan(&selected(&["ahornblatt-cli", "ahornblatt-llm"]));
 
     assert_eq!(
         plan,
@@ -157,9 +157,9 @@ fn the_affected_plan_checks_and_tests_only_the_selected_packages() {
                 args: args(&[
                     "clippy",
                     "-p",
-                    "grauwolf-cli",
+                    "ahornblatt-cli",
                     "-p",
-                    "grauwolf-llm",
+                    "ahornblatt-llm",
                     "--all-targets",
                     "--",
                     "-D",
@@ -168,7 +168,7 @@ fn the_affected_plan_checks_and_tests_only_the_selected_packages() {
             },
             Step::Cargo {
                 title: "test".into(),
-                args: args(&["test", "-p", "grauwolf-cli", "-p", "grauwolf-llm"])
+                args: args(&["test", "-p", "ahornblatt-cli", "-p", "ahornblatt-llm"])
             },
             Step::Arch,
         ]

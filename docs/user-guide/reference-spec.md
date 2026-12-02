@@ -1,7 +1,7 @@
 # Spec reference
 
 All fields of a spec (version 1) with type, default value and a link to the chapter that explains
-them, plus all node kinds, conditions and validation errors. `grauwolf spec schema` prints the
+them, plus all node kinds, conditions and validation errors. `ahornblatt spec schema` prints the
 complete JSON Schema.
 
 General rules:
@@ -89,7 +89,7 @@ The tools join the namespace of all other tools. Names that are known without fe
 (those listed in `tools`, after renaming) are checked by `spec validate`, which never needs the
 network; the tools of an entry without `tools`, unknown tool names and the ABI version are checked
 when the package is resolved (`spec run`, `spec build`, `tools lock`). Resolving writes
-`grauwolf.lock` next to the spec.
+`ahornblatt.lock` next to the spec.
 
 ### `skills`
 
@@ -101,7 +101,7 @@ Each entry names exactly one source; its folder holds one sub-directory per skil
 | `dir` | text | – | Local directory relative to the spec (no `..`, not absolute) |
 | `git` | text | – | Git source instead of `dir`: repository URL (`https://`; `http://` only for `localhost` and `127.0.0.1`; no user info, the token is `GIT_TOKEN`) |
 | `path` | text | repository root | Git only: folder with the skills in the repository (relative, no `..`) |
-| `rev`, `tag`, `branch` | text | – | Git only, exactly one: a commit (7 to 40 lowercase hex digits), or a tag or branch that is resolved to a commit and locked in `grauwolf.lock` (section `skills`) |
+| `rev`, `tag`, `branch` | text | – | Git only, exactly one: a commit (7 to 40 lowercase hex digits), or a tag or branch that is resolved to a commit and locked in `ahornblatt.lock` (section `skills`) |
 | `names` | list of names | all | The skills of the source to use (lowercase letters, digits, `-` and `_`) |
 
 With `skills` the agent gets the tools `load_skill` and `read_skill_file`; the names are reserved
@@ -128,7 +128,7 @@ git sources are checked when they are fetched.
 | `max_tool_calls` | integer ≥ 0 | unlimited | Tool calls per run including forks; beyond that a tool result instead of execution |
 | `max_prompt_tokens` | integer ≥ 1 | unlimited | Tokens per request, estimated in advance; larger requests are not sent (ADR-0087) |
 | `max_tokens` | integer ≥ 1 | unlimited | Input and output tokens per run (like `--max-tokens`) |
-| `max_cost` | number > 0 | unlimited | Costs per run (like `--max-cost`); without a price table a load error (generated agents: `GRAUWOLF_PRICES`) |
+| `max_cost` | number > 0 | unlimited | Costs per run (like `--max-cost`); without a price table a load error (generated agents: `AHORNBLATT_PRICES`) |
 
 CLI options take precedence per field. Impossible values → `InvalidLimit` at `/limits/<field>`.
 
@@ -309,7 +309,7 @@ marker are optional; unknown parameters are an error.
 | `get_field` | `type`, `field` (both required) | `type` → `string` | one field of a named type as text |
 | `compress_history` | `value`, `strategy` (required: `summarize`, `keep_last` or `facts`), `keep` (≥ 0, required with `keep_last` and `facts`) | `value` → `value` | compress the history (`facts`: older messages as a list of facts), pass the value through |
 | `agent` | `agent` (required: name of an entry of `agent_tools`), `input`, `output` (type names, default `string`; not lists; they must be the types of the sub-agent's spec) | `input` → `output` | run the sub-agent as a step: own history, usage/cost/tool-call counters, limits and approvals shared with the caller (ADR-0101) |
-| `decide` | `value`, `kind` (`choice`, `yes_no` or `score`), `question` (all required); `options` (required for `choice`: 1–255 `{ name, description? }`, unique names), `levels` (required for `score`: 1–255 unique descriptions, lowest first), `threshold` (`yes_no`, 0–1, default 0.5), `yes`, `no` (`yes_no`: what they mean), `decider` (`system_one` or `llm`, default `llm`), `model` (a System One checkpoint, or `provider/id` for `llm`), `temperature` (0–2), `think` (bool; only `ollama`) – both only with the `llm` decider, for the decision request only | `value` → `value` | ask a decider a question about the value; the value passes through, the verdict goes to the storage under `grauwolf.decision` (ADR-0100) |
+| `decide` | `value`, `kind` (`choice`, `yes_no` or `score`), `question` (all required); `options` (required for `choice`: 1–255 `{ name, description? }`, unique names), `levels` (required for `score`: 1–255 unique descriptions, lowest first), `threshold` (`yes_no`, 0–1, default 0.5), `yes`, `no` (`yes_no`: what they mean), `decider` (`system_one` or `llm`, default `llm`), `model` (a System One checkpoint, or `provider/id` for `llm`), `temperature` (0–2), `think` (bool; only `ollama`) – both only with the `llm` decider, for the decision request only | `value` → `value` | ask a decider a question about the value; the value passes through, the verdict goes to the storage under `ahornblatt.decision` (ADR-0100) |
 | `set_model` | `provider`, `id`, `value` (all required), `temperature`, `think`, `fallbacks` | `value` → `value` | switch the model for the rest of the run; `fallbacks` as with `model` (ADR-0088) |
 | `store` | `key`, `value` (required) | `value` → `value` | store a value in the agent's storage |
 | `load` | `key`, `value`, `type` (required) | `value` → `type` | fetch a value from the storage; the input is ignored |
@@ -321,7 +321,7 @@ These kinds are not in the catalog but include subgraphs ([chapter 6](06-subgrap
 | `subgraph` | `subgraph` (required) | like the subgraph | run a subgraph |
 | `plan` | `subgraph` (required, `string` → `string`), `critic` (bool), `max_iterations` (≥ 1, default 20) | `string` → `string` | LLM planner; every step runs in the subgraph |
 | `parallel` | `subgraphs` (required, ≥ 2 with the same signature), `merge` (required: `concat` – only with output `string` –, `index` with `index`, `llm_select` with optional `criteria`) | like the branches | branches concurrently, then merge |
-| `for_each` | `body` (required: `{ "agent": "<name>" }` or `{ "subgraph": "<name>" }`), `input` (`array<T>` or `string`, default `array<string>`), `output` (`array<U>` or `string`, default `array<string>`), `max_parallel` (1–16, default 1), `on_error` (`fail` or `skip`, default `fail`) | `input` → `output` | run the body once per element of a JSON list on its own fork, `max_parallel` at a time; results in input order; with `skip` failed elements are left out (event `for_each_item_failed`); progress per element under `grauwolf.for_each.<id>`; text `input` is parsed as a JSON array (a code fence is ignored), text `output` is the list as JSON text (ADR-0101) |
+| `for_each` | `body` (required: `{ "agent": "<name>" }` or `{ "subgraph": "<name>" }`), `input` (`array<T>` or `string`, default `array<string>`), `output` (`array<U>` or `string`, default `array<string>`), `max_parallel` (1–16, default 1), `on_error` (`fail` or `skip`, default `fail`) | `input` → `output` | run the body once per element of a JSON list on its own fork, `max_parallel` at a time; results in input order; with `skip` failed elements are left out (event `for_each_item_failed`); progress per element under `ahornblatt.for_each.<id>`; text `input` is parsed as a JSON array (a code fence is ignored), text `output` is the list as JSON text (ADR-0101) |
 | `code` | `input`, `output` (required: `string`, a type from `types` or `array<T>` of these), `code` (required, or `code_file`: a path relative to the spec; exactly one of the two) | `input` → `output` | run the body of `fn run(input: In) -> Result<Out, String>` in the sandbox (tool ABI v1, fuel and memory limits) on the value; `Err(message)` fails the node; a pure function: no history, storage, tools, model, clock or randomness (ADR-0102) |
 | `goap` | `state` (required), `values`, `actions` (required, ≥ 1), `goals` (required, ≥ 1), `input_fact`, `output_fact`, `max_iterations` (≥ 1, default 20), `max_search_nodes` (≥ 1, default 10000), `max_plan_depth` (≥ 1, default 50) | `string` → `string` | planning over named facts |
 
@@ -364,7 +364,7 @@ and the result of the node.
 | `` /tools/<i>: give exactly one of `code` and `code_file` `` | both given (without either: `/tools/<i>/code: missing required field`) |
 | `/tool_files/<i>: …`, `/tools/<i>/code_file: …` | file missing, not readable or not JSON |
 | `` /graph/nodes/<i>/params: give exactly one of `code` and `code_file` ``, `…/params/code_file: …` | both given, or the file is missing; the same at `…/edges/<i>/when/params` and `…/edges/<i>/transform`, and in `/subgraphs/<name>/graph` (ADR-0102) |
-| `<spec>: <registry> …`, `<spec>: invalid tool package: …`, `<lockfile> is out of date: …` | errors of tool packages when a spec is loaded: registry unreachable or refusing, digest mismatch, not a grauwolf package, unknown ABI version, a tool name that does not exist or clashes, a lockfile that disagrees (see [chapter 3](03-tools.md#tool-packages-from-a-registry-tool_packages)) |
+| `<spec>: <registry> …`, `<spec>: invalid tool package: …`, `<lockfile> is out of date: …` | errors of tool packages when a spec is loaded: registry unreachable or refusing, digest mismatch, not a ahornblatt package, unknown ABI version, a tool name that does not exist or clashes, a lockfile that disagrees (see [chapter 3](03-tools.md#tool-packages-from-a-registry-tool_packages)) |
 
 ## Validation errors
 

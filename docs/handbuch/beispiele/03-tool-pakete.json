@@ -5,7 +5,7 @@
   "system_prompt": "Du rechnest. Nutze für jede Rechnung die Tools des Pakets.",
   "tool_packages": [
     {
-      "oci": "ghcr.io/example/grauwolf-tools/math:1.0",
+      "oci": "ghcr.io/example/ahornblatt-tools/math:1.0",
       "tools": ["add", "multiply"],
       "as": { "multiply": "times" }
     }

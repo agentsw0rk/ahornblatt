@@ -24,27 +24,27 @@ case $_gw_rc in
   1) _gw_trust=agentswork.de ;;
   *) unset _gw_trust _gw_rc; return 2 ;;
 esac
-# The grauwolf image comes from a private registry: from the environment, else from .env at the
+# The ahornblatt image comes from a private registry: from the environment, else from .env at the
 # repository root (see .env.example); there is no default, render.sh refuses to fill the Job
 # manifest without it.
-_gw_image=$(setting GRAUWOLF_IMAGE); _gw_rc=$?
+_gw_image=$(setting AHORNBLATT_IMAGE); _gw_rc=$?
 case $_gw_rc in
   0|1) ;;
   *) unset _gw_trust _gw_image _gw_rc; return 2 ;;
 esac
 export TRUST_DOMAIN="$_gw_trust"
-if [ "$_gw_rc" -eq 0 ]; then export GRAUWOLF_IMAGE="$_gw_image"; else unset GRAUWOLF_IMAGE; fi
+if [ "$_gw_rc" -eq 0 ]; then export AHORNBLATT_IMAGE="$_gw_image"; else unset AHORNBLATT_IMAGE; fi
 unset _gw_trust _gw_image _gw_rc
 
-# Where grauwolf runs.
+# Where ahornblatt runs.
 export NAMESPACE="${NAMESPACE:-agents}"
-export SERVICE_ACCOUNT="${SERVICE_ACCOUNT:-grauwolf}"
+export SERVICE_ACCOUNT="${SERVICE_ACCOUNT:-ahornblatt}"
 
-# The grauwolf image comes from a private registry: set it, and create the pull secret
+# The ahornblatt image comes from a private registry: set it, and create the pull secret
 # `registry-credentials` in $NAMESPACE (see README.md).
 # From the environment, else from .env at the repository root (see .env.example); there is no default,
 # render.sh refuses to fill the Job manifest without it.
-if GRAUWOLF_IMAGE="$(setting GRAUWOLF_IMAGE)"; then export GRAUWOLF_IMAGE; else unset GRAUWOLF_IMAGE; fi
+if AHORNBLATT_IMAGE="$(setting AHORNBLATT_IMAGE)"; then export AHORNBLATT_IMAGE; else unset AHORNBLATT_IMAGE; fi
 
 # The OIDC discovery provider. It needs a SPIFFE ID of its own, so its namespace must not be in
 # `ignoreNamespaces` of spire-controller-manager – that list usually contains spire-system, hence
@@ -56,8 +56,8 @@ export OIDC_SERVICE="${OIDC_SERVICE:-spire-oidc-discovery-provider.${OIDC_NAMESP
 export BAO_ADDR="${BAO_ADDR:-http://openbao.openbao.svc:8200}"
 export JWT_MOUNT="${JWT_MOUNT:-jwt}"
 export AUDIENCE="${AUDIENCE:-openbao}"
-export ROLE="${ROLE:-grauwolf-agents}"
-export POLICY="${POLICY:-grauwolf-agents}"
+export ROLE="${ROLE:-ahornblatt-agents}"
+export POLICY="${POLICY:-ahornblatt-agents}"
 export KV_MOUNT="${KV_MOUNT:-kv}"
 export SECRET_PATH="${SECRET_PATH:-agents/reviewer}"
 export SECRET_FIELD="${SECRET_FIELD:-jira}"

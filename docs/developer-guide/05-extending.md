@@ -1,6 +1,6 @@
-# Chapter 5: Extending grauwolf
+# Chapter 5: Extending ahornblatt
 
-grauwolf is cut so that the most common extensions slot in at well-known places. In this
+ahornblatt is cut so that the most common extensions slot in at well-known places. In this
 chapter you will learn about three kinds:
 
 1. **New node kind or edge condition** – a new building block for graphs in specs.
@@ -12,7 +12,7 @@ You should know [Chapter 1](01-architecture.md) (layers, ports & adapters) and
 edge, condition and provider are explained in the [user guide](../user-guide/README.md), providers in
 particular in [Chapter 2 of the user guide](../user-guide/02-models.md).
 
-> In grauwolf, a **port** is a trait that a domain crate defines and a technical
+> In ahornblatt, a **port** is a trait that a domain crate defines and a technical
 > crate (an **adapter**) implements. The domain only knows the trait, never the technology behind it.
 
 ## 5.1 New node kind via the catalog
@@ -21,18 +21,18 @@ particular in [Chapter 2 of the user guide](../user-guide/02-models.md).
 
 A node kind is needed in five places: spec validation, the builder agent (which generates
 specs), the typed Rust builder, the interpreter and the generator. So that these places do not
-drift apart, there is **a single source** – the node catalog in `grauwolf-graph`
+drift apart, there is **a single source** – the node catalog in `ahornblatt-graph`
 ([ADR-0018](../adr/0018-node-catalog.md)). The same applies to edge conditions with the
 condition catalog ([ADR-0021](../adr/0021-condition-catalog.md)).
 
 ```mermaid
 flowchart LR
-  cat["Catalog<br/>grauwolf-graph/src/catalog.rs"]
-  val["Validation<br/>grauwolf-spec"]
+  cat["Catalog<br/>ahornblatt-graph/src/catalog.rs"]
+  val["Validation<br/>ahornblatt-spec"]
   ba["Builder agent<br/>(prompt lists all kinds)"]
-  typed["Typed node function<br/>grauwolf-agents/src/nodes.rs"]
-  impl["Value implementation<br/>grauwolf-agents/src/implementations.rs"]
-  tpl["Generator template<br/>grauwolf-generator/src/templates.rs"]
+  typed["Typed node function<br/>ahornblatt-agents/src/nodes.rs"]
+  impl["Value implementation<br/>ahornblatt-agents/src/implementations.rs"]
+  tpl["Generator template<br/>ahornblatt-generator/src/templates.rs"]
   cat --> val & ba
   cat -. conformance test .-> impl & tpl
   typed --> tpl
@@ -44,7 +44,7 @@ are only created in `NodeCatalog::builtin()`. A new node kind is therefore alway
 framework itself, not a plugin.
 
 > The structural nodes `subgraph`, `plan`, `goap`, `parallel` and `for_each` are **not** in the catalog. They
-> are constants in `grauwolf-spec-model` (re-exported by `grauwolf-spec`; `SUBGRAPH_KIND`, `PLAN_KIND`, …) and are handled specially by
+> are constants in `ahornblatt-spec-model` (re-exported by `ahornblatt-spec`; `SUBGRAPH_KIND`, `PLAN_KIND`, …) and are handled specially by
 > validation, interpreter and generator. For new building blocks you use the
 > catalog.
 
@@ -52,7 +52,7 @@ framework itself, not a plugin.
 
 An entry describes the name, parameter schema, example parameters and the **signature** – that is,
 which data type the node accepts and returns. The signature may depend on the parameters.
-This is the real entry for `store` (`crates/domain/grauwolf-graph/src/catalog.rs`):
+This is the real entry for `store` (`crates/domain/ahornblatt-graph/src/catalog.rs`):
 
 ```rust
 catalog.insert(NodeKindDescriptor {
@@ -78,28 +78,28 @@ Important:
 
 - `params_schema` supports only a subset of JSON Schema (object with `properties`,
   `required`, `additionalProperties: false`; values `string`, `integer` with `minimum`, `number`,
-  `boolean`) – see `grauwolf-graph/src/params.rs`. Without parameters you use `no_params`.
-- `example_params` must be valid: the tests in `crates/domain/grauwolf-graph/tests/node_catalog.rs`
+  `boolean`) – see `ahornblatt-graph/src/params.rs`. Without parameters you use `no_params`.
+- `example_params` must be valid: the tests in `crates/domain/ahornblatt-graph/tests/node_catalog.rs`
   check for **every** kind that the example parameters satisfy the schema and yield a valid
   signature. A named type mentioned in them is called `Example`.
 - `DataType` knows `String`, `Message`, `ToolCall`, `ToolResult`, `ToolCalls`, `ToolResults` and
   `Named(name)` for types from the spec's `types` section.
 
 With the entry in place, spec validation already knows the kind: it checks `params` against the schema
-and the types on the edges against the signature (the rules live in `grauwolf-spec/src/validate/`, `graph.rs` and `edges.rs` for nodes and edges). The builder agent's prompt
-(`grauwolf-builder-agent/src/prompt.rs`) also lists the kinds automatically via `kinds()`.
+and the types on the edges against the signature (the rules live in `ahornblatt-spec/src/validate/`, `graph.rs` and `edges.rs` for nodes and edges). The builder agent's prompt
+(`ahornblatt-builder-agent/src/prompt.rs`) also lists the kinds automatically via `kinds()`.
 
 > **Adding a strategy template.** Strategies (`single_run`, `react`, `verified`, `chat`) live in
-> `crates/domain/grauwolf-strategies/src/lib.rs`: a function that builds a `GraphSpec` from catalog
+> `crates/domain/ahornblatt-strategies/src/lib.rs`: a function that builds a `GraphSpec` from catalog
 > kinds, a `match` arm with the parameter schema in `expand`, and a test in
-> `crates/domain/grauwolf-strategies/tests/expand.rs`. Tests that load and validate the expanded
-> spec belong in `grauwolf-spec/tests/strategies.rs`. The crate depends only on
-> `grauwolf-spec-model` and `grauwolf-graph` (`cargo xtask check-arch` enforces it).
+> `crates/domain/ahornblatt-strategies/tests/expand.rs`. Tests that load and validate the expanded
+> spec belong in `ahornblatt-spec/tests/strategies.rs`. The crate depends only on
+> `ahornblatt-spec-model` and `ahornblatt-graph` (`cargo xtask check-arch` enforces it).
 
 ### Step 2: Typed node function
 
 You write the actual logic **once** as a typed function in
-`crates/domain/grauwolf-agents/src/nodes.rs`. It receives the `AgentContext` (history, model,
+`crates/domain/ahornblatt-agents/src/nodes.rs`. It receives the `AgentContext` (history, model,
 tools, storage) and the input and returns a `BoxFuture`. Without parameters this is an
 ordinary function like `llm_request`:
 
@@ -139,7 +139,7 @@ call as text.
 ### Step 3: Value implementation for the interpreter
 
 The interpreter works on `serde_json::Value` ([ADR-0017](../adr/0017-value-engine.md)). In
-`crates/domain/grauwolf-agents/src/implementations.rs`, `node(kind, params, types)` maps every
+`crates/domain/ahornblatt-agents/src/implementations.rs`, `node(kind, params, types)` maps every
 kind to a `NodeFn<AgentContext>`. You wrap typed functions without parameters with
 `erase_node`, which (de)serializes at the boundaries:
 
@@ -165,18 +165,18 @@ then reports `InterpreterError::MissingImplementation`). For `store` it looks li
 ```
 
 The interpreter calls `implementations::node` in `build_graph`
-(`crates/domain/grauwolf-interpreter/src/lib.rs`); you do not need to change anything there.
+(`crates/domain/ahornblatt-interpreter/src/lib.rs`); you do not need to change anything there.
 
 ### Step 4: Generator template
 
-In `crates/domain/grauwolf-generator/src/templates.rs`, `node(kind, params)` returns the
+In `crates/domain/ahornblatt-generator/src/templates.rs`, `node(kind, params)` returns the
 Rust expression that the generator writes into the generated crate – usually the path to the
 typed function from step 2:
 
 ```rust
 "store" => {
     return Some(format!(
-        "grauwolf_agents::nodes::store::<{}>({:?})",
+        "ahornblatt_agents::nodes::store::<{}>({:?})",
         rust_type(params["value"].as_str()?),
         params.get("key")?.as_str()?
     ));
@@ -193,15 +193,15 @@ A new kind needs at least these tests – one test case per TDD cycle each:
 
 | Test | Location | Checks |
 |---|---|---|
-| Signature | `grauwolf-graph/tests/node_catalog.rs` | Input and output type depending on the parameters |
-| Behavior | `grauwolf-agents/tests/<topic>.rs` | Typed node in the `TypedGraph` and value implementation |
-| Conformance (interpreter) | `grauwolf-agents/tests/catalog_conformance.rs` | Every catalog kind has an implementation |
-| Conformance (generator) | `grauwolf-generator/tests/catalog_conformance.rs` | Every catalog kind has a template |
-| Equivalence | `grauwolf-generator/tests/equivalence.rs` | Interpreter and generated crate produce the same result |
+| Signature | `ahornblatt-graph/tests/node_catalog.rs` | Input and output type depending on the parameters |
+| Behavior | `ahornblatt-agents/tests/<topic>.rs` | Typed node in the `TypedGraph` and value implementation |
+| Conformance (interpreter) | `ahornblatt-agents/tests/catalog_conformance.rs` | Every catalog kind has an implementation |
+| Conformance (generator) | `ahornblatt-generator/tests/catalog_conformance.rs` | Every catalog kind has a template |
+| Equivalence | `ahornblatt-generator/tests/equivalence.rs` | Interpreter and generated crate produce the same result |
 
 You do not need to adapt the two conformance tests – they run over all kinds in the catalog
 and fail as soon as you have extended only the catalog (from
-`crates/domain/grauwolf-agents/tests/catalog_conformance.rs`):
+`crates/domain/ahornblatt-agents/tests/catalog_conformance.rs`):
 
 ```rust
 #[test]
@@ -222,7 +222,7 @@ fn every_builtin_node_kind_has_an_implementation() {
 
 A behavior test can compare the typed node and the value implementation in one run;
 the template is `store_and_load_nodes_pass_values_around_the_edges` in
-`crates/domain/grauwolf-agents/tests/storage.rs`:
+`crates/domain/ahornblatt-agents/tests/storage.rs`:
 
 ```rust
 let graph = TypedGraph::<AgentContext, String, String>::build(|g| {
@@ -255,13 +255,13 @@ matches, otherwise `None`. The places at a glance:
 
 | What | Where |
 |---|---|
-| `ConditionDescriptor` with `signature(params, input) -> DataType` | `ConditionCatalog::builtin()` in `grauwolf-graph/src/catalog.rs` |
-| Typed function `fn(&AgentContext, B) -> Option<C>` | `grauwolf-agents/src/conditions.rs` |
+| `ConditionDescriptor` with `signature(params, input) -> DataType` | `ConditionCatalog::builtin()` in `ahornblatt-graph/src/catalog.rs` |
+| Typed function `fn(&AgentContext, B) -> Option<C>` | `ahornblatt-agents/src/conditions.rs` |
 | Value implementation (`erase_condition`) | `implementations::condition` |
-| Template | `templates::condition` in `grauwolf-generator` |
+| Template | `templates::condition` in `ahornblatt-generator` |
 
 The typed condition `on_tool_call` lets through only answers with exactly one tool call
-(`crates/domain/grauwolf-agents/src/conditions.rs`):
+(`crates/domain/ahornblatt-agents/src/conditions.rs`):
 
 ```rust
 pub fn on_tool_call(_ctx: &AgentContext, message: Message) -> Option<ToolCall> {
@@ -279,13 +279,13 @@ pub fn on_tool_call(_ctx: &AgentContext, message: Message) -> Option<ToolCall> {
 In the catalog, its signature checks the input type with the helper `expect_input`
 (`Message` → `ToolCall`); `implementations.rs` contains
 `"on_tool_call" => Some(erase_condition(conditions::on_tool_call))`, the template the path
-`grauwolf_agents::conditions::on_tool_call`.
+`ahornblatt_agents::conditions::on_tool_call`.
 
 ## 5.2 New LLM provider
 
 ### The `LlmClient` port
 
-The port lives in `crates/domain/grauwolf-llm/src/lib.rs`. Only `execute` is required; all
+The port lives in `crates/domain/ahornblatt-llm/src/lib.rs`. Only `execute` is required; all
 other methods have default implementations that you override when the provider can do
 better:
 
@@ -299,7 +299,7 @@ better:
 | `moderate` | structured classification request | there is a moderation API ([ADR-0066](../adr/0066-content-moderation.md)) |
 | `forces_tool_choice` | `true` | the model cannot force a tool call ([ADR-0063](../adr/0063-tool-choice-without-forcing.md)) |
 
-The smallest possible client is in a test (based on `crates/domain/grauwolf-agents/tests/interceptors.rs`):
+The smallest possible client is in a test (based on `crates/domain/ahornblatt-agents/tests/interceptors.rs`):
 
 ```rust
 impl LlmClient for Recorder {
@@ -323,21 +323,21 @@ and connection errors (the `PromptExecutor` retries them), `Client(..)` for ever
 
 ### Creating an adapter crate
 
-The template is `crates/adapters/grauwolf-ollama`. A new provider crate
+The template is `crates/adapters/ahornblatt-ollama`. A new provider crate
 
-- lives under `crates/adapters/grauwolf-<provider>/` and depends only on `grauwolf-llm`,
-  `grauwolf-llm-http`, `grauwolf-prompt` plus `serde`, `serde_json`, `futures-util`
-  (dev: `grauwolf-test`, `tokio`, `wiremock`);
+- lives under `crates/adapters/ahornblatt-<provider>/` and depends only on `ahornblatt-llm`,
+  `ahornblatt-llm-http`, `ahornblatt-prompt` plus `serde`, `serde_json`, `futures-util`
+  (dev: `ahornblatt-test`, `tokio`, `wiremock`);
 - has **its own DTOs** for the wire format in `src/dto.rs` instead of a third-party SDK
   ([ADR-0005](../adr/0005-provider-adapters.md));
-- speaks HTTP exclusively via `grauwolf_llm_http::HttpClient` (`post_json`, `post_lines`,
+- speaks HTTP exclusively via `ahornblatt_llm_http::HttpClient` (`post_json`, `post_lines`,
   `post_sse`, `with_bearer_token`, `with_header`, `with_read_timeout`); its `HttpError` can be
   converted into `LlmError` via `From`;
 - gets its own `AGENTS.md` and is automatically part of the workspace (`members = ["crates/*/*", …]`).
 
 The core of the Ollama client shows the pattern: `execute` is derived from `execute_with_usage`,
 which fills the DTOs and returns the answer together with the usage
-(`crates/adapters/grauwolf-ollama/src/lib.rs`):
+(`crates/adapters/ahornblatt-ollama/src/lib.rs`):
 
 ```rust
 impl LlmClient for OllamaClient {
@@ -373,7 +373,7 @@ impl LlmClient for OllamaClient {
 Two kinds of tests are required:
 
 1. **Recorded responses with wiremock** check the protocol mapping without a network. Template:
-   `crates/adapters/grauwolf-ollama/tests/chat.rs`:
+   `crates/adapters/ahornblatt-ollama/tests/chat.rs`:
 
    ```rust
    #[tokio::test]
@@ -391,19 +391,19 @@ Two kinds of tests are required:
    }
    ```
 
-2. **Conformance suite against a real model** (opt-in). `grauwolf_test::conformance::check_llm_client`
+2. **Conformance suite against a real model** (opt-in). `ahornblatt_test::conformance::check_llm_client`
    checks text, tool call, answer after a tool result, structured answer and streaming.
    The live test skips itself without an environment variable (based on
-   `crates/adapters/grauwolf-ollama/tests/live.rs`):
+   `crates/adapters/ahornblatt-ollama/tests/live.rs`):
 
    ```rust
    #[tokio::test]
    async fn passes_the_conformance_suite_against_a_real_server() {
-       let Ok(url) = std::env::var("GRAUWOLF_OLLAMA_URL") else {
-           eprintln!("skipped: GRAUWOLF_OLLAMA_URL not set");
+       let Ok(url) = std::env::var("AHORNBLATT_OLLAMA_URL") else {
+           eprintln!("skipped: AHORNBLATT_OLLAMA_URL not set");
            return;
        };
-       let model = std::env::var("GRAUWOLF_OLLAMA_MODEL").unwrap_or_else(|_| "qwen3.5:9b".into());
+       let model = std::env::var("AHORNBLATT_OLLAMA_MODEL").unwrap_or_else(|_| "qwen3.5:9b".into());
        let client = OllamaClient::new(url);
 
        let failures = check_llm_client(&client, &LlModel::new("ollama", model)).await;
@@ -415,23 +415,23 @@ Two kinds of tests are required:
 ### Registration in the facade
 
 So that specs can use the provider via `model.provider`, you register it in
-`crates/apps/grauwolf-host` (the composition root; the facade re-exports its modules, ADR-0108):
+`crates/apps/ahornblatt-host` (the composition root; the facade re-exports its modules, ADR-0108):
 
-1. **Cargo feature** in `crates/apps/grauwolf-host/Cargo.toml`, e.g. `myprovider = ["dep:grauwolf-myprovider"]`,
+1. **Cargo feature** in `crates/apps/ahornblatt-host/Cargo.toml`, e.g. `myprovider = ["dep:ahornblatt-myprovider"]`,
    optionally also in `default`; add the crate with `optional = true`. The facade
-   (`crates/apps/grauwolf/Cargo.toml`) gets the same feature, forwarding to the host's:
-   `myprovider = ["dep:grauwolf-myprovider", "grauwolf-host/myprovider"]`.
-2. **Re-export** in the facade's `src/lib.rs`: `#[cfg(feature = "myprovider")] pub use grauwolf_myprovider as myprovider;`
-3. Extend **`BUILTIN`** and **`client_with`** in `crates/apps/grauwolf-host/src/providers.rs`. Add the provider's
-   variables to `ProvidersConfig` and to `VARIABLES` in `crates/apps/grauwolf-host/src/config.rs` (and the table in
+   (`crates/apps/ahornblatt/Cargo.toml`) gets the same feature, forwarding to the host's:
+   `myprovider = ["dep:ahornblatt-myprovider", "ahornblatt-host/myprovider"]`.
+2. **Re-export** in the facade's `src/lib.rs`: `#[cfg(feature = "myprovider")] pub use ahornblatt_myprovider as myprovider;`
+3. Extend **`BUILTIN`** and **`client_with`** in `crates/apps/ahornblatt-host/src/providers.rs`. Add the provider's
+   variables to `ProvidersConfig` and to `VARIABLES` in `crates/apps/ahornblatt-host/src/config.rs` (and the table in
    `docs/user-guide/reference-cli.md`, a test checks it); `client_with` reads the settings from that section and
    `client_from` wraps it for an `env` function – this keeps it testable without real environment variables
-   (`crates/apps/grauwolf-host/tests/providers.rs`):
+   (`crates/apps/ahornblatt-host/tests/providers.rs`):
 
    ```rust
    match provider {
        #[cfg(feature = "anthropic")]
-       "anthropic" => Ok(Arc::new(grauwolf_anthropic::AnthropicClient::new(
+       "anthropic" => Ok(Arc::new(ahornblatt_anthropic::AnthropicClient::new(
            required("ANTHROPIC_API_KEY", &config.anthropic_api_key)?,
        ))),
        // new branch for "myprovider"
@@ -459,16 +459,16 @@ Besides `LlmClient` there are other ports whose adapters you can swap:
 
 | Port | Defined in | Bundled implementations | Plugged in via |
 |---|---|---|---|
-| `ChatHistoryStore` | `grauwolf-agents::memory` | `MemoryChatHistoryStore`; `FileChatHistoryStore` (facade); `SqlChatHistoryStore` (`grauwolf-store-sql`) | `RunExtras { conversation: Some((store, id)), .. }` or `run_conversation` |
-| `CheckpointStore` | `grauwolf-agents::checkpoints` | `FileCheckpointStore` (facade); `SqlCheckpointStore` | `run_checkpointed(input, store, run_id)`, `resume(store, run_id)` |
-| `FactMemory` | `grauwolf-agents::memory` | The host's long-term memory (`long_term_memory.rs`, used through provisioning) | `RunExtras { memory: Some(..), .. }` |
-| `Embedder` | `grauwolf-rag` | `OllamaEmbedder`, `OpenAiEmbedder` (also for the OpenAI-compatible providers), `GeminiEmbedder` | `grauwolf::providers::embedder_from` |
-| `VectorStore` | `grauwolf-rag` | `InMemoryVectorStore`; `PgChunkStore` and `PgMemoryStore` (`grauwolf-store-pgvector`, ADR-0106) | The host's knowledge index (`knowledge.rs`) and memory (`long_term_memory.rs`) |
-| `Decider` | `grauwolf-agents::decision` | The model itself (`decider: llm`); `SystemOneClient` (`grauwolf-systemone`) | `Interpreter::with_decider`, `AgentLoader::with_decider`, `ProvisionOptions::with_decider` |
-| `Clock` | `grauwolf-llm` | `TokioClock` (facade) | `PromptExecutor::builder().retry(policy, clock)` |
-| `ToolRuntime` | `grauwolf-tools` | `SandboxRuntime` (`grauwolf-sandbox`) | `Interpreter::with_tool_runtime` |
-| `ToolFactory` | `grauwolf-tools` | `BuildingToolFactory` (facade) | `Interpreter::with_tool_factory` |
-| `UserIo` | `grauwolf-builtin-tools` | `ConsoleUserIo` | `AgentLoader::with_user_io` |
+| `ChatHistoryStore` | `ahornblatt-agents::memory` | `MemoryChatHistoryStore`; `FileChatHistoryStore` (facade); `SqlChatHistoryStore` (`ahornblatt-store-sql`) | `RunExtras { conversation: Some((store, id)), .. }` or `run_conversation` |
+| `CheckpointStore` | `ahornblatt-agents::checkpoints` | `FileCheckpointStore` (facade); `SqlCheckpointStore` | `run_checkpointed(input, store, run_id)`, `resume(store, run_id)` |
+| `FactMemory` | `ahornblatt-agents::memory` | The host's long-term memory (`long_term_memory.rs`, used through provisioning) | `RunExtras { memory: Some(..), .. }` |
+| `Embedder` | `ahornblatt-rag` | `OllamaEmbedder`, `OpenAiEmbedder` (also for the OpenAI-compatible providers), `GeminiEmbedder` | `ahornblatt::providers::embedder_from` |
+| `VectorStore` | `ahornblatt-rag` | `InMemoryVectorStore`; `PgChunkStore` and `PgMemoryStore` (`ahornblatt-store-pgvector`, ADR-0106) | The host's knowledge index (`knowledge.rs`) and memory (`long_term_memory.rs`) |
+| `Decider` | `ahornblatt-agents::decision` | The model itself (`decider: llm`); `SystemOneClient` (`ahornblatt-systemone`) | `Interpreter::with_decider`, `AgentLoader::with_decider`, `ProvisionOptions::with_decider` |
+| `Clock` | `ahornblatt-llm` | `TokioClock` (facade) | `PromptExecutor::builder().retry(policy, clock)` |
+| `ToolRuntime` | `ahornblatt-tools` | `SandboxRuntime` (`ahornblatt-sandbox`) | `Interpreter::with_tool_runtime` |
+| `ToolFactory` | `ahornblatt-tools` | `BuildingToolFactory` (facade) | `Interpreter::with_tool_factory` |
+| `UserIo` | `ahornblatt-builtin-tools` | `ConsoleUserIo` | `AgentLoader::with_user_io` |
 
 `ToolRuntime` and `ToolFactory` are covered in detail in [Chapter 4](04-tools-internals.md).
 
@@ -476,7 +476,7 @@ Besides `LlmClient` there are other ports whose adapters you can swap:
 
 `ChatHistoryStore` has two methods: `load` returns a conversation's history (without the
 system prompt), `save` replaces it. The in-memory reference implementation
-(`crates/domain/grauwolf-agents/src/memory.rs`) is short enough to copy:
+(`crates/domain/ahornblatt-agents/src/memory.rs`) is short enough to copy:
 
 ```rust
 #[derive(Debug, Default)]
@@ -531,7 +531,7 @@ Keep in mind when writing your own store:
 
 For automatically recalling and storing facts ([ADR-0069](../adr/0069-automatic-memory.md)),
 a trait with `recall` and `remember` is enough. Based on
-`crates/domain/grauwolf-interpreter/tests/auto_memory.rs`:
+`crates/domain/ahornblatt-interpreter/tests/auto_memory.rs`:
 
 ```rust
 #[derive(Default)]
@@ -541,14 +541,14 @@ impl FactMemory for Facts {
     fn recall<'a>(
         &'a self,
         _query: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<String>, grauwolf_agents::memory::MemoryError>> {
+    ) -> BoxFuture<'a, Result<Vec<String>, ahornblatt_agents::memory::MemoryError>> {
         Box::pin(async { Ok(vec!["Anna's favorite drink is green tea.".to_owned()]) })
     }
 
     fn remember<'a>(
         &'a self,
         facts: &'a [String],
-    ) -> BoxFuture<'a, Result<(), grauwolf_agents::memory::MemoryError>> {
+    ) -> BoxFuture<'a, Result<(), ahornblatt_agents::memory::MemoryError>> {
         self.0.lock().unwrap().extend(facts.iter().cloned());
         Box::pin(async { Ok(()) })
     }
@@ -566,7 +566,7 @@ let output = agent
 ### Example: your own embedder
 
 An `Embedder` returns one vector per text, in the same order. The test embedder in
-`crates/domain/grauwolf-rag/tests/retriever.rs` simply counts the words of a vocabulary – enough to
+`crates/domain/ahornblatt-rag/tests/retriever.rs` simply counts the words of a vocabulary – enough to
 test search and index without a model:
 
 ```rust
@@ -593,7 +593,7 @@ every decider gives the same answers: `DecisionKind::answer_for_probability(p)` 
 threshold of a `yes_no` question, `answer_for_score(mean)` rounds the mean level index and clamps
 it to the scale. A failure that may pass is `DecideError::Transient`; wrap the decider in
 `RetryingDecider::new(inner, RetryPolicy::default(), clock)` to ask again as the retry policy
-allows. A fixed decider for tests (based on `crates/domain/grauwolf-agents/tests/decide_node.rs`):
+allows. A fixed decider for tests (based on `crates/domain/ahornblatt-agents/tests/decide_node.rs`):
 
 ```rust
 struct AlwaysTechnical;
@@ -613,7 +613,7 @@ let agent = Interpreter::new(executor)
     .load(&spec)?;
 ```
 
-The adapter `grauwolf-systemone` is the real implementation; it is built from `RKEV_BASE_URL` and
+The adapter `ahornblatt-systemone` is the real implementation; it is built from `RKEV_BASE_URL` and
 `RKEV_API_KEY` by provisioning (`ProvisionedAgent::new`, `decider()`), which also fails
 before the run when a spec needs a service and there is none. The decider of the model itself
 (`decider: llm`) needs no port: `AgentContext::decide_with_model` asks the active model.
@@ -623,7 +623,7 @@ before the run when a spec needs a service and there is none. The decider of the
 The domain must not wait by itself because it knows no async runtime
 ([ADR-0026](../adr/0026-runtime-abstractions.md)). That is why the `PromptExecutor` waits before
 retries via the `Clock` port. The facade's tokio implementation
-(`crates/apps/grauwolf-host/src/runtime.rs`) is a one-liner:
+(`crates/apps/ahornblatt-host/src/runtime.rs`) is a one-liner:
 
 ```rust
 impl Clock for TokioClock {
@@ -658,7 +658,7 @@ fn call_step(&self, input: Value, parent: Option<StepHandles>) -> BoxFuture<'_, 
 
 `AgentContext::run_agent_step(name, input)` finds the tool (regardless of tool scopes – the node
 names the agent) and calls `call_step` with the calling run as `StepHandles`, an
-`Arc<dyn Any + Send + Sync>` that holds a `grauwolf_agents::flows::ParentRun`. The default
+`Arc<dyn Any + Send + Sync>` that holds a `ahornblatt_agents::flows::ParentRun`. The default
 implementation sends text as `{ "request": text }` to `call_json` and returns the text. An agent
 tool overrides it: it passes the input as the JSON value (typed values stay typed) and runs with
 `InterpretedAgent::run_as_step(input, extras, parent)`, which makes its context
@@ -673,21 +673,21 @@ the fork, each element on `ctx.fork()`, `max_parallel` at a time with `buffer_un
 one task, as `parallel` does. Finished elements are saved under `for_each::progress_key(id)` and
 `save_progress()` (ADR-0052). The interpreter builds the config in `for_each_node`, the generator
 emits the same calls (`for_each::for_each::<I, O>`), and `ForEachParams::parse` in
-`grauwolf-spec-model` reads the parameters for validation, interpreter and generator alike.
+`ahornblatt-spec-model` reads the parameters for validation, interpreter and generator alike.
 
 A sub-agent for a test needs no spec: implement `DynTool` with `call_step`, put it into a
 `ToolRegistry` and call `ctx.run_agent_step("worker", json!("Task"))`
-(`crates/domain/grauwolf-agents/tests/agent_step.rs`).
+(`crates/domain/ahornblatt-agents/tests/agent_step.rs`).
 
 ## Key points
 
-- New node kinds and conditions are created **only** via the catalog in `grauwolf-graph`; they
+- New node kinds and conditions are created **only** via the catalog in `ahornblatt-graph`; they
   come with a typed function (`nodes.rs`/`conditions.rs`), a value implementation
   (`implementations.rs`) and a generator template (`templates.rs`).
-- The conformance tests in `grauwolf-agents` and `grauwolf-generator` fail automatically
+- The conformance tests in `ahornblatt-agents` and `ahornblatt-generator` fail automatically
   if one of these is missing; the equivalence test proves identical behavior.
 - An LLM provider is an adapter crate with its own DTOs that implements `LlmClient`, is tested with
-  wiremock and the conformance suite, and is registered in `grauwolf::providers`.
+  wiremock and the conformance suite, and is registered in `ahornblatt::providers`.
 - Other ports (`ChatHistoryStore`, `CheckpointStore`, `FactMemory`, `Embedder`, `Clock`,
   `ToolRuntime`, `UserIo` …) are small traits with `BoxFuture` methods; you plug in your own
   implementations via `RunExtras`, `Interpreter` or `AgentLoader`.
@@ -696,7 +696,7 @@ A sub-agent for a test needs no spec: implement `DynTool` with `call_step`, put 
 
 ### PostgreSQL stores for knowledge and memory (ADR-0106)
 
-`grauwolf-store-pgvector` keeps the SQL and the logic apart so that the logic runs without a
+`ahornblatt-store-pgvector` keeps the SQL and the logic apart so that the logic runs without a
 database:
 
 - `sql` holds the statements as constants and small builders (`create_chunks(dim)`, `vector_literal`);
@@ -707,28 +707,28 @@ database:
   (TTL, `min_similarity`, user areas, `access_count`) are plain Rust on top of them.
 - `postgres::PgVector` implements the ports with sqlx and shares one pool per URL.
   `InMemoryPgVector` implements them in memory: use it in tests of code that takes a `ChunkDb` or
-  `MemoryDb` (`grauwolf-host/tests/pgvector_stores.rs` does).
+  `MemoryDb` (`ahornblatt-host/tests/pgvector_stores.rs` does).
 - Tests against a real database (`tests/postgres.rs`) run only with `PGVECTOR_TEST_URL`, for example
   `docker run -p 5432:5432 -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17` and
   `PGVECTOR_TEST_URL=postgres://postgres:postgres@localhost:5432/postgres`; without it they return
   early. Use a database whose pgvector tables are empty or have 3 dimensions.
-- The host reads the URL from the variable named by `url_env` (`grauwolf_host::pgvector::connect`);
+- The host reads the URL from the variable named by `url_env` (`ahornblatt_host::pgvector::connect`);
   generated crates get the same code through the facade feature `pgvector`.
 
 ### URL sources, similarity threshold and knowledge as context (ADR-0113)
 
-- **Fetching:** `grauwolf_tools_web::fetch_page(url, &Validators)` (conditional GET, same-origin
+- **Fetching:** `ahornblatt_tools_web::fetch_page(url, &Validators)` (conditional GET, same-origin
   redirects, 5 MiB, text/Markdown/HTML through `html_to_text`) is called by
-  `grauwolf_host::urls::load_url`, which decides between `Unchanged` (`304`, or a failure with
+  `ahornblatt_host::urls::load_url`, which decides between `Unchanged` (`304`, or a failure with
   indexed content: warning on stderr) and `Fetched`. The file store keeps the validators per URL in
   its index file; `ChunkDb::url_validators` and `sync_collection_with(.., keep, validators)` do it for
-  PostgreSQL (table `grauwolf_url_validators`). Tests use wiremock; the PostgreSQL logic uses
+  PostgreSQL (table `ahornblatt_url_validators`). Tests use wiremock; the PostgreSQL logic uses
   `InMemoryPgVector`.
 - **Threshold:** `Retriever::with_min_similarity` filters after the store search, so both stores
   share it.
 - **Context:** `DynTool::knowledge_context()` returns a `KnowledgeContext` for the search tool of
   `knowledge`; both the interpreter and generated crates find it by the tool's name
-  (`grauwolf_tools::knowledge_context_of`). The run lifecycle (`grauwolf_agents::run_lifecycle`,
-  ADR-0116) calls `grauwolf_agents::knowledge::inject_knowledge` after the memory recall; with
+  (`ahornblatt_tools::knowledge_context_of`). The run lifecycle (`ahornblatt_agents::run_lifecycle`,
+  ADR-0116) calls `ahornblatt_agents::knowledge::inject_knowledge` after the memory recall; with
   `knowledge.tool_enabled: false` the tool is still provided by provisioning but is not in
   `AgentSpec::external_tools()`, so the model does not see it.

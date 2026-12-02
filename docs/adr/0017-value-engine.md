@@ -7,7 +7,7 @@
 Typed builder, interpreter and generated code should behave identically.
 
 ## Decision
-`grauwolf-graph` contains a generic `Engine<Ctx>` that processes node data as `serde_json::Value`, plus the graph model and the typed builder. The node implementations (incl. the interpreter factory) live in `grauwolf-agents`, because they need `AgentContext`.
+`ahornblatt-graph` contains a generic `Engine<Ctx>` that processes node data as `serde_json::Value`, plus the graph model and the typed builder. The node implementations (incl. the interpreter factory) live in `ahornblatt-agents`, because they need `AgentContext`.
 - Node: `Fn(&mut Ctx, Value) -> BoxFuture<Result<Value>>`.
 - Edge: condition `Fn(&Ctx, Value) -> BoxFuture<Result<Option<Value>>>` (filter map, includes `transformed`).
 - A node's edges are evaluated in declaration order; the first match wins; if none matches, that is a runtime error.

@@ -4,7 +4,7 @@
 - **Date:** 2026-11-07
 
 ## Context
-Besides the normal request, there is a need for: calling only tools, forcing a specific tool, and multiple responses to choose from (with a selection strategy), F04.7/F05.9. grauwolf so far sends only history and tools; request parameters are missing entirely.
+Besides the normal request, there is a need for: calling only tools, forcing a specific tool, and multiple responses to choose from (with a selection strategy), F04.7/F05.9. ahornblatt so far sends only history and tools; request parameters are missing entirely.
 
 ## Decision
 - `Prompt` gains `params: LlmParams` (serde default, so old checkpoints remain readable) with `tool_choice: ToolChoice` = `Auto` (default) | `Required` | `None` | `Tool(name)`. The port signature stays; adapters read the parameters from the prompt.

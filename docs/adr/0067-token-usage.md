@@ -4,10 +4,10 @@
 - **Date:** 2026-11-08
 
 ## Context
-So far no adapter reports how many tokens a call consumes. The costs of a run are not traceable, and whether the prompt cache (ADR-0062) hits can only be checked from outside grauwolf. All providers include the numbers in their response (Anthropic `usage` incl. cache fields, OpenAI `usage` incl. `prompt_tokens_details.cached_tokens`, Ollama `prompt_eval_count`/`eval_count`).
+So far no adapter reports how many tokens a call consumes. The costs of a run are not traceable, and whether the prompt cache (ADR-0062) hits can only be checked from outside ahornblatt. All providers include the numbers in their response (Anthropic `usage` incl. cache fields, OpenAI `usage` incl. `prompt_tokens_details.cached_tokens`, Ollama `prompt_eval_count`/`eval_count`).
 
 ## Decision
-- `grauwolf_prompt::Usage { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens }` (cache fields optional). `input_tokens` includes all input tokens, including the cached ones, so that the number means the same across providers; Anthropic reports the cached ones separately and they are converted.
+- `ahornblatt_prompt::Usage { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens }` (cache fields optional). `input_tokens` includes all input tokens, including the cached ones, so that the number means the same across providers; Anthropic reports the cached ones separately and they are converted.
 - Port: `LlmClient::execute_with_usage(prompt, model, tools) → Completion { message, usage: Option<Usage> }`. Default: call `execute`, usage unknown, so existing clients and mocks remain valid. Adapters that know the numbers override the method and derive `execute` from it. `PromptExecutor::execute_with_usage` routes and retries as usual.
 - The usage does not belong to the `Message`: otherwise it would end up in the stored history and be sent back to providers.
 - `AgentEvent::LlmCallCompleted` carries `usage` (absent in the JSON if unknown). OpenTelemetry sets `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`.

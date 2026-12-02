@@ -1,4 +1,4 @@
-# ADR-0132: An assistant in grauwolf studio that builds the spec with an LLM
+# ADR-0132: An assistant in ahornblatt studio that builds the spec with an LLM
 
 - **Status:** Accepted (2026-11-23) – decisions taken 2026-11-22 (see "Decisions of 2026-11-22") (User, 2026-11-22: "a modal window with a chat with an LLM – Claude, Codex,
   Ollama selectable and settable in the settings – that generates the graph, i.e. the JSON; the
@@ -6,7 +6,7 @@
   agents or tools, so that it can generate the JSON very precisely, and save it")
 - **Date:** 2026-11-22
 - **Related:** ADR-0126 (studio; decision 13 runs in the studio process, 17 the MCP editor with the
-  shared working copy and its 18 tools, 18 undo), F13.12 / `grauwolf-builder-agent` (spec from a
+  shared working copy and its 18 tools, 18 undo), F13.12 / `ahornblatt-builder-agent` (spec from a
   request with a repair loop, its prompt generated from the catalogs), ADR-0018 (node catalog),
   ADR-0080 (validation with JSON pointers).
 
@@ -21,7 +21,7 @@ hand to use them.
 
 ## Decision (proposal)
 
-1. **The assistant is a grauwolf agent run by the studio** – dogfooding: a built-in spec
+1. **The assistant is a ahornblatt agent run by the studio** – dogfooding: a built-in spec
    (`studio-assistant`, a chat strategy) executed by the studio's run machinery, with the studio's
    MCP tools bound in-process (no network hop, no token), so it edits the shared working copy like
    any MCP client (origin `assistant`): changes appear live, each batch is one undo step, EVENTS
@@ -98,8 +98,8 @@ Stages: (1) backend – assistant run, generated context, missing tools, convers
 
 The review of stage 1 found gaps, closed in the backend:
 
-- **Hidden folders and `build/`:** `create_spec`, `write_harness`, `write_file` and `read_file` refuse any path segment starting with `.` (`.github/x.json`, `.grauwolf-studio/…`) for every caller, and `build` in any case (a case-insensitive disk).
-- **The model's own rules:** for the assistant only, `write_file` refuses `grauwolf.toml` and `grauwolf.lock` at any depth in any case, and specs and layouts (those go through `create_spec` and the editing tools). External MCP clients are unchanged.
+- **Hidden folders and `build/`:** `create_spec`, `write_harness`, `write_file` and `read_file` refuse any path segment starting with `.` (`.github/x.json`, `.ahornblatt-studio/…`) for every caller, and `build` in any case (a case-insensitive disk).
+- **The model's own rules:** for the assistant only, `write_file` refuses `ahornblatt.toml` and `ahornblatt.lock` at any depth in any case, and specs and layouts (those go through `create_spec` and the editing tools). External MCP clients are unchanged.
 - **Consent is enforced (decision 4):** the assistant's `save_spec`, `write_harness` (it writes to disk and the publisher pushes to GitHub) and `write_file` over an existing file wait for the user. The turn emits `approval { approval_id, tool, path, label, replaces }` and waits; `POST …/turns/{turn_id}/approvals/{approval_id} { approve }` decides (the runs' mechanism: `Run::request_approval`, `Runs::decide`). A refusal is the tool's result; stopping the turn drops the pending ones, so nothing hangs. New files need no approval; `create_spec` refuses an existing file anyway.
 - **Private data:** the generated turn spec (its prompt holds the open spec) and the conversation files are written with mode 0600 (folders 0700); workspace and conversation ids are validated as folder names. The model's own history (`llm/`) is written by the host's `FileChatHistoryStore`; see "Implementation notes: private history" below for the follow-up.
 - The new route first shared its operation id and schema name with the runs' approval route, which silently replaced the runs' types in the generated client; both are distinct now (test).
@@ -158,7 +158,7 @@ The store fix above (`pinDocuments`) did not help in the owner's browser. A brow
 - **Fix.** `next.config.ts` sets `compress: false` for the dev server (`next.config.test.ts`); a proxy in front of the studio must not compress or buffer `text/event-stream`. Checked by `E2E_ONLY=assistant-live` (static, and with `PAGE_BASE` through `next dev`: 5 failures before, none after).
 ## Implementation notes: private history (2026-11-22)
 
-- The model's own history (`<config dir>/assistant/<workspace id>/llm/`) is now private like the other assistant files: `grauwolf_host::memory::FileChatHistoryStore::private(dir)` writes files with mode 0600 in folders with mode 0700, creates the temporary file of the atomic write with mode 0600 (never readable by others, no chmod afterwards) and tightens files and folders below `dir` that exist with wider modes when the store is opened (the studio opens one per turn). `FileChatHistoryStore::new` – used by the CLI, `spec serve`, the server and the runs' `.grauwolf/conversations` – is unchanged (opt-in), so the public distribution behaves as before. Unix only (`cfg(unix)`).
+- The model's own history (`<config dir>/assistant/<workspace id>/llm/`) is now private like the other assistant files: `ahornblatt_host::memory::FileChatHistoryStore::private(dir)` writes files with mode 0600 in folders with mode 0700, creates the temporary file of the atomic write with mode 0600 (never readable by others, no chmod afterwards) and tightens files and folders below `dir` that exist with wider modes when the store is opened (the studio opens one per turn). `FileChatHistoryStore::new` – used by the CLI, `spec serve`, the server and the runs' `.ahornblatt/conversations` – is unchanged (opt-in), so the public distribution behaves as before. Unix only (`cfg(unix)`).
 - Everything below `assistant/` is written by `AssistantStore` (conversation files, `settings.json`, `turns/`) through `write_private` or the private history store; no other writer remains.
 
 ## Implementation notes: unreadable files at the approval (2026-11-22)
@@ -175,4 +175,4 @@ The store fix above (`pinDocuments`) did not help in the owner's browser. A brow
 ## Implementation notes: model nodes and code (2026-11-24)
 
 - The system prompt sends judgement, writing, reviewing, summarising and classifying to model nodes (`llm_request`) and allows code only for deterministic data work, announced in the proposal with its `wasm32-unknown-unknown` requirement.
-- An editing tool whose ops write code (a node of kind `code`, `on_code`, `code`, `code_file`, `tool_files` or `tools_dir`) sends a `notice` and adds a `notice` field to its result, so the model repeats it; the change is not blocked. The notice says the code is compiled to WebAssembly and, when the toolchain lacks the target (probe: `grauwolf_toolbuild::target_installed_in` for `RUSTC` or the first `rustc` in the studio's PATH), carries `MISSING_TARGET_HINT` with the `rustup target add` command. A positive probe is remembered in the app state, a missing target is probed again with the next code edit.
+- An editing tool whose ops write code (a node of kind `code`, `on_code`, `code`, `code_file`, `tool_files` or `tools_dir`) sends a `notice` and adds a `notice` field to its result, so the model repeats it; the change is not blocked. The notice says the code is compiled to WebAssembly and, when the toolchain lacks the target (probe: `ahornblatt_toolbuild::target_installed_in` for `RUSTC` or the first `rustc` in the studio's PATH), carries `MISSING_TARGET_HINT` with the `rustup target add` command. A positive probe is remembered in the app state, a missing target is probed again with the next code edit.

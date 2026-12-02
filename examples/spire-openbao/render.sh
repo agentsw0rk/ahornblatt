@@ -6,11 +6,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${TRUST_DOMAIN:?source env.sh first}"
-vars='${TRUST_DOMAIN} ${NAMESPACE} ${SERVICE_ACCOUNT} ${GRAUWOLF_IMAGE} ${OIDC_NAMESPACE} ${OIDC_SERVICE} ${BAO_ADDR} ${JWT_MOUNT} ${AUDIENCE} ${ROLE} ${KV_MOUNT} ${SECRET_PATH} ${SECRET_FIELD}'
+vars='${TRUST_DOMAIN} ${NAMESPACE} ${SERVICE_ACCOUNT} ${AHORNBLATT_IMAGE} ${OIDC_NAMESPACE} ${OIDC_SERVICE} ${BAO_ADDR} ${JWT_MOUNT} ${AUDIENCE} ${ROLE} ${KV_MOUNT} ${SECRET_PATH} ${SECRET_FIELD}'
 export VARS="$(echo "$vars" | tr -d '${}')"
 for file in manifests/${1:-}*.yaml; do
-  if [ -z "${GRAUWOLF_IMAGE:-}" ] && grep -q '${GRAUWOLF_IMAGE}' "$file"; then
-    echo "error: GRAUWOLF_IMAGE is not set (environment variable or .env at the repository root, see .env.example)" >&2
+  if [ -z "${AHORNBLATT_IMAGE:-}" ] && grep -q '${AHORNBLATT_IMAGE}' "$file"; then
+    echo "error: AHORNBLATT_IMAGE is not set (environment variable or .env at the repository root, see .env.example)" >&2
     exit 1
   fi
   echo "---"

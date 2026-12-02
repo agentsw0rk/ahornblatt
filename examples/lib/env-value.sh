@@ -4,7 +4,7 @@
 # Order: a variable that is already set (non-empty) wins; else the value of its line in the .env;
 # else nothing (the caller decides: error or default). The .env also holds secrets, so it is never
 # sourced, exported as a whole or printed: only the one line of the one named variable is read, as
-# text (no eval, no command substitution on file content). The file is $GRAUWOLF_ENV_FILE if set,
+# text (no eval, no command substitution on file content). The file is $AHORNBLATT_ENV_FILE if set,
 # else .env at the repository root.
 #
 # Works when sourced from bash (3.2 and newer), zsh and sh/dash: no indirect expansion, no arrays,
@@ -86,12 +86,12 @@ setting() {
     printf '%s\n' "$_gw_val"
     return 0
   fi
-  if [ -n "${GRAUWOLF_ENV_FILE:-}" ]; then
-    _gw_file=$GRAUWOLF_ENV_FILE
+  if [ -n "${AHORNBLATT_ENV_FILE:-}" ]; then
+    _gw_file=$AHORNBLATT_ENV_FILE
   elif [ -n "$_gw_root" ]; then
     _gw_file=$_gw_root/.env
   else
-    echo "setting: cannot determine the repository root (source env-value.sh from bash or zsh, or set GRAUWOLF_ENV_FILE)" >&2
+    echo "setting: cannot determine the repository root (source env-value.sh from bash or zsh, or set AHORNBLATT_ENV_FILE)" >&2
     return 2
   fi
   env_file_value "$_gw_file" "$_gw_key"

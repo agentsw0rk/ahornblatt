@@ -5,13 +5,13 @@
 - **Related:** ADR-0109 (SPIFFE between agents), ADR-0110 (workload identity for tools, the tool gateway of its section 4), ADR-0111 (delegation with Txn-Tokens; stage 2 "boundary"), ADR-0125 (grant consent), ADR-0068 (per-user tokens).
 
 ## Context
-grauwolf secures agents from the inside: every agent verifies its callers itself.
+ahornblatt secures agents from the inside: every agent verifies its callers itself.
 - **Workload identity:** SPIFFE mTLS or JWT-SVID, a callers file, NetworkPolicies (ADR-0109); tools with mTLS or JWT-SVID, credentials from OpenBao (ADR-0110).
 - **Acting on behalf of a person:** Txn-Tokens through whole agent chains, issued by the identity service and signed by OpenBao Transit, plus grants for unattended runs (ADR-0111).
 
-A review of how agent gateways approach authentication showed this is ahead in workload identity, delegation chains and unattended runs. The same review showed three gaps where grauwolf meets the outside world:
+A review of how agent gateways approach authentication showed this is ahead in workload identity, delegation chains and unattended runs. The same review showed three gaps where ahornblatt meets the outside world:
 
-1. **MCP clients cannot sign in to a grauwolf MCP server the standard way.**
+1. **MCP clients cannot sign in to a ahornblatt MCP server the standard way.**
    - An agent served as MCP server (`spec serve`, generated services) accepts a shared or per-user token, or SPIFFE.
    - The MCP authorization specification (OAuth 2.1 with Protected Resource Metadata, RFC 9728, and `WWW-Authenticate` discovery) is not supported. Clients such as desktop assistants therefore cannot discover where to sign in.
 2. **There are no rules per tool.** Who may call which tool is decided only by:
@@ -27,12 +27,12 @@ A review of how agent gateways approach authentication showed this is ahead in w
    - a cache.
 
 ## Decision
-### 1. MCP authorization for grauwolf MCP servers
+### 1. MCP authorization for ahornblatt MCP servers
 An agent served over MCP (Streamable HTTP and HTTP+SSE) can act as an **OAuth-protected resource** per the MCP authorization specification:
 - **Discovery:** `GET /.well-known/oauth-protected-resource` (RFC 9728) names the resource, the authorization server(s) (the Entra issuer configured for ADR-0111) and the scopes. A request without a valid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="…"`.
 - **Tokens:** a person's access token is verified as at the ADR-0111 entry (issuer, audience, signature, expiry) and exchanged for a Txn-Token, so the MCP run is on behalf of that person with the same events, spans and approvals.
-- **Client registration:** grauwolf does **not** broker dynamic client registration. Entra ID has none, and brokering it means writing to the identity provider. Clients use a pre-registered client (the "grauwolf CLI" or a dedicated public client); client ID metadata documents can follow once the specification settles.
-- **Configuration:** the existing `GRAUWOLF_IDENTITY_*` settings plus the resource's public URL. SPIFFE and the existing token modes keep working beside it.
+- **Client registration:** ahornblatt does **not** broker dynamic client registration. Entra ID has none, and brokering it means writing to the identity provider. Clients use a pre-registered client (the "ahornblatt CLI" or a dedicated public client); client ID metadata documents can follow once the specification settles.
+- **Configuration:** the existing `AHORNBLATT_IDENTITY_*` settings plus the resource's public URL. SPIFFE and the existing token modes keep working beside it.
 
 ### 2. Tool access rules in the spec
 A new optional section `tool_access` with ordered rules that allow or deny calls of tools by name or pattern:
@@ -73,7 +73,7 @@ The tool gateway of ADR-0110 section 4 is not built now. Agents placed behind an
 - they authenticate to it with their workload identity;
 - they pass the Txn-Token in the `Txn-Token` header, which a gateway can verify against the identity service's JWKS.
 
-The developer guide describes that setup. A grauwolf tool gateway is reconsidered only if a need appears that rules (2) and the exchange (3) inside agents cannot cover.
+The developer guide describes that setup. A ahornblatt tool gateway is reconsidered only if a need appears that rules (2) and the exchange (3) inside agents cannot cover.
 
 ## Stages
 1. **Tool access rules (2).** Smallest step, no external dependency; includes `requires_delegation`.
@@ -82,9 +82,9 @@ The developer guide describes that setup. A grauwolf tool gateway is reconsidere
 4. **Documentation of (4).**
 
 ## Consequences
-- **A grauwolf MCP server** becomes usable by standard MCP clients with a person's sign-in, and that person's identity flows through the agent chain.
+- **A ahornblatt MCP server** becomes usable by standard MCP clients with a person's sign-in, and that person's identity flows through the agent chain.
 - **Who may call which tool** is visible in the spec, checked by `spec validate`, the same in interpreter and generated crates, and visible in the studio.
-- **One exchange mechanism** replaces target-specific code for external APIs. The agent stays visible to the target as actor, which keeps the audit chain of ADR-0111 beyond grauwolf.
+- **One exchange mechanism** replaces target-specific code for external APIs. The agent stays visible to the target as actor, which keeps the audit chain of ADR-0111 beyond ahornblatt.
 - **More configuration in the identity service.** Its policy file grows (targets), and its OpenBao role needs the secrets of targets that do not accept workload identity.
 
 ## Decisions of the owner (2026-11-17)

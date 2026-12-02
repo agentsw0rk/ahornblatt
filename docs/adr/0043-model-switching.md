@@ -4,7 +4,7 @@
 - **Date:** 2026-11-07
 
 ## Context
-An agent should be able to switch the LLM during a run and carry the history along (F04.9); subgraphs may have their own model (F05.6). Typical use: a small, fast model for tool calls, a large one for the final answer. In grauwolf a run so far has exactly one model.
+An agent should be able to switch the LLM during a run and carry the history along (F04.9); subgraphs may have their own model (F05.6). Typical use: a small, fast model for tool calls, a large one for the final answer. In ahornblatt a run so far has exactly one model.
 
 ## Decision
 - `AgentContext::set_model(model)` switches the model and returns the previous one; the history remains. Checkpoints already include the active model.

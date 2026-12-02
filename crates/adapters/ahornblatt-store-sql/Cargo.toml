@@ -1,0 +1,19 @@
+[package]
+name = "ahornblatt-store-sql"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+futures-util.workspace = true
+ahornblatt-agents.workspace = true
+ahornblatt-graph.workspace = true
+ahornblatt-prompt.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true }
+thiserror.workspace = true
+
+[dev-dependencies]
+ahornblatt-test.workspace = true
+tokio.workspace = true

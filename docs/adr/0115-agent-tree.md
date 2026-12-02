@@ -25,12 +25,12 @@ walk this tree, each with its own rules (facts gathered 2026-11-13):
   without a lockfile, against ADR-0107;
 - **`spec build`** and **`tools lock`** look at the root only; `tools lock` reports "nothing to lock"
   when only sub-agents have packages or git skills;
-- every spec file resolves against its **own** `grauwolf.lock` and `grauwolf.toml`.
+- every spec file resolves against its **own** `ahornblatt.lock` and `ahornblatt.toml`.
 So validate can accept a tree the loader rejects, and a new source kind (git skills touched 24 files
 in 10 crates) has to be handled in all of these places.
 
 ## Decision
-1. **New module `grauwolf_host::agent_tree`** with `AgentTree` and `AgentNode` (the prepared agent
+1. **New module `ahornblatt_host::agent_tree`** with `AgentTree` and `AgentNode` (the prepared agent
    tree). All five callers use it.
 2. **Two phases.**
    - **Read** (local, no network): read every spec, read `code_file`/`tool_files`, find the
@@ -48,11 +48,11 @@ in 10 crates) has to be handled in all of these places.
      ("sub-agent spec outside the agent's directory"), so every tree can be copied into an image.
    - A sub-agent reached over A2A (`url`) is a leaf: URL, no children, no signature, no companions.
    - Errors from any node use the format `<file>:<pointer>: …`, the same in every command.
-4. **One lockfile and one policy per tree.** `grauwolf.lock` next to the root spec covers all nodes;
+4. **One lockfile and one policy per tree.** `ahornblatt.lock` next to the root spec covers all nodes;
    entries of sub-nodes carry the node's relative spec path in their key, entries of the root keep
    today's keys (existing lockfiles of specs without sub-agents stay unchanged). A lockfile next to a
-   sub-spec is not used inside a tree (warning). The tool policy (`GRAUWOLF_TOOL_POLICY`, else
-   `grauwolf.toml` next to the root) applies to every node, so no sub-spec brings a laxer policy.
+   sub-spec is not used inside a tree (warning). The tool policy (`AHORNBLATT_TOOL_POLICY`, else
+   `ahornblatt.toml` next to the root) applies to every node, so no sub-spec brings a laxer policy.
 5. **Callers.**
    - The loader takes a prepared tree and serves provisioning's `SubAgentSupplier` from its nodes
      instead of recursing itself (ADR-0114).
@@ -80,7 +80,7 @@ in 10 crates) has to be handled in all of these places.
 - A new source kind that needs resolving is added once.
 
 ## Implementation notes (2026-11-13)
-Built in the order of decision 7, one commit per step; the module is `grauwolf_host::agent_tree`
+Built in the order of decision 7, one commit per step; the module is `ahornblatt_host::agent_tree`
 (`AgentTree::read` / `read_spec`, `resolve(&ResolveOptions)`, `copy_into`, `AgentNode`).
 - **Lockfile key format.** Entries of the root keep their keys; entries of every other node are
   `<spec path relative to the root's directory>#<key>`, in all three sections (`packages`, `git`,
@@ -110,7 +110,7 @@ Built in the order of decision 7, one commit per step; the module is `grauwolf_h
   - The image has no `rustc`: `ToolBuilder` takes the toolchain version for its cache key from
     `<cache>/toolchain` where `rustc` is missing, and `copy_into` writes that file
     (`ToolBuilder::export_toolchain`) with the shared `Cargo.lock`, the built artifacts and the
-    package entries of the sub-agents' lock entries in `app/.grauwolf/tools`, plus `grauwolf.lock`.
+    package entries of the sub-agents' lock entries in `app/.ahornblatt/tools`, plus `ahornblatt.lock`.
   - Sub-agent specs in `app/` are written from the original document with `code_file` and
     `tool_files` inlined and git skills replaced by `skills-git/<index>` (the old `patch_skills`
     kept the file references, which the image could not resolve any more).
@@ -124,22 +124,22 @@ Built in the order of decision 7, one commit per step; the module is `grauwolf_h
   without network; code tools and toolchain file), `tests/loader.rs` (+1: a diamond is provisioned
   once), `tests/git_skills.rs` (ported to the tree), CLI safety net (+3: validate refuses cycles and
   outside paths, `tools lock` / `spec build` over a sub-agent's package, `generate --dockerfile`
-  copies it with the lockfile), `grauwolf-toolbuild` (+2).
+  copies it with the lockfile), `ahornblatt-toolbuild` (+2).
 - **Live check** (Ollama `qwen3.5:9b`, no Docker): tree `coordinator → {writer, reviewer}`, `writer →
   reviewer`, a code tool in `reviewer`: `spec validate` valid, `spec build --locked` builds the tool
   once, `spec run` answers through the shared sub-agent, `spec generate --dockerfile` writes
-  `app/agents/{writer,reviewer}.json` and `app/.grauwolf/tools/{artifacts,Cargo.lock,toolchain}`; a
+  `app/agents/{writer,reviewer}.json` and `app/.ahornblatt/tools/{artifacts,Cargo.lock,toolchain}`; a
   cycle and an outside path give the same error in `validate` and `run`.
 - German handbooks unchanged (snapshot).
-- **Moved to `grauwolf-agent-tree` (2026-11-13, ADR-0118).** The module left the host for the
-  adapter crate `grauwolf-agent-tree`, with the spec reading it is built on (`read_spec`,
+- **Moved to `ahornblatt-agent-tree` (2026-11-13, ADR-0118).** The module left the host for the
+  adapter crate `ahornblatt-agent-tree`, with the spec reading it is built on (`read_spec`,
   `tool_files`/`code_file`, `warning_lines`, `build_tools`) and the skill directory check, so that
-  `grauwolf-tools` reads trees with the same code. The provider check needs the host's providers
-  and became an option of the read phase (`ReadOptions::providers`); `grauwolf_host::agent_tree`
+  `ahornblatt-tools` reads trees with the same code. The provider check needs the host's providers
+  and became an option of the read phase (`ReadOptions::providers`); `ahornblatt_host::agent_tree`
   re-exports the types and has `read` / `read_spec` with the host's options, so `validate`, `run`
   and `generate` check exactly what they did. The resolve phase and `copy_into` moved too (the
-  crate has `grauwolf-toolpkg` and `grauwolf-toolbuild` anyway; feature `packages` as before). The
-  tests moved with it to `crates/adapters/grauwolf-agent-tree/tests/` (`read.rs`, `resolve.rs`,
+  crate has `ahornblatt-toolpkg` and `ahornblatt-toolbuild` anyway; feature `packages` as before). The
+  tests moved with it to `crates/adapters/ahornblatt-agent-tree/tests/` (`read.rs`, `resolve.rs`,
   `copy.rs`, `git_skills.rs`; the test registry and git server are dev-dependencies of the crate);
   the host's `tests/agent_tree.rs` and `tests/git_skills.rs` keep what only the host does (its read
   options, the loader over a copied tree and over git skills).

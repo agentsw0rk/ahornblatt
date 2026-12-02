@@ -1,20 +1,20 @@
 # Governance
 
-This document describes how grauwolf is run: who decides, how decisions are made and recorded, and
+This document describes how ahornblatt is run: who decides, how decisions are made and recorded, and
 how contributors become maintainers.
 
 ## Principles
 
 - **Open:** discussions, decisions and their reasons are public – in issues, pull requests and the
   architecture decision records ([docs/adr/](docs/adr/README.md)).
-- **Documented decisions:** every design decision that changes how grauwolf works, what it depends
+- **Documented decisions:** every design decision that changes how ahornblatt works, what it depends
   on, or what users see is recorded as an ADR before or with the change.
 - **Quality gates for everyone:** every change goes through the same checks (formatting, clippy with
   warnings as errors, the full test suite, the architecture test), whoever makes it.
 
 ## Roles
 
-- **Users** use grauwolf and report issues.
+- **Users** use ahornblatt and report issues.
 - **Contributors** open issues, review, write documentation or code. Anyone can contribute; see
   [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Maintainers** ([MAINTAINERS.md](MAINTAINERS.md)) review and merge pull requests, triage issues,

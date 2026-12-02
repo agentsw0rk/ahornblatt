@@ -6,7 +6,7 @@ image, the manifest or the pod, readable by everything in the process. This chap
 alternative: the agent proves **who it is** with its SPIFFE identity, and a secret broker
 (OpenBao, or HashiCorp Vault) hands it only the credentials that belong to that identity.
 
-You need this chapter if you run grauwolf in Kubernetes with SPIRE and OpenBao. Without it nothing
+You need this chapter if you run ahornblatt in Kubernetes with SPIRE and OpenBao. Without it nothing
 changes: variables come from the environment as before.
 
 ## How the parts fit together
@@ -16,7 +16,7 @@ flowchart LR
   spireserver["SPIRE server<br/>trust_domain = agentswork.de"]
   spireagent["SPIRE agent (per node)<br/>Workload API on a Unix socket"]
   oidc["OIDC discovery provider"]
-  pod["grauwolf pod<br/>spiffe://agentswork.de/ns/agents/sa/grauwolf"]
+  pod["ahornblatt pod<br/>spiffe://agentswork.de/ns/agents/sa/ahornblatt"]
   bao["OpenBao<br/>JWT auth method, role, policy, KV v2"]
   spireagent -->|"1 attests the pod (node, namespace, service account)"| spireserver
   pod -->|"2 asks for a JWT-SVID"| spireagent
@@ -25,17 +25,17 @@ flowchart LR
   bao -->|"4 fetches /keys (JWKS)"| oidc
 ```
 
-| Part | What it does | What grauwolf does with it |
+| Part | What it does | What ahornblatt does with it |
 |---|---|---|
-| **SPIRE server and agent** | Give every workload an identity, a SPIFFE ID such as `spiffe://agentswork.de/ns/agents/sa/grauwolf`, after attesting it (node, namespace, service account). The identity is delivered as short-lived signed documents; the JWT form (JWT-SVID) lives 5 minutes. | grauwolf reads `SPIFFE_ENDPOINT_SOCKET`, connects to the agent's **Workload API** on that Unix socket and asks for a JWT-SVID for one audience. It holds no key or secret itself. |
-| **ClusterSPIFFEID** (spire-controller-manager) | The registration: which pods (label selector) get which SPIFFE ID (template). | Nothing; it is what makes the pod's ID `…/ns/agents/sa/grauwolf`. |
+| **SPIRE server and agent** | Give every workload an identity, a SPIFFE ID such as `spiffe://agentswork.de/ns/agents/sa/ahornblatt`, after attesting it (node, namespace, service account). The identity is delivered as short-lived signed documents; the JWT form (JWT-SVID) lives 5 minutes. | ahornblatt reads `SPIFFE_ENDPOINT_SOCKET`, connects to the agent's **Workload API** on that Unix socket and asks for a JWT-SVID for one audience. It holds no key or secret itself. |
+| **ClusterSPIFFEID** (spire-controller-manager) | The registration: which pods (label selector) get which SPIFFE ID (template). | Nothing; it is what makes the pod's ID `…/ns/agents/sa/ahornblatt`. |
 | **SPIFFE CSI driver** (`csi.spiffe.io`) | Mounts the agent's socket into the pod. | Its mount path is what `SPIFFE_ENDPOINT_SOCKET` points to. |
 | **OIDC discovery provider** | Serves the public keys that verify JWT-SVIDs (`/keys`, a JWKS) over HTTP. | Nothing directly. OpenBao fetches the keys from it. |
-| **OpenBao: JWT auth method** | Accepts a JWT if its signature checks against the JWKS, its audience and subject match a **role**. | grauwolf logs in with `POST /v1/auth/<mount>/login {role, jwt}` and keeps the returned token in memory only. |
+| **OpenBao: JWT auth method** | Accepts a JWT if its signature checks against the JWKS, its audience and subject match a **role**. | ahornblatt logs in with `POST /v1/auth/<mount>/login {role, jwt}` and keeps the returned token in memory only. |
 | **OpenBao: role and policy** | The role binds an audience and exactly one subject (the agent's SPIFFE ID) to a policy; the policy allows reading some KV paths. | The agent can read only what its policy allows. Another agent has another ID, role or policy. |
-| **OpenBao: KV v2** | Stores the secrets. | grauwolf reads `GET /v1/<mount>/data/<path>` and takes one field. |
+| **OpenBao: KV v2** | Stores the secrets. | ahornblatt reads `GET /v1/<mount>/data/<path>` and takes one field. |
 
-grauwolf then hands the value to whatever asked for the variable – the Jira tools ask for
+ahornblatt then hands the value to whatever asked for the variable – the Jira tools ask for
 `ATLASSIAN_API_TOKEN`, the OpenAI provider for `OPENAI_API_KEY` – exactly as if it were in the
 environment. Values are cached in memory and read again after `refresh` (5 minutes by default); the
 OpenBao token is replaced by a fresh login (with a new JWT-SVID) shortly before it expires and once
@@ -55,7 +55,7 @@ of every SPIFFE ID and has to be the same everywhere it appears:
 | OpenBao role | `bound_subject`, the full SPIFFE ID of the agent: `spiffe://<trust domain>/ns/<namespace>/sa/<service account>` |
 | JWT issuer | If the SPIRE server sets `jwt_issuer`, the discovery provider and the OpenBao auth method (`bound_issuer`) use the same value; it is usually a name under the trust domain |
 
-grauwolf itself never needs the trust domain: it asks the Workload API for a token and passes it on.
+ahornblatt itself never needs the trust domain: it asks the Workload API for a token and passes it on.
 The place that must match is `bound_subject`; if the trust domain in the SPIRE configuration and the
 one in the role differ, OpenBao refuses the login with a `permission denied` that names the role.
 The example in `examples/spire-openbao/` takes the trust domain from one variable, `TRUST_DOMAIN`,
@@ -64,18 +64,18 @@ in `env.sh`.
 ## Set up SPIRE
 
 Registration of the agent's pods: a `ClusterSPIFFEID` that selects them by label and builds the ID
-from the namespace and service account ([`examples/spire-openbao/manifests/20-grauwolf-clusterspiffeid.yaml`](../../examples/spire-openbao/manifests/20-grauwolf-clusterspiffeid.yaml)):
+from the namespace and service account ([`examples/spire-openbao/manifests/20-ahornblatt-clusterspiffeid.yaml`](../../examples/spire-openbao/manifests/20-ahornblatt-clusterspiffeid.yaml)):
 
 ```yaml
 apiVersion: spire.spiffe.io/v1alpha1
 kind: ClusterSPIFFEID
 metadata:
-  name: grauwolf
+  name: ahornblatt
 spec:
   spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: grauwolf
+      app.kubernetes.io/name: ahornblatt
   namespaceSelector:
     matchLabels:
       kubernetes.io/metadata.name: agents
@@ -116,28 +116,28 @@ Four things, all in [`setup-openbao.sh`](../../examples/spire-openbao/setup-open
    ```
 3. **A role** that ties the audience and the agent's SPIFFE ID to the policy:
    ```text
-   bao write auth/jwt/role/grauwolf-agents \
+   bao write auth/jwt/role/ahornblatt-agents \
      role_type=jwt user_claim=sub \
      bound_audiences=openbao \
-     bound_subject=spiffe://agentswork.de/ns/agents/sa/grauwolf \
-     token_policies=grauwolf-agents token_ttl=1h
+     bound_subject=spiffe://agentswork.de/ns/agents/sa/ahornblatt \
+     token_policies=ahornblatt-agents token_ttl=1h
    ```
-   `bound_audiences` must equal the `audience` in grauwolf's configuration; `bound_subject` is the
+   `bound_audiences` must equal the `audience` in ahornblatt's configuration; `bound_subject` is the
    ID the `ClusterSPIFFEID` produces. Several agents that may read the same secrets can share a
    role through `bound_claims` with a glob on `sub`; separate roles and policies keep their rights
    apart.
 4. **The secret** in a KV v2 mount: `bao kv put -mount=kv agents/reviewer jira=<token>`.
 
-## Configure grauwolf
+## Configure ahornblatt
 
 Credential sources are deployment configuration, not part of the spec (the spec stays portable).
-Put a `[credentials]` section in a `grauwolf.toml` next to the spec, or in the file named by
-`GRAUWOLF_CREDENTIALS` (which wins):
+Put a `[credentials]` section in a `ahornblatt.toml` next to the spec, or in the file named by
+`AHORNBLATT_CREDENTIALS` (which wins):
 
 ```toml
 [credentials.openbao]
 address = "https://openbao.internal:8200"
-auth = { spiffe = { audience = "openbao", role = "grauwolf-agents", mount = "jwt" } }
+auth = { spiffe = { audience = "openbao", role = "ahornblatt-agents", mount = "jwt" } }
 # refresh = "5m"
 
 [credentials.variables]
@@ -161,10 +161,10 @@ Rules:
   `mcp_servers` or `agent_tools` entry or of `builtin_tools.fetch.headers`, or a name in
   `builtin_tools.command.env`. For `"Authorization": "Bearer ${MIRO_TOKEN}"` map
   `MIRO_TOKEN = "openbao:kv/agents/bot/miro#value"`. Variables that are read from the process
-  environment directly (`CARGO`, `RUSTC`, `HOME`, `PATH`, `DOCKER_CONFIG`, `GRAUWOLF_CREDENTIALS`,
+  environment directly (`CARGO`, `RUSTC`, `HOME`, `PATH`, `DOCKER_CONFIG`, `AHORNBLATT_CREDENTIALS`,
   `SPIFFE_*`, `OTEL_*`) cannot come from a source.
-- A mapped variable that neither grauwolf nor the spec tree uses fails the start with
-  `credentials: <NAME> is mapped in [credentials.variables] but neither grauwolf nor the spec uses it`
+- A mapped variable that neither ahornblatt nor the spec tree uses fails the start with
+  `credentials: <NAME> is mapped in [credentials.variables] but neither ahornblatt nor the spec uses it`
   (it would never be read, usually a typo). Generated services skip this check.
 - An agent in a cluster needs the runtime and builder image of the release that introduced this.
 - A variable that is mapped **and** set in the environment is an error: there is no silent
@@ -173,44 +173,44 @@ Rules:
   is missing, the file is gone – the start fails with a message naming the variable and the source.
   A later failed refresh keeps the previous value and reports on stderr.
 - Values never appear in errors, logs, events or spans.
-- A `grauwolf.toml` can also hold the tool policy (`[tool_packages]`); the two tables are
+- A `ahornblatt.toml` can also hold the tool policy (`[tool_packages]`); the two tables are
   independent.
 
 The sources apply everywhere configuration is read: `spec run`, `chat`, `resume`, `mcp`, `serve`
-(also its token and the chat API), and generated services (they read `GRAUWOLF_CREDENTIALS`, else a
-`grauwolf.toml` in `GRAUWOLF_DATA_DIR`). The sources need the Cargo feature `credentials` (on by
+(also its token and the chat API), and generated services (they read `AHORNBLATT_CREDENTIALS`, else a
+`ahornblatt.toml` in `AHORNBLATT_DATA_DIR`). The sources need the Cargo feature `credentials` (on by
 default); a build without it refuses a `[credentials]` section.
 
 ## Check it
 
-`grauwolf credentials check` resolves variables the way a run would and prints, one line per
+`ahornblatt credentials check` resolves variables the way a run would and prints, one line per
 variable, where each came from, never the value. Name the variables, or use `--all` for every
 variable mapped in the `[credentials]` section; the exit code is 1 if any fails:
 
 ```text
-$ grauwolf credentials check --all --config /etc/grauwolf/grauwolf.toml
+$ ahornblatt credentials check --all --config /etc/ahornblatt/ahornblatt.toml
 resolved ATLASSIAN_API_TOKEN from openbao (41 bytes)
 resolved GIT_TOKEN from openbao (30 bytes)
 ```
 
-[`manifests/30-grauwolf-job.yaml`](../../examples/spire-openbao/manifests/30-grauwolf-job.yaml)
+[`manifests/30-ahornblatt-job.yaml`](../../examples/spire-openbao/manifests/30-ahornblatt-job.yaml)
 runs exactly this in a Job. Typical failures:
 
 | Message | Cause |
 |---|---|
 | `SPIFFE_ENDPOINT_SOCKET: is not set` | The CSI volume or the variable is missing from the pod. |
-| `workload API at …: status 7: no identity issued` (`gave up after waiting 30s`) | The registration entry for the pod is missing or not synced yet. A new pod often starts before spire-controller-manager has created the entry and the SPIRE agent has synced it, so grauwolf waits up to `SPIFFE_FETCH_TIMEOUT` (default `30s`) with a growing pause; the message above appears only after that. If it persists, check the `ClusterSPIFFEID` selectors and that the pod's namespace is not in the controller-manager's `ignoreNamespaces`. |
+| `workload API at …: status 7: no identity issued` (`gave up after waiting 30s`) | The registration entry for the pod is missing or not synced yet. A new pod often starts before spire-controller-manager has created the entry and the SPIRE agent has synced it, so ahornblatt waits up to `SPIFFE_FETCH_TIMEOUT` (default `30s`) with a growing pause; the message above appears only after that. If it persists, check the `ClusterSPIFFEID` selectors and that the pod's namespace is not in the controller-manager's `ignoreNamespaces`. |
 | `login as spiffe://…: login: HTTP 400: error validating token: invalid subject (sub) claim` | The role's `bound_subject` does not match the pod's SPIFFE ID: compare namespace, service account and trust domain (the message names the ID the pod got, e.g. `spiffe://agentswork.de/ns/agents/sa/default` for a pod without its own service account). |
 | The pod is rejected (`runAsNonRoot` … cannot verify user is non-root) | The restricted Pod Security Standard needs a numeric `runAsUser` in the pod's `securityContext`; an image user given by name cannot be checked. The example Job sets `65532`. |
 | `login as spiffe://…: login: HTTP 400: … ` / `permission denied` | The role does not accept the token: audience, `bound_subject` (trust domain, namespace, service account) or the JWKS URL. |
-| `read: HTTP 403` | The policy does not allow the path: an agent's policy reads only `kv/data/agents/<name>/*`. `grauwolf-k8-ops agent check` adds a hint with the path that was tried. |
+| `read: HTTP 403` | The policy does not allow the path: an agent's policy reads only `kv/data/agents/<name>/*`. `ahornblatt-k8-ops agent check` adds a hint with the path that was tried. |
 | `credentials: X is mapped … and also set in the environment` | Remove one of the two. |
 
 ## The example
 
 [`examples/spire-openbao/`](../../examples/spire-openbao/README.md) holds the manifests and the
 script for a live check on a cluster with SPIRE and OpenBao. Nothing in it is applied for you.
-Tests of grauwolf itself run without SPIRE and OpenBao: tokens are made at test time and OpenBao is
+Tests of ahornblatt itself run without SPIRE and OpenBao: tokens are made at test time and OpenBao is
 mocked over HTTP.
 
 ## Limits of this stage

@@ -1,11 +1,11 @@
 # 11 Code generation
 
-Up to now grauwolf has **interpreted** your specs: `spec run`, `spec chat` and `spec serve` read
+Up to now ahornblatt has **interpreted** your specs: `spec run`, `spec chat` and `spec serve` read
 the JSON file and execute it. Two commands go one step further:
 
-- `grauwolf spec generate` turns a spec into a standalone **Rust crate** (a Rust package) that you
+- `ahornblatt spec generate` turns a spec into a standalone **Rust crate** (a Rust package) that you
   can build into your own programs – type-checked by the compiler, with ready-built tools.
-- `grauwolf spec create` goes the other way: an LLM writes a valid spec for you from a description
+- `ahornblatt spec create` goes the other way: an LLM writes a valid spec for you from a description
   in words.
 
 Both commands need the Rust toolchain (like the tool build in [chapter 3](03-tools.md)).
@@ -38,7 +38,7 @@ The example is an agent with its own tool
 ```
 
 ```bash
-grauwolf spec generate docs/user-guide/examples/11-word-counter.json --out word_counter
+ahornblatt spec generate docs/user-guide/examples/11-word-counter.json --out word_counter
 ```
 
 Output, roughly:
@@ -52,7 +52,7 @@ then writes:
 
 ```text
 word_counter/
-├── Cargo.toml              package "word_counter" (the name of the spec) with the grauwolf crates
+├── Cargo.toml              package "word_counter" (the name of the spec) with the ahornblatt crates
 ├── src/lib.rs              the agent as Rust code
 └── tools/count_words.wasm  the built tool, embedded into the crate
 ```
@@ -79,7 +79,7 @@ tools. How to use the crate from Rust is shown in the
 ### Everything in one place: feature `app`
 
 If you do not want to wire anything up yourself, enable the crate's Cargo feature `app`. Then you
-get `run_app(base_dir, input)`, which sets everything up itself like `grauwolf spec run`: providers
+get `run_app(base_dir, input)`, which sets everything up itself like `ahornblatt spec run`: providers
 and keys from the environment (`OLLAMA_HOST`, `ANTHROPIC_API_KEY`, …), MCP servers, knowledge,
 built-in tools, sub-agents and long-term memory. Paths from the spec (e.g. `root`, `sources`,
 `store`) are relative to `base_dir`.
@@ -100,13 +100,13 @@ observers, a price table), `RunOptions` to a single run (the user, the features 
 everything else a run of `spec run` can have, see below):
 
 ```rust
-use grauwolf::config::ProcessEnv;
-use grauwolf::provisioning::ProvisionOptions;
+use ahornblatt::config::ProcessEnv;
+use ahornblatt::provisioning::ProvisionOptions;
 
 let provision = ProvisionOptions::new(Arc::new(ProcessEnv));
-let run = grauwolf::app::RunOptions {
+let run = ahornblatt::app::RunOptions {
     user: Some("anna".into()),
-    features: vec![Arc::new(grauwolf::features::JsonlEventLog::new(std::io::stderr()))],
+    features: vec![Arc::new(ahornblatt::features::JsonlEventLog::new(std::io::stderr()))],
     ..Default::default()
 };
 let answer = word_counter::run_app_with(Path::new("."), "What do you know about me?".into(), provision, run).await?;
@@ -140,7 +140,7 @@ for your own entry points). Tools that need approval are `self_tools.tool` with 
 gates the calls like `spec run`.
 
 Costs come from a price table, the same file as `--prices` ([chapter 2](02-models.md)): set
-`GRAUWOLF_PRICES` to its path (relative to the base directory) or hand it in with
+`AHORNBLATT_PRICES` to its path (relative to the base directory) or hand it in with
 `ProvisionOptions::with_prices`. Then `agent_completed` carries `cost` and `limits.max_cost` works;
 a spec with `limits.max_cost` and no price table fails in `provision`, before the first run.
 
@@ -148,21 +148,21 @@ This is what a generated service does. `AppOptions` no longer exists: its `user`
 now `RunOptions`, its `decider`, `mcp_tools_observer` and `agent_features` belong to
 `ProvisionOptions` (`with_decider`, `with_mcp_tools_observer`, `with_agent_features`).
 
-Without `app`, the crate stays lean and does not depend on the grauwolf facade.
+Without `app`, the crate stays lean and does not depend on the ahornblatt facade.
 
 The file is generated – better change the spec and generate again.
 
 ### As an HTTP service: `--service`
 
 With `--service`, the crate additionally gets a Cargo feature `service` and the binary `agent`
-(`src/main.rs`), which serves the agent like `grauwolf spec serve`: `/run`, `/run/stream`,
+(`src/main.rs`), which serves the agent like `ahornblatt spec serve`: `/run`, `/run/stream`,
 `/health`, A2A (agent card and `/a2a`) and MCP (`/mcp`). The binary is only built with the
 feature:
 
 ```bash
-grauwolf spec generate examples/specs/echo.json --out echo --service --check
+ahornblatt spec generate examples/specs/echo.json --out echo --service --check
 cargo build --release --features service --manifest-path echo/Cargo.toml
-OLLAMA_HOST=http://localhost:11434 GRAUWOLF_ALLOW_ANONYMOUS=true echo/target/release/agent
+OLLAMA_HOST=http://localhost:11434 AHORNBLATT_ALLOW_ANONYMOUS=true echo/target/release/agent
 ```
 
 The binary is named `agent` for every spec, so that images do not need to know the spec's name.
@@ -171,28 +171,28 @@ Everything is configured through the environment:
 | Variable | Meaning | Default |
 |---|---|---|
 | `SERVER_PORT` | Port of the service (bound to `0.0.0.0`) | `8080` |
-| `GRAUWOLF_SERVER_TOKEN` | Shared token (`Authorization: Bearer …`) | – |
-| `GRAUWOLF_USERS_FILE` | User tokens as for `spec serve --users` | – |
-| `GRAUWOLF_ALLOW_ANONYMOUS` | `true` allows access without any token; otherwise the service refuses to start without a token or users file | – |
-| `GRAUWOLF_DATA_DIR` | Directory against which the spec's paths (`knowledge`, memory `store`, `builtin_tools.root`, tool cache) are resolved | working directory |
-| `GRAUWOLF_CONVERSATIONS_DIR` | Directory (relative to `GRAUWOLF_DATA_DIR`) in which the conversations (`conversation_id`) are kept, one file each, so they survive a restart; as `spec serve --conversations-dir` | in memory |
-| `GRAUWOLF_CONVERSATIONS_DB` | Database URL for the conversations (`sqlite://chats.db`, `postgres://…`), as `spec serve --conversations-db`; the URL is never printed. Needs the facade feature `sql` (included with `--full-facade`); without it the service refuses to start. Setting both conversation variables is a start-up error | in memory |
+| `AHORNBLATT_SERVER_TOKEN` | Shared token (`Authorization: Bearer …`) | – |
+| `AHORNBLATT_USERS_FILE` | User tokens as for `spec serve --users` | – |
+| `AHORNBLATT_ALLOW_ANONYMOUS` | `true` allows access without any token; otherwise the service refuses to start without a token or users file | – |
+| `AHORNBLATT_DATA_DIR` | Directory against which the spec's paths (`knowledge`, memory `store`, `builtin_tools.root`, tool cache) are resolved | working directory |
+| `AHORNBLATT_CONVERSATIONS_DIR` | Directory (relative to `AHORNBLATT_DATA_DIR`) in which the conversations (`conversation_id`) are kept, one file each, so they survive a restart; as `spec serve --conversations-dir` | in memory |
+| `AHORNBLATT_CONVERSATIONS_DB` | Database URL for the conversations (`sqlite://chats.db`, `postgres://…`), as `spec serve --conversations-db`; the URL is never printed. Needs the facade feature `sql` (included with `--full-facade`); without it the service refuses to start. Setting both conversation variables is a start-up error | in memory |
 | `A2A_PORT` | A2A also on this port (it is always on the main port as well) | – |
 | `A2A_BASE_PATH` | Path prefix of the A2A routes on that port, e.g. `/agents`; the card is then at `/agents/.well-known/agent-card.json` | none |
-| `GRAUWOLF_CHAT_API` | `1` or `true` also serves `POST /api/chat` and `GET /api/signature` ([chapter 9](09-operations.md#the-chat-api-apichat-and-apisignature)); with `AGENT_SIGNATURE_PATH` or `agent-signature.json` and `agent-names.json` in `GRAUWOLF_DATA_DIR`; `--dockerfile` copies those two files next to the spec into `app/` | – |
-| `GRAUWOLF_OTEL`, `GRAUWOLF_OTEL_CONTENT` | `1` or `true` exports the spans of every run via OTLP/HTTP, as `spec serve --otel` (target from `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`, service name from `OTEL_SERVICE_NAME`, default `grauwolf`), and continues an incoming `traceparent` ([chapter 9](09-operations.md#opentelemetry)); `GRAUWOLF_OTEL_CONTENT` also records contents. Any other value is a start-up error naming the variable. `--service` crates include the facade feature `otel` (about 19 more crates, which the builder image already compiles) | off |
-| `GRAUWOLF_EVENTS` | `1` or `true` writes every event of every run, also of its sub-agents, as one JSON line to stderr, as `spec serve --events` ([chapter 9](09-operations.md#events-as-json-lines)); `agent deploy --events` sets it in a cluster ([chapter 13](13-setting-up-a-cluster.md#events-in-the-pod-log)). Any other value than `0`/`false`/empty is a start-up error naming the variable | off |
-| `GRAUWOLF_PUBLIC_URL`, `GRAUWOLF_A2A_PUBLIC_URL` | Public URLs for the agent cards | `http://localhost:<port>` |
+| `AHORNBLATT_CHAT_API` | `1` or `true` also serves `POST /api/chat` and `GET /api/signature` ([chapter 9](09-operations.md#the-chat-api-apichat-and-apisignature)); with `AGENT_SIGNATURE_PATH` or `agent-signature.json` and `agent-names.json` in `AHORNBLATT_DATA_DIR`; `--dockerfile` copies those two files next to the spec into `app/` | – |
+| `AHORNBLATT_OTEL`, `AHORNBLATT_OTEL_CONTENT` | `1` or `true` exports the spans of every run via OTLP/HTTP, as `spec serve --otel` (target from `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`, service name from `OTEL_SERVICE_NAME`, default `ahornblatt`), and continues an incoming `traceparent` ([chapter 9](09-operations.md#opentelemetry)); `AHORNBLATT_OTEL_CONTENT` also records contents. Any other value is a start-up error naming the variable. `--service` crates include the facade feature `otel` (about 19 more crates, which the builder image already compiles) | off |
+| `AHORNBLATT_EVENTS` | `1` or `true` writes every event of every run, also of its sub-agents, as one JSON line to stderr, as `spec serve --events` ([chapter 9](09-operations.md#events-as-json-lines)); `agent deploy --events` sets it in a cluster ([chapter 13](13-setting-up-a-cluster.md#events-in-the-pod-log)). Any other value than `0`/`false`/empty is a start-up error naming the variable | off |
+| `AHORNBLATT_PUBLIC_URL`, `AHORNBLATT_A2A_PUBLIC_URL` | Public URLs for the agent cards | `http://localhost:<port>` |
 
 Providers and their keys come from the usual variables (`OLLAMA_HOST`, `OPENAI_API_KEY`, …). On
 SIGTERM or SIGINT the service stops accepting connections and finishes running requests.
 
 A generated service behaves like `spec serve`: the user (`user_id` or user token → that user's
 long-term memory and key-value store; every user has their own), conversations (`conversation_id`, kept
-in memory of the process unless `GRAUWOLF_CONVERSATIONS_DIR` or `GRAUWOLF_CONVERSATIONS_DB` is set), attachments, the events and text deltas of a run on `/run/stream` and
+in memory of the process unless `AHORNBLATT_CONVERSATIONS_DIR` or `AHORNBLATT_CONVERSATIONS_DB` is set), attachments, the events and text deltas of a run on `/run/stream` and
 approvals (`event: approval` and `POST /approvals/{id}`, [chapter 9](09-operations.md)) all reach the
 run. `/run`, A2A and MCP have no back channel, so tools that need approval are refused there. Costs
-need `GRAUWOLF_PRICES`. How to run it in a container is described in
+need `AHORNBLATT_PRICES`. How to run it in a container is described in
 [chapter 9](09-operations.md#container-images).
 
 ### Identical dependencies: `--full-facade`
@@ -206,18 +206,18 @@ image, [chapter 9](09-operations.md#container-images)). The price is a longer fi
 ### A Dockerfile for the builder image: `--dockerfile`
 
 ```bash
-grauwolf spec generate spec.json --service --dockerfile --out agent
+ahornblatt spec generate spec.json --service --dockerfile --out agent
 docker build --network none agent          # or kaniko
 ```
 
-`--dockerfile` implies `--service` and `--full-facade`, and takes the grauwolf crates from
-`/opt/grauwolf/crates`, where the [builder image](09-operations.md#container-images) keeps them
-(give `--grauwolf-crates` to use a different directory). It writes next to the crate:
+`--dockerfile` implies `--service` and `--full-facade`, and takes the ahornblatt crates from
+`/opt/ahornblatt/crates`, where the [builder image](09-operations.md#container-images) keeps them
+(give `--ahornblatt-crates` to use a different directory). It writes next to the crate:
 
-- `Dockerfile`: builds `FROM ghcr.io/agentsw0rk/grauwolf-builder:<version of the CLI>` (change it
+- `Dockerfile`: builds `FROM ghcr.io/agentsw0rk/ahornblatt-builder:<version of the CLI>` (change it
   with `--builder-image`). The first build step is a **version guard**: the builder image's
-  `GRAUWOLF_VERSION` must equal the version of the CLI that generated the crate, otherwise the build
-  fails with `crate generated by grauwolf X, builder is Y - regenerate with grauwolf Y or pass
+  `AHORNBLATT_VERSION` must equal the version of the CLI that generated the crate, otherwise the build
+  fails with `crate generated by ahornblatt X, builder is Y - regenerate with ahornblatt Y or pass
   --builder-image with --allow-builder-mismatch`. For a deliberate other builder image give
   `--allow-builder-mismatch`: the guard is left out. The build then runs
   `cargo build --release --offline --features service`, so it compiles
@@ -228,13 +228,13 @@ docker build --network none agent          # or kaniko
 - `app/`: the files the service reads at run time, copied from the spec's directory with their
   relative paths: knowledge sources and index, the memory store, the root of the file tools, and
   the specs of local sub-agents with their own files. It becomes `/app` in the image, the working
-  directory and `GRAUWOLF_DATA_DIR`. Paths outside the spec's directory are not copied. Sub-agents
+  directory and `AHORNBLATT_DATA_DIR`. Paths outside the spec's directory are not copied. Sub-agents
   run **offline**: `spec generate` resolves the whole [agent tree](08-external-tools-and-agents.md#agents-as-tools-agent_tools)
   and `app/` also holds what they need – the built code of their tools and the tool packages they
-  use in `app/.grauwolf/tools/` and the `grauwolf.lock` of the tree – and the service loads them
+  use in `app/.ahornblatt/tools/` and the `ahornblatt.lock` of the tree – and the service loads them
   with `--locked`, from that cache, with no network, no toolchain and no git. The tool policy is
   applied when the image is built.
-- `app/egress.json`: every destination of the agent tree, as `grauwolf spec egress --format json`
+- `app/egress.json`: every destination of the agent tree, as `ahornblatt spec egress --format json`
   prints it (run and build phase, told apart by `phase`; `any_port` marks a `fetch` host inside the cluster without a fixed port; the OTLP endpoint is not in it). A
   deployment derives its network rules from it, see
   [limiting egress](13-setting-up-a-cluster.md#limiting-what-an-agent-may-reach-egress).
@@ -245,11 +245,11 @@ image (it contains the CLI, the toolchain and the vendored dependencies), so tha
 offline as well:
 
 ```bash
-docker run --rm -v "$PWD:/work" -w /work ghcr.io/agentsw0rk/grauwolf-builder:<version> \
-  grauwolf spec generate spec.json --dockerfile --out agent
+docker run --rm -v "$PWD:/work" -w /work ghcr.io/agentsw0rk/ahornblatt-builder:<version> \
+  ahornblatt spec generate spec.json --dockerfile --out agent
 ```
 
-### A project per harness: `grauwolf harness generate`
+### A project per harness: `ahornblatt harness generate`
 
 A **harness** says how an agent tree is packaged as one deployable project
 ([ADR-0128](../adr/0128-harness.md)). It is a file of its own, `<name>.harness.json`, next to
@@ -266,9 +266,9 @@ the specs – the spec says what the agent does, the harness how it is shipped:
 - `spec`: the root spec, relative to the harness file. Its local sub-agents belong to the same
   project.
 - `image`, `port`, `env` (optional): how the project runs in Kubernetes – read by
-  [`grauwolf-k8-ops agent deploy --harness`](13-setting-up-a-cluster.md#from-a-harness-file---harness).
+  [`ahornblatt-k8-ops agent deploy --harness`](13-setting-up-a-cluster.md#from-a-harness-file---harness).
   Without `port` the service listens on 8080. Without `image` the default is
-  `<registry>/<name>:<grauwolf version>` when the nearest `grauwolf.toml` above the harness file
+  `<registry>/<name>:<ahornblatt version>` when the nearest `ahornblatt.toml` above the harness file
   names a registry:
 
   ```toml
@@ -294,11 +294,11 @@ the specs – the spec says what the agent does, the harness how it is shipped:
   applies. Secrets have no field: they come from OpenBao.
 
   Build and push the project under that name (`docker build build/bot -t
-  ghcr.io/agentsw0rk/bot:<version>`). A rebuilt image of the same grauwolf version keeps its name, so
+  ghcr.io/agentsw0rk/bot:<version>`). A rebuilt image of the same ahornblatt version keeps its name, so
   `agent deploy` does not restart the pod; give a new build an `image` with a tag of its own.
 
 ```bash
-grauwolf harness generate harnesses/support-bot.harness.json   # writes build/support-bot/
+ahornblatt harness generate harnesses/support-bot.harness.json   # writes build/support-bot/
 docker build --network none build/support-bot
 ```
 
@@ -310,7 +310,7 @@ side by side. Errors in the harness file name the file and the field, for exampl
 `support-bot.harness.json:/name: must be a DNS label …`. The [build options](reference-cli.md#build-options)
 are the same as for `spec generate`.
 
-### Tool code as sources: `--tool-sources` and `grauwolf tools build`
+### Tool code as sources: `--tool-sources` and `ahornblatt tools build`
 
 With `--tool-sources`, `spec generate` compiles nothing and needs no Rust toolchain. A crate whose
 spec has tools gets, besides the library:
@@ -326,14 +326,14 @@ spec has tools gets, besides the library:
   manifest (tools have none); generated crates run these modules in the sandbox like tools, so
   they behave exactly like the interpreter;
 - `build.rs` (standard library only): stops `cargo build` with the message
-  `tool modules missing: tools/add.wasm - run \`grauwolf tools build .\` in this directory first`
+  `tool modules missing: tools/add.wasm - run \`ahornblatt tools build .\` in this directory first`
   while a module is missing.
 
 The generated library still embeds `tools/<name>.wasm`; the files do not exist yet. Build them:
 
 ```bash
-grauwolf spec generate spec.json --tool-sources --service --out agent
-grauwolf tools build agent
+ahornblatt spec generate spec.json --tool-sources --service --out agent
+ahornblatt tools build agent
 cargo build --manifest-path agent/Cargo.toml --features service
 ```
 
@@ -363,11 +363,11 @@ tools such as AgentWeaver can map to the tool node:
 compiler gives no position in the tool code.
 
 With `--dockerfile`, the `Dockerfile` copies `tools/` first and runs
-`grauwolf tools build . --cache /tmp/tool-cache` in a layer of its own, then copies the rest of the
+`ahornblatt tools build . --cache /tmp/tool-cache` in a layer of its own, then copies the rest of the
 crate and runs the offline `cargo build`. While the tools do not change, the layer is reused:
 
 ```bash
-grauwolf spec generate spec.json --tool-sources --dockerfile --out agent
+ahornblatt spec generate spec.json --tool-sources --dockerfile --out agent
 docker build --network none agent          # or kaniko
 ```
 
@@ -377,12 +377,12 @@ spec's `tool_packages` are refused: OCI packages carry built modules, so generat
 
 ### Checking with `--check`
 
-With `--check`, grauwolf then runs `cargo check` for the crate – with feature `app`, so that
+With `--check`, ahornblatt then runs `cargo check` for the crate – with feature `app`, so that
 `run_app` is checked as well (with `--service`: with feature `service`, which includes `app`, so
 that `src/main.rs` is checked too):
 
 ```bash
-grauwolf spec generate docs/user-guide/examples/11-word-counter.json --out word_counter --check
+ahornblatt spec generate docs/user-guide/examples/11-word-counter.json --out word_counter --check
 ```
 
 Roughly:
@@ -392,29 +392,29 @@ docs/user-guide/examples/11-word-counter.json: crate written to word_counter
 docs/user-guide/examples/11-word-counter.json: cargo check (with feature app): no errors
 ```
 
-If the compiler finds errors, grauwolf lists each one with file, line and column in the generated
+If the compiler finds errors, ahornblatt lists each one with file, line and column in the generated
 crate, e.g.
 `docs/user-guide/examples/11-word-counter.json: word_counter/src/lib.rs:12:5: error: …`, and exits with exit
 code 1. Which `cargo` is called is determined by the environment variable `CARGO` (default:
 `cargo`).
 
-### Where do the grauwolf crates come from?
+### Where do the ahornblatt crates come from?
 
-The generated `Cargo.toml` refers to the crates of a grauwolf checkout by path:
+The generated `Cargo.toml` refers to the crates of a ahornblatt checkout by path:
 
 ```toml
 [dependencies]
-grauwolf-agents = { path = "/home/you/grauwolf/crates/domain/grauwolf-agents" }
-grauwolf-graph = { path = "/home/you/grauwolf/crates/domain/grauwolf-graph" }
+ahornblatt-agents = { path = "/home/you/ahornblatt/crates/domain/ahornblatt-agents" }
+ahornblatt-graph = { path = "/home/you/ahornblatt/crates/domain/ahornblatt-graph" }
 # …
 ```
 
-The default is the checkout your `grauwolf` CLI was built from. You choose a different one with
-`--grauwolf-crates` – you pass its `crates/` directory:
+The default is the checkout your `ahornblatt` CLI was built from. You choose a different one with
+`--ahornblatt-crates` – you pass its `crates/` directory:
 
 ```bash
-grauwolf spec generate docs/user-guide/examples/11-word-counter.json --out word_counter \
-  --grauwolf-crates /opt/grauwolf/crates
+ahornblatt spec generate docs/user-guide/examples/11-word-counter.json --out word_counter \
+  --ahornblatt-crates /opt/ahornblatt/crates
 ```
 
 So the crate works wherever this checkout is located at the same path.
@@ -422,7 +422,7 @@ So the crate works wherever this checkout is located at the same path.
 ### Building tools: `--cache` and `--build-wrapper`
 
 As with all commands that build tool code, you set the cache directory with `--cache` (default
-`.grauwolf/tools`) and a wrapper around `cargo` with `--build-wrapper` (see
+`.ahornblatt/tools`) and a wrapper around `cargo` with `--build-wrapper` (see
 [chapter 10](10-self-made-tools.md#security)). A compile error in the tool code aborts and points
 to the location in the spec, for example like this:
 
@@ -449,7 +449,7 @@ Some capabilities need the interpreter's runtime. For them, `generate` rejects t
 The message looks like this:
 
 ```text
-docs/user-guide/examples/10-tool-builder.json: 'self_tools' is not yet supported by the generator – run the spec with `grauwolf spec run`
+docs/user-guide/examples/10-tool-builder.json: 'self_tools' is not yet supported by the generator – run the spec with `ahornblatt spec run`
 ```
 
 In addition, named types must be mappable to Rust: every type is an object
@@ -469,11 +469,11 @@ conversation stores of the CLI you set up in your own program (or use `spec run`
 
 ## Letting the LLM write specs
 
-`grauwolf spec create` uses the **builder agent**: it receives your requirement, the JSON
+`ahornblatt spec create` uses the **builder agent**: it receives your requirement, the JSON
 Schema of the spec format and all node kinds and conditions, writes a spec and checks it itself.
 
 ```bash
-grauwolf spec create "An agent that converts temperatures from Celsius to Fahrenheit and uses a tool for it." \
+ahornblatt spec create "An agent that converts temperatures from Celsius to Fahrenheit and uses a tool for it." \
   --model ollama:qwen3.5:9b --out temperature.json
 ```
 
@@ -486,12 +486,12 @@ temperature.json: spec 'temperature_converter' created (1 repair)
 This is how the builder works:
 
 1. The LLM writes a draft – via structured output, so always syntactically valid JSON.
-2. grauwolf loads and validates it. If the spec is valid, its tool code is compiled as well (with
+2. ahornblatt loads and validates it. If the spec is valid, its tool code is compiled as well (with
    `--cache` and `--build-wrapper` as with `spec build`).
 3. Every problem goes back to the LLM with a JSON Pointer, e.g.
    `/tools/0/code: line 2, column 9: error: …` or `/graph/edges/3/to: unknown node 'answer'`.
    The LLM repairs it, and it goes back to step 2.
-4. If everything is fine, grauwolf writes the spec to `--out` (missing directories are created).
+4. If everything is fine, ahornblatt writes the spec to `--out` (missing directories are created).
 
 | Option | Meaning |
 |---|---|
@@ -501,7 +501,7 @@ This is how the builder works:
 | `--cache`, `--build-wrapper` | as with the tool build |
 
 The provider's credentials come from the environment as always ([chapter 2](02-models.md)). If
-the colon in `--model` is missing, grauwolf reports:
+the colon in `--model` is missing, ahornblatt reports:
 
 ```text
 --model expects <provider>:<model>, e.g. ollama:qwen3.5:9b, got: qwen3.5
@@ -519,15 +519,15 @@ A generated spec is a starting point, not a finished product: read it, check it 
 
 ## Key points
 
-- `grauwolf spec generate <spec> --out <directory>` creates a Rust crate with `graph()`, `run()`
+- `ahornblatt spec generate <spec> --out <directory>` creates a Rust crate with `graph()`, `run()`
   and the ready-built tools; `--check` checks it with `cargo check`.
 - `--service` adds the HTTP service binary `agent` behind the Cargo feature `service`, configured
-  through environment variables (`SERVER_PORT`, `GRAUWOLF_SERVER_TOKEN`, `A2A_PORT`, …).
-- `--grauwolf-crates` chooses the grauwolf checkout the crate refers to.
+  through environment variables (`SERVER_PORT`, `AHORNBLATT_SERVER_TOKEN`, `A2A_PORT`, …).
+- `--ahornblatt-crates` chooses the ahornblatt checkout the crate refers to.
 - `tools_dir` and `self_tools` cannot be generated; automatic memory can
   (`run_with_memory`). Named types must be mappable to Rust; their fields are `string`, `integer`,
   `number`, `boolean` or `array`.
-- `grauwolf spec create "<requirement>" --model <provider>:<model> --out <file>` lets an LLM write
+- `ahornblatt spec create "<requirement>" --model <provider>:<model> --out <file>` lets an LLM write
   and repair a valid spec (`--max-repairs`, default 3).
 
 Continue with the [CLI reference](reference-cli.md) and the [spec reference](reference-spec.md).

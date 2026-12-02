@@ -1,0 +1,62 @@
+[package]
+name = "ahornblatt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["macros", "ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "atlassian", "sql", "pgvector", "otel", "a2a", "systemone", "service", "packages", "credentials"]
+ollama = ["dep:ahornblatt-ollama", "ahornblatt-host/ollama", "ahornblatt-server/ollama"]
+openai = ["dep:ahornblatt-openai", "ahornblatt-host/openai"]
+anthropic = ["dep:ahornblatt-anthropic", "ahornblatt-host/anthropic"]
+gemini = ["dep:ahornblatt-gemini", "ahornblatt-host/gemini"]
+bedrock = ["dep:ahornblatt-bedrock", "ahornblatt-host/bedrock"]
+sandbox = ["dep:ahornblatt-sandbox", "ahornblatt-host/sandbox"]
+credentials = ["ahornblatt-host/credentials"]
+packages = ["sandbox", "dep:ahornblatt-toolpkg", "ahornblatt-host/packages"]
+mcp = ["ahornblatt-host/mcp"]
+builtin = ["ahornblatt-host/builtin"]
+git = ["ahornblatt-host/git"]
+fetch = ["ahornblatt-host/fetch"]
+command = ["ahornblatt-host/command"]
+atlassian = ["ahornblatt-host/atlassian"]
+sql = ["ahornblatt-host/sql", "ahornblatt-server/sql"]
+pgvector = ["ahornblatt-host/pgvector"]
+a2a = ["ahornblatt-host/a2a"]
+systemone = ["ahornblatt-host/systemone"]
+service = ["mcp", "ahornblatt-server/service"]
+macros = ["dep:ahornblatt-macros"]
+otel = ["ahornblatt-host/otel", "ahornblatt-server/otel"]
+
+[dependencies]
+ahornblatt-agents.workspace = true
+ahornblatt-builder-agent.workspace = true
+ahornblatt-anthropic = { workspace = true, optional = true }
+ahornblatt-gemini = { workspace = true, optional = true }
+ahornblatt-bedrock = { workspace = true, optional = true }
+ahornblatt-graph.workspace = true
+ahornblatt-host.workspace = true
+ahornblatt-interpreter.workspace = true
+ahornblatt-llm.workspace = true
+ahornblatt-macros = { workspace = true, optional = true }
+ahornblatt-ollama = { workspace = true, optional = true }
+ahornblatt-openai = { workspace = true, optional = true }
+ahornblatt-prompt.workspace = true
+ahornblatt-server.workspace = true
+ahornblatt-rag.workspace = true
+ahornblatt-sandbox = { workspace = true, optional = true }
+ahornblatt-spec.workspace = true
+ahornblatt-toolbuild.workspace = true
+ahornblatt-toolpkg = { workspace = true, optional = true }
+ahornblatt-tools.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+# Integration tests that need optional features: skipped in builds without them
+# (feature matrix of `cargo xtask check --full`, ADR-0108).
+[[test]]
+name = "macros"
+required-features = ["macros"]

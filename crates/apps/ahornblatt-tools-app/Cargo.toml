@@ -1,0 +1,32 @@
+[package]
+name = "ahornblatt-tools-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "ahornblatt_tools_app"
+path = "src/lib.rs"
+
+# The program is called `ahornblatt-tools` (ADR-0118); the package has another name because the
+# domain crate `ahornblatt-tools` (tool contract) holds that one.
+[[bin]]
+name = "ahornblatt-tools"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+ahornblatt-agent-tree = { workspace = true, features = ["packages"] }
+ahornblatt-config.workspace = true
+ahornblatt-spec.workspace = true
+ahornblatt-toolbuild.workspace = true
+ahornblatt-toolpkg.workspace = true
+ahornblatt-tools.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[dev-dependencies]
+ahornblatt-git = { workspace = true, features = ["test-git-server"] }
+ahornblatt-toolpkg = { workspace = true, features = ["test-registry"] }
+tokio.workspace = true

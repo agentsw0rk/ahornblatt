@@ -8,7 +8,7 @@
 
 ## Decision
 - `InterpretedAgent::run_checkpointed_with(input, store, run_id, extras)` and `resume_with(store, run_id, extras)` take `RunExtras` like `run_with`: `tools`, `approver`, `memory`, `feature`, `frame_sink`. `run_checkpointed`/`resume` are short forms without extras. A conversation (`conversation`) combined with checkpoints remains an error (`InterpreterError::CheckpointConversation`), as in the CLI.
-- Automatic memory: `auto_recall` at the start (the retrieved facts then stand in the history, and thus in the checkpoint); for `auto_remember`, the run stores its input in the agent storage under `grauwolf.run_input`, so that a resumed run can also store facts after success.
+- Automatic memory: `auto_recall` at the start (the retrieved facts then stand in the history, and thus in the checkpoint); for `auto_remember`, the run stores its input in the agent storage under `ahornblatt.run_input`, so that a resumed run can also store facts after success.
 - Self-built tools: `ToolShelf` remembers the definition (`NewTool`, serializable) of each built tool; `ContextSnapshot` gets `self_tools: Vec<NewTool>` (missing in older checkpoints). `resume_with` rebuilds them via the factory (build cache) and puts them on the shelf before resuming; an error there aborts the resume.
 - CLI: `spec run --run-id` and `spec resume` pass the tools directory, memory (the `--user` scope or the shared scope) and the console approver.
 

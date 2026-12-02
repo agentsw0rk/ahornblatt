@@ -7,7 +7,7 @@
 The MCP client speaks stdio (ADR-0036) and Streamable HTTP (ADR-0051, protocol 2025-06-18).
 Streamable HTTP replaced the older **HTTP+SSE transport of protocol version 2024-11-05**, but
 servers that only speak the old transport are still in use, and AgentWeaver's `mcp-server` can be
-configured with the transport `sse`. To attach such servers (F14.20), grauwolf needs a client for
+configured with the transport `sse`. To attach such servers (F14.20), ahornblatt needs a client for
 the old transport; a server side is not needed.
 
 ## Decision
@@ -42,12 +42,12 @@ the old transport; a server side is not needed.
   - Timeouts as for Streamable HTTP (ADR-0065): connection `CONNECT_TIMEOUT`, per request
     `DEFAULT_READ_TIMEOUT` (`connect_sse_with_read_timeout`). The idle event stream itself is not
     subject to the read timeout.
-- **Code:** in `grauwolf-mcp` next to the Streamable HTTP client as a third `Transport`
+- **Code:** in `ahornblatt-mcp` next to the Streamable HTTP client as a third `Transport`
   (`McpClient::connect_sse(url, headers)`); handshake and all MCP methods are shared, plain
   `reqwest` without a new dependency. Host, interpreter, generated code, `mcp_tools_observer` and
   `resources: true` work unchanged through the client API.
 - **Tests without network:** a test server for the 2024-11-05 transport
-  (`grauwolf_mcp::testing::SseTestServer`, feature `test-sse-server`, axum) and the example
+  (`ahornblatt_mcp::testing::SseTestServer`, feature `test-sse-server`, axum) and the example
   `serve_sse_mcp` that serves a small SSE MCP server (tool `reverse`) for live checks.
 
 ## Considered
@@ -65,10 +65,10 @@ the old transport; a server side is not needed.
 - Server-initiated requests (sampling, roots) stay unsupported on all transports.
 
 ## Live check (2026-11-13)
-`cargo run -p grauwolf-mcp --features test-sse-server --example serve_sse_mcp` (127.0.0.1:8931)
+`cargo run -p ahornblatt-mcp --features test-sse-server --example serve_sse_mcp` (127.0.0.1:8931)
 together with `docs/user-guide/examples/08-mcp-sse.json` (`transport: "sse"`, tool `reverse`),
 model `qwen3.5:9b` on Ollama (`OLLAMA_HOST=http://host.docker.internal:11434`,
-`OLLAMA_THINK=false`): `grauwolf spec run … "Reverse the text 'grauwolf'."` – the model called
-`reverse` with `{"text":"grauwolf"}` (events `tool_call_starting`, `tool_call_completed` with
+`OLLAMA_THINK=false`): `ahornblatt spec run … "Reverse the text 'ahornblatt'."` – the model called
+`reverse` with `{"text":"ahornblatt"}` (events `tool_call_starting`, `tool_call_completed` with
 `flowuarg`) and answered `flowuarg`. The server was a local test server, not a third-party one;
 a real HTTP+SSE server has not been tried.

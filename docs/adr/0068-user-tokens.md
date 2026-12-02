@@ -4,11 +4,11 @@
 - **Date:** 2026-11-08
 
 ## Context
-`spec serve` knows a shared token (`GRAUWOLF_SERVER_TOKEN`, ADR-0053). Long-term memory (ADR-0059), conversations (ADR-0060) and approvals (ADR-0061) depend on the `user_id` in the request body, which the service trusts. Anyone who knows the shared token can impersonate any user. For clients that use end users directly (e.g., a web interface), the service must determine the user itself.
+`spec serve` knows a shared token (`AHORNBLATT_SERVER_TOKEN`, ADR-0053). Long-term memory (ADR-0059), conversations (ADR-0060) and approvals (ADR-0061) depend on the `user_id` in the request body, which the service trusts. Anyone who knows the shared token can impersonate any user. For clients that use end users directly (e.g., a web interface), the service must determine the user itself.
 
 ## Decision
 - User file (JSON): `{ "<user>": "sha256:<hex>" }`; only the SHA-256 hash of the token is stored. Tokens are 128 bits of randomness (`gw_` plus 32 hex characters); at this entropy, an unsalted hash is sufficient.
-- `grauwolf token <user>` generates a token and prints the token and the line for the file.
+- `ahornblatt token <user>` generates a token and prints the token and the line for the file.
 - `spec serve --users <file>`: a request with `Authorization: Bearer <user-token>` runs as this user; the `user_id` is set from it. A differing `user_id` in the body (also with `POST /approvals/{id}`) yields `403`. An unknown token yields `401`.
 - The shared token remains the token of a trusted backend and may specify any `user_id`.
 - Comparison in constant time via the hashes; `/health` and `/.well-known/…` remain open.

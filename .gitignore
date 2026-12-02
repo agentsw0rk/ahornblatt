@@ -2,8 +2,8 @@
 **/*.rs.bk
 # Local reference checkouts (not part of this project)
 /koog/
-# Default cache of `grauwolf spec build`
-/.grauwolf/
+# Default cache of `ahornblatt spec build`
+/.ahornblatt/
 
 # The owner's local studio workspace folder
 /workspace/

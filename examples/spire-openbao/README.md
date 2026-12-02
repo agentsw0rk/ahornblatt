@@ -1,4 +1,4 @@
-# SPIRE and OpenBao with grauwolf: live check
+# SPIRE and OpenBao with ahornblatt: live check
 
 Manifests and a script to try [credentials from OpenBao with SPIFFE](../../docs/user-guide/12-credentials-from-openbao.md)
 on a cluster that runs SPIRE (with spire-controller-manager and the SPIFFE CSI driver) and OpenBao.
@@ -7,10 +7,10 @@ talks to OpenBao with the token you give it.
 
 | File | What it is |
 |---|---|
-| `env.sh` | All settings in one place. `TRUST_DOMAIN` (default `agentswork.de`) must equal `trust_domain` in the SPIRE server and agent configuration. `TRUST_DOMAIN` and `GRAUWOLF_IMAGE` come from the environment, else from `.env` at the repository root (template: `.env.example`; only these lines are read, as text; source `env.sh` from bash or zsh). |
+| `env.sh` | All settings in one place. `TRUST_DOMAIN` (default `agentswork.de`) must equal `trust_domain` in the SPIRE server and agent configuration. `TRUST_DOMAIN` and `AHORNBLATT_IMAGE` come from the environment, else from `.env` at the repository root (template: `.env.example`; only these lines are read, as text; source `env.sh` from bash or zsh). |
 | `manifests/10-oidc-discovery-provider.yaml` | SPIRE OIDC discovery provider (serves the JWKS that OpenBao verifies JWT-SVIDs with) and its `ClusterSPIFFEID`, in a namespace of its own (`OIDC_NAMESPACE`, default `spire-oidc`): spire-controller-manager gives no SPIFFE ID to pods in its `ignoreNamespaces`, which usually include spire-system. |
-| `manifests/20-grauwolf-clusterspiffeid.yaml` | The `ClusterSPIFFEID` for pods labelled `app.kubernetes.io/name: grauwolf`; its template uses `{{ .TrustDomain }}`. |
-| `manifests/30-grauwolf-job.yaml` | Service account, `[credentials]` configuration and a Job that runs `grauwolf credentials check` and prints only `resolved <VAR> from openbao (N bytes)`. |
+| `manifests/20-ahornblatt-clusterspiffeid.yaml` | The `ClusterSPIFFEID` for pods labelled `app.kubernetes.io/name: ahornblatt`; its template uses `{{ .TrustDomain }}`. |
+| `manifests/30-ahornblatt-job.yaml` | Service account, `[credentials]` configuration and a Job that runs `ahornblatt credentials check` and prints only `resolved <VAR> from openbao (N bytes)`. |
 | `render.sh` | Fills the `${…}` placeholders of the manifests from `env.sh` (with `envsubst`, or a built-in fallback). |
 | `setup-openbao.sh` | `bao` commands: JWT auth with the `jwks_url`, KV v2, policy, role (`bound_audiences`, `bound_subject`, `user_claim=sub`), the secret. |
 
@@ -20,7 +20,7 @@ talks to OpenBao with the token you give it.
 . ./env.sh                                   # TRUST_DOMAIN, namespaces, addresses, image
 ./render.sh | less                           # look at what would be applied
 
-# 1. SPIRE side: the discovery provider and the registration of the grauwolf pods
+# 1. SPIRE side: the discovery provider and the registration of the ahornblatt pods
 ./render.sh 10 | kubectl apply -f -
 ./render.sh 20 | kubectl apply -f -
 
@@ -30,13 +30,13 @@ export BAO_TOKEN=...  SECRET_VALUE=...       # never printed
 
 # 3. The check (create the pull secret first, see below)
 ./render.sh 30 | kubectl apply -f -
-kubectl -n "$NAMESPACE" logs job/grauwolf-credentials-check
+kubectl -n "$NAMESPACE" logs job/ahornblatt-credentials-check
 # resolved ATLASSIAN_API_TOKEN from openbao (N bytes)
 ```
 
 ## The image
 
-The grauwolf image comes from a **private registry**. Set `GRAUWOLF_IMAGE` (environment or `.env`; there is no
+The ahornblatt image comes from a **private registry**. Set `AHORNBLATT_IMAGE` (environment or `.env`; there is no
 default, `render.sh` stops without it) and create the pull secret the Job refers to:
 
 ```sh
@@ -70,5 +70,5 @@ OpenBao 2.7.2.
   `spiffe://agentswork.de/ns/agents/sa/default`; OpenBao refused it with
   `HTTP 400: error validating token: invalid subject (sub) claim`, and the error contained no value.
 - A start-up race showed up: a pod that starts before its registration entry is synced gets
-  `no identity issued` from the Workload API. grauwolf now waits for the identity
+  `no identity issued` from the Workload API. ahornblatt now waits for the identity
   (`SPIFFE_FETCH_TIMEOUT`, default 30 s).

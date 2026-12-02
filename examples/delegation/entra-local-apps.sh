@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Registers the three applications of delegation (ADR-0111 Q2) in Entra Local through its
 # unauthenticated admin API (/admin/api) – only for internal tests – and prints what
-# `grauwolf-k8-ops identity install` and `grauwolf login` need. Idempotent: an application is found
+# `ahornblatt-k8-ops identity install` and `ahornblatt login` need. Idempotent: an application is found
 # by its display name and created only if missing.
 #
 #   ENTRA_URL   Entra Local, e.g. https://entra.example.com (required, no default): from the
 #               environment, else from .env at the repository root (see .env.example)
 #   TENANT      its tenant (default 11111111-1111-1111-1111-111111111111)
-#   API_URI     the application ID URI of the grauwolf identity API (default api://grauwolf-identity)
+#   API_URI     the application ID URI of the ahornblatt identity API (default api://ahornblatt-identity)
 #   BAO_ADDR, BAO_TOKEN
-#               when both are set, the client secret of "grauwolf identity service" is created (once)
+#               when both are set, the client secret of "ahornblatt identity service" is created (once)
 #               and written to OpenBao at kv/identity/entra-client-secret (field `value`); it is never
 #               printed. Without them no secret is created (it is only needed from stage 3 on).
 #   KV_MOUNT    the KV v2 mount (default kv)
@@ -25,7 +25,7 @@ ENTRA_URL=$(setting ENTRA_URL) || {
 }
 ENTRA_URL=${ENTRA_URL%/}
 TENANT=${TENANT:-11111111-1111-1111-1111-111111111111}
-API_URI=${API_URI:-api://grauwolf-identity}
+API_URI=${API_URI:-api://ahornblatt-identity}
 SCOPE=access_as_user
 KV_MOUNT=${KV_MOUNT:-kv}
 SECRET_PATH=identity/entra-client-secret
@@ -72,11 +72,11 @@ ensure_app() {
 admin GET /health >/dev/null || { echo "error: $ADMIN/health does not answer" >&2; exit 1; }
 
 # 1. The API people's tokens are for: the audience of their tokens, scope access_as_user.
-api=$(ensure_app "grauwolf identity API" false "$API_URI")
+api=$(ensure_app "ahornblatt identity API" false "$API_URI")
 api_id=$(jq -r .id <<<"$api")
 if [ "$(jq -r .appIdUri <<<"$api")" != "$API_URI" ]; then
   admin PATCH "/apps/$api_id" "$(jq -cn --arg uri "$API_URI" '{appIdUri: $uri}')" >/dev/null
-  echo "application \"grauwolf identity API\": appIdUri set to $API_URI" >&2
+  echo "application \"ahornblatt identity API\": appIdUri set to $API_URI" >&2
 fi
 if jq -e --arg s "$SCOPE" 'any(.exposedScopes[]?; .value == $s)' <<<"$api" >/dev/null; then
   echo "scope $SCOPE: unchanged" >&2
@@ -87,11 +87,11 @@ else
 fi
 
 # 2. The CLI: a public client; the device code flow needs no redirect URI.
-cli=$(ensure_app "grauwolf CLI" false)
+cli=$(ensure_app "ahornblatt CLI" false)
 cli_id=$(jq -r .id <<<"$cli")
 
 # 3. The identity service: a confidential client (its secret is needed from stage 3 on).
-service=$(ensure_app "grauwolf identity service" true)
+service=$(ensure_app "ahornblatt identity service" true)
 service_id=$(jq -r .id <<<"$service")
 if [ -n "${BAO_ADDR:-}" ] && [ -n "${BAO_TOKEN:-}" ]; then
   stored=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-Vault-Token: $BAO_TOKEN" \
@@ -100,7 +100,7 @@ if [ -n "${BAO_ADDR:-}" ] && [ -n "${BAO_TOKEN:-}" ]; then
     echo "client secret: unchanged ($KV_MOUNT/$SECRET_PATH exists)" >&2
   else
     # The secret is shown only once: straight from the answer into OpenBao, never to the terminal.
-    admin POST "/apps/$service_id/secrets" '{"displayName": "grauwolf identity service"}' |
+    admin POST "/apps/$service_id/secrets" '{"displayName": "ahornblatt identity service"}' |
       jq -c '{data: {value: .secretText}}' |
       curl -fsS -o /dev/null -X POST -H "X-Vault-Token: $BAO_TOKEN" \
         -H 'content-type: application/json' --data @- "${BAO_ADDR%/}/v1/$KV_MOUNT/data/$SECRET_PATH"
@@ -117,17 +117,17 @@ jwks=$(jq -r .jwks_uri <<<"$discovery")
 
 cat <<OUT
 
-grauwolf identity API      $api_id  ($API_URI, scope $SCOPE)
-grauwolf CLI               $cli_id
-grauwolf identity service  $service_id
+ahornblatt identity API      $api_id  ($API_URI, scope $SCOPE)
+ahornblatt CLI               $cli_id
+ahornblatt identity service  $service_id
 
-grauwolf-k8-ops identity install --image <grauwolf CLI image> \\
+ahornblatt-k8-ops identity install --image <ahornblatt CLI image> \\
   --tenant $TENANT \\
   --issuer $issuer \\
   --audience $api_id \\
   --audience $API_URI \\
   --jwks-url $jwks
 
-grauwolf login --authority $ENTRA_URL --tenant $TENANT \\
+ahornblatt login --authority $ENTRA_URL --tenant $TENANT \\
   --client-id $cli_id --scope $API_URI/$SCOPE
 OUT

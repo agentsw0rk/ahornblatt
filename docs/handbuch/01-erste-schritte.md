@@ -1,6 +1,6 @@
 # Kapitel 1: Erste Schritte
 
-In diesem Kapitel richtest du grauwolf ein, prüfst deinen ersten Agenten, führst ihn aus und
+In diesem Kapitel richtest du ahornblatt ein, prüfst deinen ersten Agenten, führst ihn aus und
 chattest mit ihm. Am Ende kennst du alle Befehle, die du für die tägliche Arbeit mit Specs
 brauchst, und weißt, aus welchen Teilen eine Spec besteht.
 
@@ -11,13 +11,13 @@ Ein paar Begriffe vorweg:
 - **Spec:** die Beschreibung eines Agenten als JSON-Datei. Darin steht, welches Modell er nutzt,
   welche Anweisungen er bekommt, welche Tools er hat und wie er abläuft. Rust-Code musst du
   dafür nicht schreiben.
-- **CLI:** das Kommandozeilenprogramm `grauwolf`, mit dem du Specs prüfst und ausführst.
+- **CLI:** das Kommandozeilenprogramm `ahornblatt`, mit dem du Specs prüfst und ausführst.
 
 ## Einrichtung
 
 ### Rust und das WebAssembly-Ziel
 
-grauwolf ist in Rust geschrieben. Installiere die Rust-Toolchain über [rustup](https://rustup.rs)
+ahornblatt ist in Rust geschrieben. Installiere die Rust-Toolchain über [rustup](https://rustup.rs)
 und füge das Ziel `wasm32-unknown-unknown` hinzu:
 
 ```sh
@@ -25,19 +25,19 @@ rustup target add wasm32-unknown-unknown
 ```
 
 Das WebAssembly-Ziel (kurz WASM) brauchst du, sobald ein Agent eigenen Tool-Code hat
-([Kapitel 3](03-tools.md)): grauwolf übersetzt diesen Code nach WASM und führt ihn in einer
+([Kapitel 3](03-tools.md)): ahornblatt übersetzt diesen Code nach WASM und führt ihn in einer
 abgeschotteten Umgebung aus, der *Sandbox*.
 
 Dann baust und installierst du die CLI aus dem Projektordner heraus:
 
 ```sh
-cargo install --path crates/apps/grauwolf-cli
-grauwolf --help
+cargo install --path crates/apps/ahornblatt-cli
+ahornblatt --help
 ```
 
-Danach heißt das Programm `grauwolf`. Ohne Installation geht es auch mit
-`cargo run -p grauwolf-cli -- <befehl>`; in diesem Handbuch steht immer die kurze Form
-`grauwolf <befehl>`.
+Danach heißt das Programm `ahornblatt`. Ohne Installation geht es auch mit
+`cargo run -p ahornblatt-cli -- <befehl>`; in diesem Handbuch steht immer die kurze Form
+`ahornblatt <befehl>`.
 
 ### Ein Sprachmodell
 
@@ -50,7 +50,7 @@ Ein Agent braucht ein LLM. Du hast zwei Wege:
   ollama pull qwen3.5:9b
   ```
 
-  grauwolf sucht Ollama standardmäßig unter `http://localhost:11434`; eine andere Adresse setzt
+  ahornblatt sucht Ollama standardmäßig unter `http://localhost:11434`; eine andere Adresse setzt
   du mit `OLLAMA_HOST`.
 - **Über einen Cloud-Anbieter:** Setze den API-Schlüssel als Umgebungsvariable, z. B.
   `ANTHROPIC_API_KEY` für Claude, `OPENAI_API_KEY` für OpenAI oder `GEMINI_API_KEY` für Gemini.
@@ -61,8 +61,8 @@ Alles zu Anbietern und Modellen steht in [Kapitel 2](02-modelle.md).
 
 Die Beispiele liegen in [`beispiele/`](beispiele/) (im Repository: `docs/handbuch/beispiele/`).
 Die Befehle in diesem Handbuch gehen davon aus, dass du im Wurzelverzeichnis des
-grauwolf-Repositorys stehst, und verweisen auf die Beispiele deshalb als
-`docs/handbuch/beispiele/…`. Standardordner wie `.grauwolf/` entstehen dann ebenfalls dort.
+ahornblatt-Repositorys stehst, und verweisen auf die Beispiele deshalb als
+`docs/handbuch/beispiele/…`. Standardordner wie `.ahornblatt/` entstehen dann ebenfalls dort.
 
 ## Deine erste Spec
 
@@ -94,7 +94,7 @@ Bevor du einen Agenten startest, prüfst du die Spec. Das kostet nichts, braucht
 findet Tippfehler sofort:
 
 ```sh
-grauwolf spec validate docs/handbuch/beispiele/01-hallo.json
+ahornblatt spec validate docs/handbuch/beispiele/01-hallo.json
 ```
 
 Ausgabe:
@@ -126,7 +126,7 @@ z. B. als `kaputt.json`):
 ```
 
 ```sh
-grauwolf spec validate kaputt.json
+ahornblatt spec validate kaputt.json
 ```
 
 ```text
@@ -138,7 +138,7 @@ kaputt.json:/graph: 'finish' is not reachable from 'start'
 
 Hinter dem Dateinamen steht jeweils ein **JSON-Pointer** – der Weg zur fehlerhaften Stelle.
 `/graph/nodes/0/kind` heißt: im Feld `graph`, in der Liste `nodes`, im ersten Eintrag (gezählt ab 0),
-das Feld `kind`. So findest du jeden Fehler, auch in großen Specs. grauwolf meldet **alle** inhaltlichen
+das Feld `kind`. So findest du jeden Fehler, auch in großen Specs. ahornblatt meldet **alle** inhaltlichen
 Fehler auf einmal, und der Befehl endet mit einem Fehler-Exitcode – praktisch für Skripte und CI.
 
 Eine Ausnahme gibt es: Passt die Datei gar nicht zum Format – etwa wegen eines falsch geschriebenen
@@ -161,7 +161,7 @@ ignoriert würden.
 `spec run` nimmt die Spec und eine Eingabe und gibt die Antwort aus:
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/01-hallo.json "Was ist die Hauptstadt von Frankreich?"
+ahornblatt spec run docs/handbuch/beispiele/01-hallo.json "Was ist die Hauptstadt von Frankreich?"
 ```
 
 Die Antwort sieht etwa so aus (LLM-Antworten variieren von Lauf zu Lauf):
@@ -177,7 +177,7 @@ Die Eingabe ist Text, sofern die Spec nichts anderes vorgibt. Agenten mit strukt
 erwarten stattdessen JSON ([Kapitel 5](05-strukturierte-daten.md)).
 
 Wenn Ollama nicht läuft, bekommst du eine Fehlermeldung, der der Dateiname der Spec vorangestellt
-ist. Fehlt der Schlüssel für einen Cloud-Anbieter, nennt grauwolf genau die fehlende
+ist. Fehlt der Schlüssel für einen Cloud-Anbieter, nennt ahornblatt genau die fehlende
 Umgebungsvariable, etwa:
 
 ```text
@@ -185,7 +185,7 @@ provider 'anthropic' needs the environment variable ANTHROPIC_API_KEY
 ```
 
 `spec run` hat viele Optionen – für Kosten, Budgets, Ereignisprotokolle, Gespräche und mehr. Die
-wichtigsten lernst du in den folgenden Kapiteln kennen; alle listet `grauwolf spec run --help`
+wichtigsten lernst du in den folgenden Kapiteln kennen; alle listet `ahornblatt spec run --help`
 und die [CLI-Referenz](referenz-cli.md).
 
 ## Mit dem Agenten chatten: `spec chat`
@@ -193,7 +193,7 @@ und die [CLI-Referenz](referenz-cli.md).
 Statt einer einzelnen Frage kannst du auch ein ganzes Gespräch führen:
 
 ```sh
-grauwolf spec chat docs/handbuch/beispiele/01-hallo.json
+ahornblatt spec chat docs/handbuch/beispiele/01-hallo.json
 ```
 
 Jede Zeile, die du eingibst, ist ein Lauf im selben Gespräch – der Agent merkt sich also, was bisher
@@ -219,7 +219,7 @@ Jeder Agent läuft als **Graph**: Schritte (*Nodes*) sind durch Pfeile (*Kanten*
 Editoren zum Beispiel direkt darstellen:
 
 ```sh
-grauwolf spec graph docs/handbuch/beispiele/01-hallo.json
+ahornblatt spec graph docs/handbuch/beispiele/01-hallo.json
 ```
 
 ```text
@@ -282,7 +282,7 @@ Felder mit kurzen Erklärungen, einschließlich der Dateiverweise `tool_files` u
 [Kapitel 3](03-tools.md):
 
 ```sh
-grauwolf spec schema > grauwolf-spec.schema.json
+ahornblatt spec schema > ahornblatt-spec.schema.json
 ```
 
 Viele Editoren (z. B. VS Code) nutzen es, um beim Tippen Vervollständigung und Prüfung anzubieten.
@@ -323,12 +323,12 @@ Alle Felder mit allen Standardwerten findest du in der [Spec-Referenz](referenz-
 
 ## Die wichtigsten Punkte
 
-- Einrichtung: Rust, `rustup target add wasm32-unknown-unknown`, `cargo install --path crates/apps/grauwolf-cli`, dazu Ollama oder ein API-Schlüssel.
+- Einrichtung: Rust, `rustup target add wasm32-unknown-unknown`, `cargo install --path crates/apps/ahornblatt-cli`, dazu Ollama oder ein API-Schlüssel.
 - Eine Spec ist eine JSON-Datei; `spec_version`, `name` und `model` sind Pflicht, dazu ein Ablauf über `strategy` oder `graph`.
-- `grauwolf spec validate <datei>` prüft eine Spec und meldet alle Fehler mit einem JSON-Pointer.
-- `grauwolf spec run <datei> "<eingabe>"` führt einen Lauf aus; die Antwort geht auf stdout.
-- `grauwolf spec chat <datei>` führt ein Gespräch; `/exit` beendet es.
-- `grauwolf spec graph <datei>` zeigt den Ablauf als Mermaid-Diagramm, `grauwolf spec schema` das Format als JSON-Schema.
+- `ahornblatt spec validate <datei>` prüft eine Spec und meldet alle Fehler mit einem JSON-Pointer.
+- `ahornblatt spec run <datei> "<eingabe>"` führt einen Lauf aus; die Antwort geht auf stdout.
+- `ahornblatt spec chat <datei>` führt ein Gespräch; `/exit` beendet es.
+- `ahornblatt spec graph <datei>` zeigt den Ablauf als Mermaid-Diagramm, `ahornblatt spec schema` das Format als JSON-Schema.
 - Unbekannte Felder sind Fehler – Tippfehler fallen sofort auf.
 
 Weiter mit [Kapitel 2: Modelle und Anbieter](02-modelle.md).

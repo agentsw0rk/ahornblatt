@@ -7,7 +7,7 @@
 Features receive events read-only (ADR-0007, F06.1–F06.3). What is needed are interceptors that intervene (F06.4): change the prompt before an LLM call, post-process answers, rewrite tool arguments or deny calls. Typical cases: privacy filters, additional instructions, approval of dangerous tools, truncating large tool results.
 
 ## Decision
-- Trait `Interceptor` in `grauwolf-agents::events` with default implementations (do nothing):
+- Trait `Interceptor` in `ahornblatt-agents::events` with default implementations (do nothing):
   - `before_llm_call(&mut Prompt, &mut Vec<ToolDescriptor>)` – affects only this request, not the history;
   - `after_llm_call(&mut Message)` – before appending to the history;
   - `before_tool_call(&mut ToolCall) -> ToolDecision` (`Proceed` or `Deny(text)`; denied calls return `text` as the tool result to the LLM);

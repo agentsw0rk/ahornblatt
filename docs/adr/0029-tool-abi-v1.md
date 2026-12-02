@@ -17,4 +17,4 @@ Version 1 of the tool ABI is a **core WASM module** (`wasm32-unknown-unknown`) *
 ## Consequences
 - Strongest isolation by construction: no filesystem, network, randomness or clock.
 - Tools with capabilities (e.g. HTTP per ADR-0014) require ABI v2 (WASI components with WIT); the port `ToolRuntime` stays the same.
-- `grauwolf-sandbox` raises its `rust-version` to 1.97 because the current wasmtime version (50) requires it; the rest of the workspace stays at MSRV 1.85 (ADR-0011).
+- `ahornblatt-sandbox` raises its `rust-version` to 1.97 because the current wasmtime version (50) requires it; the rest of the workspace stays at MSRV 1.85 (ADR-0011).

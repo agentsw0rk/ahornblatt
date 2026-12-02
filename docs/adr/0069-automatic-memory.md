@@ -10,7 +10,7 @@ Since ADR-0058, an agent stores facts and retrieves them only if the model calls
 - `long_term_memory` gets `auto_recall` and `auto_remember` (both default `false`); the tools remain alongside them.
 - `auto_recall`: before the run, the `top_k` facts most similar to the input are retrieved and appended as a system message after the existing history ("Known facts: …"). Appended, not inserted: the history stays append-only, and the prompt cache (ADR-0062) and thinking blocks remain valid. Without hits, no message.
 - `auto_remember`: after a successful run, a separate structured request asks the agent's model for lasting facts from input and response (`{ facts: [string] }`, empty allowed) and stores them; duplicates remain one-time (ADR-0058). The agent's history remains untouched.
-- Port `grauwolf_agents::memory::FactMemory { recall(query), remember(facts) }`, passed as `RunExtras.memory`; the facade implements it with `LongTermMemory` for one user (or the shared scope). CLI (`spec run`, `spec chat`) and service wire it up when the spec requires it.
+- Port `ahornblatt_agents::memory::FactMemory { recall(query), remember(facts) }`, passed as `RunExtras.memory`; the facade implements it with `LongTermMemory` for one user (or the shared scope). CLI (`spec run`, `spec chat`) and service wire it up when the spec requires it.
 - Failure policy: errors when retrieving or storing do not abort the run. Events `memory_recalled { facts }`, `memory_remembered { facts }` and `memory_failed { error }` make both visible.
 - The generator initially rejects `auto_recall`/`auto_remember` with `Unsupported`, instead of silently ignoring them in the generated code.
 

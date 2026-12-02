@@ -13,7 +13,7 @@ Slice 4 requires subgraphs with their own tool subset (F05.6) and resumption aft
 - Validation checks each subgraph like the main graph (paths `/subgraphs/<name>/graph/...`), plus unknown subgraphs, unknown tools, and cycles in the binding.
 
 **Engine**
-- `GraphBuilder::subgraph(id, graph, scope)` attaches a graph as a node. A `Scope<Ctx>` is invoked on entering and on leaving; `grauwolf-agents` uses it to set the tool subset that `AgentContext` enforces on every tool call and when offering tools (ADR-0027).
+- `GraphBuilder::subgraph(id, graph, scope)` attaches a graph as a node. A `Scope<Ctx>` is invoked on entering and on leaving; `ahornblatt-agents` uses it to set the tool subset that `AgentContext` enforces on every tool call and when offering tools (ADR-0027).
 - The position of a run is a path of node IDs (`["solve", "call_llm"]`, ADR-0025) plus the input of the next node.
 
 **Checkpoints**
@@ -26,6 +26,6 @@ Slice 4 requires subgraphs with their own tool subset (F05.6) and resumption aft
 - Tool calls between two checkpoints may run again after an abort (at-least-once, ADR-0020).
 
 ## Addendum (2026-11-09): checkpoint without iterations, further stores
-- `Checkpoint` (`crates/domain/grauwolf-graph/src/engine.rs`) contains only `path` and `input`, no `iterations`. The context state now also includes self-built tools (ADR-0077).
-- Besides the file adapter of the facade there is `SqlCheckpointStore` in `grauwolf-store-sql` (ADR-0048) and `MemoryCheckpointStore` in the domain.
+- `Checkpoint` (`crates/domain/ahornblatt-graph/src/engine.rs`) contains only `path` and `input`, no `iterations`. The context state now also includes self-built tools (ADR-0077).
+- Besides the file adapter of the facade there is `SqlCheckpointStore` in `ahornblatt-store-sql` (ADR-0048) and `MemoryCheckpointStore` in the domain.
 - Long nodes (`plan`, `parallel`) additionally save their progress inside the node (ADR-0052).

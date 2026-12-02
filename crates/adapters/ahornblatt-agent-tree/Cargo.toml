@@ -1,0 +1,42 @@
+[package]
+name = "ahornblatt-agent-tree"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# The resolve phase locks tool packages and git skills (`ahornblatt-toolpkg`); without it a spec
+# that has them is refused.
+packages = ["dep:ahornblatt-toolpkg"]
+
+[dependencies]
+ahornblatt-builtin-tools.workspace = true
+ahornblatt-config.workspace = true
+ahornblatt-generator.workspace = true
+ahornblatt-spec.workspace = true
+ahornblatt-toolbuild.workspace = true
+ahornblatt-toolpkg = { workspace = true, optional = true }
+ahornblatt-tools.workspace = true
+toml.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+ahornblatt-test.workspace = true
+ahornblatt-git = { workspace = true, features = ["test-git-server"] }
+ahornblatt-toolpkg = { workspace = true, features = ["test-registry"] }
+tokio.workspace = true
+
+# Integration tests that need optional features: skipped in builds without them
+# (feature matrix of `cargo xtask check --full`, ADR-0108).
+[[test]]
+name = "resolve"
+required-features = ["packages"]
+
+[[test]]
+name = "copy"
+required-features = ["packages"]
+
+[[test]]
+name = "git_skills"
+required-features = ["packages"]

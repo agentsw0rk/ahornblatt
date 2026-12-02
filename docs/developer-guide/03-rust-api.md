@@ -1,31 +1,31 @@
-# Chapter 3 – grauwolf as a library
+# Chapter 3 – ahornblatt as a library
 
 The CLI is only a thin layer over a Rust API. You can use the same API in your own program: load
 and run specs, equip agents with conversations, features and approvals, write your own tools in
 Rust and build graphs entirely in code without JSON. The chapter goes step by step – from the
 simplest run through your own tools to your own graph.
 
-## 3.1 The `grauwolf` facade
+## 3.1 The `ahornblatt` facade
 
-For applications, the `grauwolf` crate (`crates/apps/grauwolf`) is the entry point. It re-exports
-the sub-crates under short names and the modules of the composition root `grauwolf-host`
-(`crates/apps/grauwolf-host`, ADR-0108 stage 4a) under the same paths, so `grauwolf::loader` is
-`grauwolf_host::loader`. The building blocks that need infrastructure live in the host; its Cargo
+For applications, the `ahornblatt` crate (`crates/apps/ahornblatt`) is the entry point. It re-exports
+the sub-crates under short names and the modules of the composition root `ahornblatt-host`
+(`crates/apps/ahornblatt-host`, ADR-0108 stage 4a) under the same paths, so `ahornblatt::loader` is
+`ahornblatt_host::loader`. The building blocks that need infrastructure live in the host; its Cargo
 features (`ollama`, `mcp`, `builtin`, `git`, …) are the facade's features of the same name:
 
 | Path | Contents |
 |---|---|
-| `grauwolf::spec`, `::interpreter`, `::agents`, `::graph`, `::llm`, `::prompt`, `::tools`, `::rag`, `::toolbuild`, `::builder_agent` | Re-exports of the domain crates (always present) |
-| `grauwolf::ollama`, `::openai`, `::anthropic`, `::gemini`, `::bedrock`, `::sandbox` | Re-exports of the adapters (depending on the Cargo feature) |
-| `grauwolf::providers` | Provider clients and `PromptExecutor` from environment variables |
-| `grauwolf::loader` | `load_spec`, `AgentLoader` (load specs including tools and sub-agents) |
-| `grauwolf::features` | `JsonlEventLog` (events as JSON lines) |
-| `grauwolf::checkpoints`, `::memory` | File and SQL storage for checkpoints and conversations |
-| `grauwolf::runtime` | `TokioClock`, the tokio adapter for the `Clock` port |
-| `grauwolf::prelude` | everyday imports in one line: `AgentSpec` with `AgentSpecExt` (`from_json`, `validate`, `warnings`), `Interpreter`, `AgentLoader`, `load_spec`, `executor_from_env`, `Config`/`Env`/`MapEnv`/`ProcessEnv`, `PromptExecutor`, `LlModel`, `Message`, `Prompt`, `Prices`, `Usage`, `ToolDescriptor`, `DynTool`, `ToolError`, `ToolRegistry`, `AgentContext`, `Budget` and the macros `tool`/`toolset` |
+| `ahornblatt::spec`, `::interpreter`, `::agents`, `::graph`, `::llm`, `::prompt`, `::tools`, `::rag`, `::toolbuild`, `::builder_agent` | Re-exports of the domain crates (always present) |
+| `ahornblatt::ollama`, `::openai`, `::anthropic`, `::gemini`, `::bedrock`, `::sandbox` | Re-exports of the adapters (depending on the Cargo feature) |
+| `ahornblatt::providers` | Provider clients and `PromptExecutor` from environment variables |
+| `ahornblatt::loader` | `load_spec`, `AgentLoader` (load specs including tools and sub-agents) |
+| `ahornblatt::features` | `JsonlEventLog` (events as JSON lines) |
+| `ahornblatt::checkpoints`, `::memory` | File and SQL storage for checkpoints and conversations |
+| `ahornblatt::runtime` | `TokioClock`, the tokio adapter for the `Clock` port |
+| `ahornblatt::prelude` | everyday imports in one line: `AgentSpec` with `AgentSpecExt` (`from_json`, `validate`, `warnings`), `Interpreter`, `AgentLoader`, `load_spec`, `executor_from_env`, `Config`/`Env`/`MapEnv`/`ProcessEnv`, `PromptExecutor`, `LlModel`, `Message`, `Prompt`, `Prices`, `Usage`, `ToolDescriptor`, `DynTool`, `ToolError`, `ToolRegistry`, `AgentContext`, `Budget` and the macros `tool`/`toolset` |
 
-Most programs need only `use grauwolf::prelude::*;`. Without it, `AgentSpec::from_json` and
-`spec.validate()` need the trait in scope: `use grauwolf::spec::AgentSpecExt;` (ADR-0108 stage 6).
+Most programs need only `use ahornblatt::prelude::*;`. Without it, `AgentSpec::from_json` and
+`spec.validate()` need the trait in scope: `use ahornblatt::spec::AgentSpecExt;` (ADR-0108 stage 6).
 
 ### Cargo features
 
@@ -38,15 +38,15 @@ default = ["macros", "ollama", "openai", "anthropic", "gemini", "bedrock", "sand
 The built-in tools are split by dependency (ADR-0108): `builtin` brings the light tools (files, key-value, to-do, think, user I/O), `git` the git tools (libgit2), `fetch` the `fetch` tool (HTTP client), `command` the `run_command` tool (process spawning, Unix only) and `atlassian` the Jira and Confluence tools. A spec that uses a group whose feature is off fails before the run with `this build has no git tools (feature `git`)` (likewise `fetch`, `command`, `atlassian`).
 
 If you want a leaner build, you turn off the default features and pick what you need. Note: the
-`grauwolf::loader` module only exists with `mcp`, `builtin`, `sandbox` and `a2a` together,
+`ahornblatt::loader` module only exists with `mcp`, `builtin`, `sandbox` and `a2a` together,
 because the loader wires up all these tool sources. Without a provider's feature,
 `providers::client_from` reports `ProviderError::Unknown` for that provider.
 
-Until the first release, you include grauwolf via a path (or Git):
+Until the first release, you include ahornblatt via a path (or Git):
 
 ```toml
 [dependencies]
-grauwolf = { path = "../grauwolf/crates/apps/grauwolf" }
+ahornblatt = { path = "../ahornblatt/crates/apps/ahornblatt" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -58,9 +58,9 @@ Load a spec, build an executor for its provider, start the agent:
 use std::path::Path;
 use std::sync::Arc;
 
-use grauwolf::interpreter::Interpreter;
-use grauwolf::loader::load_spec;
-use grauwolf::providers::executor_from_env;
+use ahornblatt::interpreter::Interpreter;
+use ahornblatt::loader::load_spec;
+use ahornblatt::providers::executor_from_env;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -77,13 +77,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 The building blocks:
 
 - `load_spec(path)` reads the file, resolves tool files and validates; errors are text with the
-  file and JSON pointer (`crates/apps/grauwolf-host/src/loader.rs`).
+  file and JSON pointer (`crates/apps/ahornblatt-host/src/loader.rs`).
 - `executor_from_env(provider)` builds a `PromptExecutor` with the provider's client and a retry
   policy (`RetryPolicy::default()` with `TokioClock`). The variables are the same as in the CLI:
   `OLLAMA_HOST` (and `OLLAMA_THINK`), `OPENAI_API_KEY`/`OPENAI_BASE_URL`, `ANTHROPIC_API_KEY`,
   `GEMINI_API_KEY`/`GEMINI_BASE_URL`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_SESSION_TOKEN` or `AWS_BEARER_TOKEN_BEDROCK` with `AWS_REGION` and `BEDROCK_BASE_URL` (`bedrock`), and for the OpenAI-compatible providers (`openrouter`,
   `deepseek`, `mistral`, `groq`, `dashscope`, `xai`) `<NAME>_API_KEY`/`<NAME>_BASE_URL`, e.g.
-  `GROQ_API_KEY` (`crates/apps/grauwolf-host/src/providers.rs`, list `BUILTIN`). For specs with several providers (subgraph models),
+  `GROQ_API_KEY` (`crates/apps/ahornblatt-host/src/providers.rs`, list `BUILTIN`). For specs with several providers (subgraph models),
   use `executor_for(spec.providers(), |v| std::env::var(v).ok())`.
 - `Interpreter::new(executor).load(&spec)` validates and builds an `InterpretedAgent`.
 - `run(text)` performs a run with text input and output in a fresh context.
@@ -94,27 +94,27 @@ tools are missing, `MissingExternalTool`. For such specs, use the `AgentLoader`.
 
 ## 3.3 All inclusive: `AgentLoader`
 
-`grauwolf::loader::AgentLoader` does most of what `grauwolf spec run` does: building tool code,
+`ahornblatt::loader::AgentLoader` does most of what `ahornblatt spec run` does: building tool code,
 setting up the sandbox, starting MCP servers, indexing knowledge, opening long-term memory,
 loading built-in tools and sub-agents (recursively). Not included are the tools directory
-(`tools_dir`; you load it with `grauwolf::tools_dir`, see [Chapter 4](04-tools-internals.md)) and
+(`tools_dir`; you load it with `ahornblatt::tools_dir`, see [Chapter 4](04-tools-internals.md)) and
 automatic memory (`RunExtras.memory`, section 3.5).
 
 ```rust
-use grauwolf::loader::AgentLoader;
-use grauwolf::toolbuild::ToolBuilder;
+use ahornblatt::loader::AgentLoader;
+use ahornblatt::toolbuild::ToolBuilder;
 
-let loader = AgentLoader::new(ToolBuilder::new(".grauwolf/tools"));  // cache for WASM artifacts
+let loader = AgentLoader::new(ToolBuilder::new(".ahornblatt/tools"));  // cache for WASM artifacts
 let (spec, agent) = loader.load(Path::new("examples/specs/calculator.json"), None).await?;
 let answer = agent.run("What is 2+3?").await?;
 ```
 
-From `crates/apps/grauwolf-host/tests/loader.rs`: the loader is the supplier of sub-agents
+From `crates/apps/ahornblatt-host/tests/loader.rs`: the loader is the supplier of sub-agents
 (`SubAgentSupplier`, see "Provisioning" below); it offers the sub-agents from `agent_tools` as tools for a
 user, which is how generated crates get them:
 
 ```rust
-let loader = AgentLoader::new(ToolBuilder::new(std::env::temp_dir().join("grauwolf-loader-tools")));
+let loader = AgentLoader::new(ToolBuilder::new(std::env::temp_dir().join("ahornblatt-loader-tools")));
 let (spec, _agent) = loader.load(&specs().join("coordinator.json"), None).await.unwrap();
 let tools: Vec<_> = loader.supply(&spec, &specs()).await.unwrap()
     .iter().map(|agent| agent.tool_for(None)).collect();
@@ -143,8 +143,8 @@ The loader is a builder; every setting applies to the agent **and** its sub-agen
 
 ### Configuration and the environment
 
-Every environment variable grauwolf reads is described once, in `grauwolf::config`
-(`crates/apps/grauwolf-host/src/config.rs`, ADR-0108 stage 4b):
+Every environment variable ahornblatt reads is described once, in `ahornblatt::config`
+(`crates/apps/ahornblatt-host/src/config.rs`, ADR-0108 stage 4b):
 
 - `Env` is the port (`fn var(&self, name) -> Option<String>`); `ProcessEnv` reads the process
   environment, `MapEnv::new([("OLLAMA_HOST", "http://x")])` is a fixed set for tests, and every
@@ -177,29 +177,29 @@ OpenTelemetry SDK, `CARGO` and `RUSTC` by the tool build and `generate --check`.
 Example with prices, budget and event log:
 
 ```rust
-use grauwolf::agents::Budget;
-use grauwolf::features::JsonlEventLog;
-use grauwolf::prompt::Prices;
+use ahornblatt::agents::Budget;
+use ahornblatt::features::JsonlEventLog;
+use ahornblatt::prompt::Prices;
 
 let prices: Prices = serde_json::from_str(r#"{
     "currency": "USD",
     "models": { "openai:gpt-4o-mini": { "input": 0.15, "output": 0.6 } }
 }"#)?;                                                  // prices per million tokens
-let loader = AgentLoader::new(ToolBuilder::new(".grauwolf/tools"))
+let loader = AgentLoader::new(ToolBuilder::new(".ahornblatt/tools"))
     .with_prices(Arc::new(prices))
     .with_budget(Budget { max_tokens: Some(20_000), max_cost: Some(0.05), ..Default::default() })
     .with_feature(Arc::new(JsonlEventLog::new(std::io::stderr())));
 ```
 
 `Prices::cost` calculates `tokens × price / 1,000,000`; the key is `<provider>:<id>`
-(`crates/domain/grauwolf-prompt/src/usage.rs`). `Budget` implements `Default` and has the public
+(`crates/domain/ahornblatt-prompt/src/usage.rs`). `Budget` implements `Default` and has the public
 fields `max_tokens`, `max_cost`, `max_tool_calls` ([ADR-0078](../adr/0078-run-limits-in-specs.md))
 and `max_prompt_tokens` ([ADR-0087](../adr/0087-tokenizer.md)); it is checked before every LLM
 request.
 
 ### Provisioning: everything a run needs
 
-`grauwolf::provisioning` (ADR-0114) is the one module that prepares what an agent run needs besides
+`ahornblatt::provisioning` (ADR-0114) is the one module that prepares what an agent run needs besides
 its graph: model access (the executor), the `system_one` decider, the tools from outside the graph
 – MCP servers, knowledge, the built-in groups, skills, memory tools, the key-value store, sub-agents –
 and the long-term memory. It starts from a **loaded, resolved spec** (code files read, git skills
@@ -216,8 +216,8 @@ localised, tool packages resolved; the loader does that) and works in two stages
   `agent.tools_for(user)` give one flat list for callers that hand the tools on themselves.
 
 ```rust
-use grauwolf::config::ProcessEnv;
-use grauwolf::provisioning::{ProvisionOptions, ProvisionedAgent};
+use ahornblatt::config::ProcessEnv;
+use ahornblatt::provisioning::{ProvisionOptions, ProvisionedAgent};
 
 let options = ProvisionOptions::new(Arc::new(ProcessEnv));          // the one environment
 let agent = ProvisionedAgent::new(&spec, base_dir, options).await?;
@@ -233,13 +233,13 @@ LLM cache, the tool builder for `tools_dir` and the supplier of sub-agents. `wit
 `SubAgentSupplier`, which the `AgentLoader` implements; generated code passes
 `AgentLoader::for_provisioning(builder, &options)`. The user of the calling run is passed on to
 sub-agent runs. Tests of tool provisioning belong here: build a `ProvisionedAgent` with a `MapEnv`
-(see `crates/apps/grauwolf-host/tests/provisioning.rs`).
+(see `crates/apps/ahornblatt-host/tests/provisioning.rs`).
 
 ## 3.4 Configuring the `Interpreter` directly
 
 If you need more control – such as your own tool runtime or your own tools alongside the spec –
 you configure the `Interpreter` yourself. It has the same builder methods as the loader and a few
-more (`crates/domain/grauwolf-interpreter/src/lib.rs`):
+more (`crates/domain/ahornblatt-interpreter/src/lib.rs`):
 
 | Method | Effect |
 |---|---|
@@ -252,9 +252,9 @@ more (`crates/domain/grauwolf-interpreter/src/lib.rs`):
 For specs with tool code, you pass in the built artifacts yourself:
 
 ```rust
-let artifacts = grauwolf::loader::build_tools(file, &spec, &ToolBuilder::new(".grauwolf/tools"))?;
+let artifacts = ahornblatt::loader::build_tools(file, &spec, &ToolBuilder::new(".ahornblatt/tools"))?;
 let agent = Interpreter::new(Arc::new(executor))
-    .with_tool_runtime(Arc::new(grauwolf::sandbox::SandboxRuntime::new()?))
+    .with_tool_runtime(Arc::new(ahornblatt::sandbox::SandboxRuntime::new()?))
     .load_with_artifacts(&spec, &artifacts)?;
 ```
 
@@ -271,7 +271,7 @@ An `InterpretedAgent` can run any number of times; every run gets a fresh `Agent
   `resume_with(store, run_id, extras)` take `RunExtras` like `run_with` (without a conversation;
   `resume_with` rebuilds self-made tools from the checkpoint, ADR-0077).
 
-From `crates/domain/grauwolf-interpreter/tests/echo.rs` – an agent with a named type:
+From `crates/domain/ahornblatt-interpreter/tests/echo.rs` – an agent with a named type:
 
 ```rust
 let spec = AgentSpec::from_json(r#"{ "spec_version": 1, "name": "relay",
@@ -298,7 +298,7 @@ assert_eq!(output, serde_json::json!({ "text": "hi" }));
 | `approver` | `Option<ToolApprover>` | Approves tools that require approval; without it they are rejected |
 | `memory` | `Option<Arc<dyn FactMemory>>` | Long-term memory for `auto_recall`/`auto_remember` |
 
-Based on `crates/domain/grauwolf-interpreter/tests/run_with.rs` (shortened):
+Based on `crates/domain/ahornblatt-interpreter/tests/run_with.rs` (shortened):
 
 ```rust
 let history = Arc::new(MemoryChatHistoryStore::default());
@@ -320,14 +320,14 @@ let output = block_on(agent.run_with(
 
 After the run, the conversation store holds the user and assistant messages (without the system
 prompt); the next run with the same ID continues the conversation. You find persistent stores in
-`grauwolf::memory::FileChatHistoryStore` and `grauwolf::checkpoints::FileCheckpointStore`.
+`ahornblatt::memory::FileChatHistoryStore` and `ahornblatt::checkpoints::FileCheckpointStore`.
 
 ### Agents as tools: `into_tool`
 
 An agent can be a tool of another agent ([ADR-0040](../adr/0040-agent-as-tool.md)).
 `Arc<InterpretedAgent>::into_tool(name, description)` returns an `Arc<dyn DynTool>`. With text
 input, the argument is `{ "request": "…" }`; with a named input type, its schema; structured
-outputs come back as JSON text. Based on `crates/domain/grauwolf-interpreter/tests/agent_tool.rs`
+outputs come back as JSON text. Based on `crates/domain/ahornblatt-interpreter/tests/agent_tool.rs`
 (shortened):
 
 ```rust
@@ -344,12 +344,12 @@ assert_eq!(answer, "Hello");
 
 Tool code in specs runs in the WASM sandbox. Tools that **you** write in Rust, on the other hand,
 run directly in the process. The most convenient way to create them is the `#[tool]` macro from
-`grauwolf-macros` ([ADR-0003](../adr/0003-tool-definition.md), F03.5). Based on
-`crates/domain/grauwolf-tools/tests/tool_macro.rs`:
+`ahornblatt-macros` ([ADR-0003](../adr/0003-tool-definition.md), F03.5). Based on
+`crates/domain/ahornblatt-tools/tests/tool_macro.rs`:
 
 ```rust
-use grauwolf_macros::tool;
-use grauwolf_tools::{DynTool, ToolError, ToolRegistry};
+use ahornblatt_macros::tool;
+use ahornblatt_tools::{DynTool, ToolError, ToolRegistry};
 
 /// Adds two numbers.
 #[tool]
@@ -373,22 +373,22 @@ JSON schema). The tool name is the function name, the description comes from the
 the argument descriptions from `#[arg("…")]`. The function may be `async` or not and must return
 `Result<T, ToolError>`; `T` is given to the model as JSON text.
 
-For your `Cargo.toml`, the facade is enough: write `#[grauwolf::tool]` or `#[grauwolf::toolset]`
-(feature `macros`, enabled by default). The generated code then refers to `::grauwolf::tools`;
-serde and schemars come via `grauwolf::tools::__private`. Only if you work without the facade do
-you include `grauwolf-macros` and `grauwolf-tools` directly and write `#[tool]`/`#[toolset]` –
-their code refers to `::grauwolf_tools` (ADR-0003 addendum). Example via the facade:
-`crates/apps/grauwolf/tests/macros.rs`.
+For your `Cargo.toml`, the facade is enough: write `#[ahornblatt::tool]` or `#[ahornblatt::toolset]`
+(feature `macros`, enabled by default). The generated code then refers to `::ahornblatt::tools`;
+serde and schemars come via `ahornblatt::tools::__private`. Only if you work without the facade do
+you include `ahornblatt-macros` and `ahornblatt-tools` directly and write `#[tool]`/`#[toolset]` –
+their code refers to `::ahornblatt_tools` (ADR-0003 addendum). Example via the facade:
+`crates/apps/ahornblatt/tests/macros.rs`.
 
 ### Several tools with shared state: `#[toolset]`
 
 If several tools need the same object – a database connection, a shopping cart, a counter – you
 write them as methods of an `impl` block. `#[toolset]` turns every method marked `#[tool]` into a
 tool; they all share the object via `Arc<Self>`. Based on
-`crates/domain/grauwolf-tools/tests/toolset_macro.rs`:
+`crates/domain/ahornblatt-tools/tests/toolset_macro.rs`:
 
 ```rust
-use grauwolf_macros::toolset;
+use ahornblatt_macros::toolset;
 
 struct Shop {
     cart: Mutex<Vec<String>>,
@@ -430,25 +430,25 @@ let registry = ToolRegistry::default().extended(Arc::clone(&shop).tools());
   generic `impl` blocks and trait implementations.
 
 Without the macro, you implement the `Tool` trait yourself (`type Args: Deserialize + JsonSchema`,
-`type Output: Serialize`, `name`, `description`, `call`); `crates/domain/grauwolf-agents/tests/tool_loop.rs`
+`type Output: Serialize`, `name`, `description`, `call`); `crates/domain/ahornblatt-agents/tests/tool_loop.rs`
 shows this with the `Add` example. How `Tool`, `DynTool` and `ToolRegistry` fit together is
 explained in [Chapter 4](04-tools-internals.md).
 
 ## 3.7 A graph in code
 
 Instead of a spec, you can build the flow directly with the typed builder `TypedGraph` from
-`grauwolf-graph` and use the ready-made nodes and conditions from `grauwolf-agents`. The compiler
+`ahornblatt-graph` and use the ready-made nodes and conditions from `ahornblatt-agents`. The compiler
 checks that the types match at every edge.
 
 ### A single call
 
-Based on `crates/domain/grauwolf-agents/tests/llm_request.rs`:
+Based on `crates/domain/ahornblatt-agents/tests/llm_request.rs`:
 
 ```rust
-use grauwolf_agents::{AgentContext, conditions, nodes};
-use grauwolf_graph::TypedGraph;
-use grauwolf_llm::PromptExecutor;
-use grauwolf_prompt::{LlModel, Prompt};
+use ahornblatt_agents::{AgentContext, conditions, nodes};
+use ahornblatt_graph::TypedGraph;
+use ahornblatt_llm::PromptExecutor;
+use ahornblatt_prompt::{LlModel, Prompt};
 
 let graph = TypedGraph::<AgentContext, String, String>::build(|g| {
     let call_llm = g.node("call_llm", nodes::llm_request);
@@ -476,7 +476,7 @@ After the run, you can inspect the context: `ctx.prompt().messages` contains the
 
 ### With tools
 
-The tool loop, based on `crates/domain/grauwolf-agents/tests/tool_loop.rs`: tools are attached to the
+The tool loop, based on `crates/domain/ahornblatt-agents/tests/tool_loop.rs`: tools are attached to the
 context via `with_tools`, and two conditions branch on the model's answer.
 
 ```rust
@@ -516,7 +516,7 @@ untyped graphs).
 ### Your own nodes
 
 A node is a function `Fn(&mut Ctx, I) -> BoxFuture<Result<O, NodeError>>`. The doc test on
-`TypedGraphBuilder::edge` (`crates/domain/grauwolf-graph/src/typed.rs`) shows the smallest form:
+`TypedGraphBuilder::edge` (`crates/domain/ahornblatt-graph/src/typed.rs`) shows the smallest form:
 
 ```rust
 let graph = TypedGraph::<(), String, usize>::build(|g| {
@@ -539,7 +539,7 @@ catalog – see [Chapter 5](05-extending.md).
 If the model is to return a fixed format, you use `nodes::llm_request_structured::<T>`. `T`
 implements `Structured` and provides the name and JSON schema of the type
 ([ADR-0031](../adr/0031-structured-output.md)). Based on
-`crates/domain/grauwolf-agents/tests/llm_request_structured.rs`:
+`crates/domain/ahornblatt-agents/tests/llm_request_structured.rs`:
 
 ```rust
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -578,15 +578,15 @@ are unusable. In the interpreter, this corresponds to the node kind `llm_request
 
 ## Key points
 
-- The entry point is the `grauwolf` facade; Cargo features select providers and adapters.
+- The entry point is the `ahornblatt` facade; Cargo features select providers and adapters.
 - Simplest run: `load_spec` → `executor_from_env` → `Interpreter::new(..).load(&spec)` →
   `run(text)`.
 - `AgentLoader` loads specs completely (tool build, sandbox, MCP, built-in tools, sub-agents) and
   passes features, interceptors, prices, budget and approvals on to all agents.
 - `run_with(value, RunExtras { … })` gives a single run a feature, frame sink, conversation,
   tools, approver and memory; `into_tool` turns an agent into a tool.
-- Rust tools with `#[grauwolf::tool]`, several tools with shared state with
-  `#[grauwolf::toolset]` on an `impl` block (only the facade needed), graphs in code with
-  `TypedGraph::build` and the nodes/conditions from `grauwolf_agents`.
+- Rust tools with `#[ahornblatt::tool]`, several tools with shared state with
+  `#[ahornblatt::toolset]` on an `impl` block (only the facade needed), graphs in code with
+  `TypedGraph::build` and the nodes/conditions from `ahornblatt_agents`.
 
 Continue with [Chapter 4 – Tools from the inside](04-tools-internals.md).

@@ -33,7 +33,7 @@ own on GitHub, kept current with every change.
    commit, "pushing…", or why it failed (generation error, push refused).
 3. **Repository per workspace, token per studio (P3).** The workspace's settings hold the repository
    (`owner/name` on GitHub; the field also takes a pasted GitHub address, which is stored as `owner/name`, owner's decision 2026-11-19) and the branch (default `main`) – no secret, in
-   `.grauwolf-studio/workspace.json`. The studio holds one GitHub token (*our choice:* the git token
+   `.ahornblatt-studio/workspace.json`. The studio holds one GitHub token (*our choice:* the git token
    of ADR-0129's Kubernetes dialog becomes the studio's GitHub token, mode 0600; owner's decision
    2026-11-19: only the token is entered – git over https needs no user name; the studio asks GitHub
    whose it is, `GET /user`, and stores `login`, `name` and `id` with it): it pushes (it needs write access to the repository's contents) and Kaniko clones with
@@ -49,19 +49,19 @@ own on GitHub, kept current with every change.
 6. **Building (ADR-0129) is unchanged in shape:** `build_source(build/<name>)` finds `build/.git`, so
    Kaniko clones the project repository at the pushed commit and builds `<name>/`.
 7. **Layers.** Cloning, committing a folder and pushing over https with a token live in
-   `grauwolf-git` (libgit2); creating a GitHub repository is a small HTTP call in the studio.
+   `ahornblatt-git` (libgit2); creating a GitHub repository is a small HTTP call in the studio.
 
 ## Open points
-- A command line counterpart (`grauwolf harness publish`) for working without the studio.
+- A command line counterpart (`ahornblatt harness publish`) for working without the studio.
 - Changes made outside the studio (an editor, a coding agent through MCP that saves through the
   studio counts as the studio) are pushed only at the next save in the studio.
 - A push refused because the remote moved on (someone else pushed): rebase or stop with the message.
 
 ## Implementation notes (decision 2)
-- `Publisher` (`crates/apps/grauwolf-studio/src/publish.rs`) holds one queue and one background
+- `Publisher` (`crates/apps/ahornblatt-studio/src/publish.rs`) holds one queue and one background
   task per workspace; a harness queued twice is one job. A job is skipped (state `idle`) unless
   `build/` is a clone of the project repository. Generation, commit and push use the same code as
-  `harness generate` (`grauwolf_host::project::generate_harness`) and `grauwolf-git`
+  `harness generate` (`ahornblatt_host::project::generate_harness`) and `ahornblatt-git`
   (`commit_folder`, `push`), so a commit touches `build/<name>/` only.
 - Triggers are every save the studio knows: the document `:save`, `PUT /specs`, `PUT /harnesses`,
   `PUT /files` and the MCP tools that save or write. A harness is affected if the saved file is its
@@ -70,7 +70,7 @@ own on GitHub, kept current with every change.
 - A deleted harness file removes `build/<name>/` in a commit `<name>: removed`; the name is read
   before the delete, else the last published one is used.
 - Commit author: the name (else the login) of the GitHub user the token belongs to and `<id>+<login>@users.noreply.github.com` (`<login>@…` for a token stored before the account was read), else
-  `grauwolf studio <studio@grauwolf.invalid>`. Messages: `<name>: regenerated from <root spec>`
+  `ahornblatt studio <studio@ahornblatt.invalid>`. Messages: `<name>: regenerated from <root spec>`
   (the root spec of the harness, relative to the workspace, not the saved file).
 - `GET /workspaces/{id}/project-repository/status` and the document event `published` carry
   `idle|queued|publishing|published|unchanged|failed` with the last commit and the error (token
@@ -103,7 +103,7 @@ workspace was changed, `build/` stayed a clone of the old one and `:setup` refus
 (`409 project_repository_mismatch`). The refusal now carries `hint: "switch"` and the studio offers
 `POST …/project-repository:switch`: it deletes `build/` and clones the new repository exactly as
 `:setup` does (same branch, token, `.gitignore` line). *Our choices:* (1) nothing is ever deleted
-that is not in the old repository: `grauwolf_git::local_work` finds uncommitted changes (untracked
+that is not in the old repository: `ahornblatt_git::local_work` finds uncommitted changes (untracked
 files included, ignored ones not) and commits not on `origin/<branch>` (all of them without that
 ref), and any of it is `409 project_repository_unpushed` naming the commits and files – the owner
 pushes or discards it first; (2) it waits (`409 busy`) while a publication of the workspace is
@@ -122,8 +122,8 @@ while a publication, build or move runs (`409 busy`, retry later) or when the ne
 reachable and writable with the token (`502`; `check_remote_writable` connects for a push, so a
 read-only token or a missing repository shows now, not after `build/` is gone). (2) *Local work is
 never lost and never asked about:* commits not on `origin/<branch>` and uncommitted or untracked
-files are put on a commit "grauwolf: backup of uncommitted changes" and pushed to the branch
-`grauwolf/backup-<UTC date-time>` of the OLD repository; if that push fails, they are written as a git
+files are put on a commit "ahornblatt: backup of uncommitted changes" and pushed to the branch
+`ahornblatt/backup-<UTC date-time>` of the OLD repository; if that push fails, they are written as a git
 bundle to `<config dir>/history/<workspace>/backups/<timestamp>.bundle` (outside the workspace; the
 studio image has no `git` program and libgit2 has no bundle API, so the bundle is written with
 libgit2's pack builder – restore with `git fetch <file> refs/heads/*:refs/heads/*`); only if both

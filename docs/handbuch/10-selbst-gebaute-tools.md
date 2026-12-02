@@ -28,15 +28,15 @@ Das ist mächtig – und braucht Kontrolle. In diesem Kapitel lernst du
 Schon `"self_tools": {}` genügt: Der Agent bekommt dann zusätzlich das Tool `create_tool`. Ohne das Feld bekommt kein Agent dieses Tool.
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/10-werkzeugbauer.json \
+ahornblatt spec run docs/handbuch/beispiele/10-werkzeugbauer.json \
   "Wie viele Vokale hat das Wort Donaudampfschifffahrt?"
 ```
 
 Was jetzt passiert:
 
 1. Das Modell ruft `create_tool` mit vier Argumenten auf: `name` (snake_case), `description`, `args` (JSON-Schema der Argumente) und `code` (Rust).
-2. Weil `confirm` standardmäßig eingeschaltet ist, fragt grauwolf dich zuerst (siehe nächster Abschnitt).
-3. grauwolf baut den Code wie die Tools aus Kapitel 3 zu einem WebAssembly-Modul.
+2. Weil `confirm` standardmäßig eingeschaltet ist, fragt ahornblatt dich zuerst (siehe nächster Abschnitt).
+3. ahornblatt baut den Code wie die Tools aus Kapitel 3 zu einem WebAssembly-Modul.
 4. Das Modell bekommt `Tool 'count_vowels' is available from now on.` – ab der nächsten Anfrage wird das neue Tool angeboten.
 5. Das Modell ruft das neue Tool auf und antwortet.
 
@@ -61,7 +61,7 @@ let word = args["word"].as_str().ok_or("word is missing")?;
 Ok(word.chars().filter(|c| "aeiouAEIOU".contains(*c)).count().to_string())
 ```
 
-Modelle schreiben oft die ganze Funktion inklusive Signatur. Auch das wird akzeptiert: Beginnt der Code mit `fn tool(`, ruft grauwolf die Funktion selbst auf. Erlaubt sind nur `std` und `serde_json`; es gibt kein Netzwerk, keine Dateien und kein `unsafe`. Fehlt `args`, gilt `{ "type": "object" }`.
+Modelle schreiben oft die ganze Funktion inklusive Signatur. Auch das wird akzeptiert: Beginnt der Code mit `fn tool(`, ruft ahornblatt die Funktion selbst auf. Erlaubt sind nur `std` und `serde_json`; es gibt kein Netzwerk, keine Dateien und kein `unsafe`. Fehlt `args`, gilt `{ "type": "object" }`.
 
 ### Fehler gehen zurück an das Modell
 
@@ -115,7 +115,7 @@ Nur wenn du dem Agenten wirklich vertraust – etwa in einer abgeschotteten Test
 
 ## Gebaute Tools behalten
 
-Normalerweise lebt ein selbst gebautes Tool nur bis zum Ende des Laufs. Mit `save: true` speichert grauwolf jedes erfolgreich gebaute Tool im Tool-Ordner der Spec ([`beispiele/10-werkzeugbauer-speichern.json`](beispiele/10-werkzeugbauer-speichern.json)):
+Normalerweise lebt ein selbst gebautes Tool nur bis zum Ende des Laufs. Mit `save: true` speichert ahornblatt jedes erfolgreich gebaute Tool im Tool-Ordner der Spec ([`beispiele/10-werkzeugbauer-speichern.json`](beispiele/10-werkzeugbauer-speichern.json)):
 
 ```json
 {
@@ -142,7 +142,7 @@ Nach einem Bau enthält der Ordner `10-werkzeuge/` (relativ zur Spec, bei Bedarf
 10-werkzeuge/count_vowels.rs     der Code
 ```
 
-Beim nächsten Lauf lädt grauwolf den Tool-Ordner wie gewohnt (bei `spec chat` vor jeder Zeile, im Dienst vor jeder Anfrage an `/run` und `/run/stream`), und `count_vowels` ist von Anfang an da. Weil der Name dann belegt ist, baut der Agent es nicht noch einmal. Sieh dir gespeicherte Tools an, bevor du sie dauerhaft behältst – du kannst sie wie jede Tool-Datei bearbeiten oder löschen.
+Beim nächsten Lauf lädt ahornblatt den Tool-Ordner wie gewohnt (bei `spec chat` vor jeder Zeile, im Dienst vor jeder Anfrage an `/run` und `/run/stream`), und `count_vowels` ist von Anfang an da. Weil der Name dann belegt ist, baut der Agent es nicht noch einmal. Sieh dir gespeicherte Tools an, bevor du sie dauerhaft behältst – du kannst sie wie jede Tool-Datei bearbeiten oder löschen.
 
 ## Nur in bestimmten Subgraphen bauen
 
@@ -228,7 +228,7 @@ spec.json:/subgraphs/calculate/self_tools: `self_tools` in a subgraph needs `sel
 
 Selbst gebauter Code läuft genauso abgeschottet wie die Tools aus Kapitel 3: in einer **WebAssembly-Sandbox** ohne Netzwerk und ohne Dateisystem. Ein Tool kann nur Text aus seinen Argumenten berechnen.
 
-Das eigentliche Risiko ist der **Bau**: Der Code wird mit `cargo` auf deiner Maschine kompiliert. grauwolf sichert ihn in mehreren Schichten ab:
+Das eigentliche Risiko ist der **Bau**: Der Code wird mit `cargo` auf deiner Maschine kompiliert. ahornblatt sichert ihn in mehreren Schichten ab:
 
 1. Vor dem Bau werden verbotene Konstrukte abgelehnt: `include!` und Verwandte, `env!`, `option_env!`, `mod`, `extern`, `unsafe` und Attribute.
 2. `cargo` läuft mit einer leeren Umgebung (nur die Pfade der Toolchain) und mit `--offline`.
@@ -236,7 +236,7 @@ Das eigentliche Risiko ist der **Bau**: Der Code wird mit `cargo` auf deiner Mas
 4. Optional läuft `cargo` in einem weiteren Wrapper, den du mit `--build-wrapper` angibst – je Teil einmal, z. B.:
 
    ```bash
-   grauwolf spec serve docs/handbuch/beispiele/10-werkzeugbauer.json \
+   ahornblatt spec serve docs/handbuch/beispiele/10-werkzeugbauer.json \
      --build-wrapper bwrap --build-wrapper --unshare-net
    ```
 
@@ -246,7 +246,7 @@ Das eigentliche Risiko ist der **Bau**: Der Code wird mit `cargo` auf deiner Mas
 
 Dazu kommt die Freigabe mit `confirm`: Ein Mensch sieht den Code, bevor er gebaut wird.
 
-Der Bau braucht die Rust-Toolchain samt Target `wasm32-unknown-unknown` auf der Maschine, auf der der Agent läuft – wie in Kapitel 3 beschrieben. Gebaute Module landen im Cache (`--cache`, Standard `.grauwolf/tools`); derselbe Code wird nicht zweimal gebaut.
+Der Bau braucht die Rust-Toolchain samt Target `wasm32-unknown-unknown` auf der Maschine, auf der der Agent läuft – wie in Kapitel 3 beschrieben. Gebaute Module landen im Cache (`--cache`, Standard `.ahornblatt/tools`); derselbe Code wird nicht zweimal gebaut.
 
 ## Grenzen
 
@@ -256,7 +256,7 @@ Der Bau braucht die Rust-Toolchain samt Target `wasm32-unknown-unknown` auf der 
 
 ## Das Wichtigste in Kürze
 
-- `self_tools` in der Spec gibt dem Agenten das Tool `create_tool`; er schreibt Rust-Code, grauwolf baut ihn in die Sandbox, und das neue Tool steht ab der nächsten Anfrage zur Verfügung.
+- `self_tools` in der Spec gibt dem Agenten das Tool `create_tool`; er schreibt Rust-Code, ahornblatt baut ihn in die Sandbox, und das neue Tool steht ab der nächsten Anfrage zur Verfügung.
 - Grenzen setzt du mit `max_tools` und `max_code_bytes`; Fehler gehen als Tool-Ergebnis an das Modell zurück.
 - `confirm` (Standard) legt jeden Bau zur Freigabe vor – auf der Konsole oder über `/run/stream`; ohne Rückkanal wird er abgelehnt.
 - `save` speichert gebaute Tools im `tools_dir`.

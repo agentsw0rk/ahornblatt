@@ -9,7 +9,7 @@ fn the_workspace_follows_the_layer_rules() {
     assert!(
         packages
             .iter()
-            .any(|p| p.name == "grauwolf-graph" && p.layer == Layer::Domain),
+            .any(|p| p.name == "ahornblatt-graph" && p.layer == Layer::Domain),
         "Layers were not recognized: {packages:?}"
     );
     let violations = check(&packages);
@@ -41,10 +41,10 @@ fn the_tools_program_has_far_fewer_dependencies_than_the_cli() {
         xtask::arch::normal_dependency_count(&metadata, name)
             .unwrap_or_else(|| panic!("{name} is not in the workspace"))
     };
-    let (tools, cli) = (count("grauwolf-tools-app"), count("grauwolf-cli"));
+    let (tools, cli) = (count("ahornblatt-tools-app"), count("ahornblatt-cli"));
     assert!(
         tools * 100 <= cli * xtask::arch::TOOLS_APP_MAX_PERCENT_OF_CLI,
-        "grauwolf-tools-app has {tools} normal dependencies, grauwolf-cli {cli}: more than {}%          (a dependency on the host or an adapter the tool commands do not need?)",
+        "ahornblatt-tools-app has {tools} normal dependencies, ahornblatt-cli {cli}: more than {}%          (a dependency on the host or an adapter the tool commands do not need?)",
         xtask::arch::TOOLS_APP_MAX_PERCENT_OF_CLI
     );
 }

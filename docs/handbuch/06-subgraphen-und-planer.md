@@ -76,7 +76,7 @@ Modell von Anthropic:
 ```
 
 Die vollständige Datei mit beiden Tools: [`beispiele/06-subgraph.json`](beispiele/06-subgraph.json).
-`grauwolf spec graph` zeichnet Subgraphen als eigene Blöcke; die gestrichelte Linie zeigt, wo sie
+`ahornblatt spec graph` zeichnet Subgraphen als eigene Blöcke; die gestrichelte Linie zeigt, wo sie
 eingebunden sind:
 
 ```mermaid
@@ -123,7 +123,7 @@ flowchart TD
 Aufruf, etwa so:
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/06-subgraph.json \
+ahornblatt spec run docs/handbuch/beispiele/06-subgraph.json \
   "Der Hund schläft. Die Katze auch. Nur der Papagei redet ununterbrochen."
 ```
 
@@ -215,7 +215,7 @@ Ein Lastenrad ist teuer in der Anschaffung und braucht einen sicheren Stellplatz
 ```
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/06-parallel.json "Soll ich ein Lastenrad kaufen?"
+ahornblatt spec run docs/handbuch/beispiele/06-parallel.json "Soll ich ein Lastenrad kaufen?"
 ```
 
 ```text
@@ -274,7 +274,7 @@ So läuft es ab:
 
 1. Das Modell erstellt auf einem eigenen, kurzen Verlauf einen Plan aus Ziel und Schritten.
 2. Jeder Schritt geht als Auftrag an den Subgraphen, mit der eingebauten Anweisung
-   `Goal: …` / `Carry out step i of n: … and answer with the result.` (grauwolf sendet sie auf
+   `Goal: …` / `Carry out step i of n: … and answer with the result.` (ahornblatt sendet sie auf
    Englisch). Seine Tool-Auswahl und sein Modell gelten dabei.
 3. Mit `critic` wird vor jedem weiteren Schritt geprüft. Abgelehnt wird nur, wenn die restlichen
    Schritte das Ziel nicht mehr erreichen können; dann entsteht ein neuer Plan, der die bisherigen
@@ -286,7 +286,7 @@ Der `plan`-Node selbst ist `string` → `string`. Reicht `max_iterations` nicht,
 `plan_built` und `plan_step_executed`.
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/06-plan.json \
+ahornblatt spec run docs/handbuch/beispiele/06-plan.json \
   "Plane zwei Tage Hamburg mit Kindern bei Regen, mit Uhrzeiten."
 ```
 
@@ -302,7 +302,7 @@ möglichen Aktionen schon kennst, die Reihenfolge aber aus der Lage folgen soll.
 - **Aktionen** mit Vorbedingungen (`pre`), Wirkungen (`effects`) und Kosten (`cost`),
 - **Ziele** als gewünschte Fakten, optional mit einer `priority`.
 
-grauwolf sucht dann vor jedem Schritt vom aktuellen Zustand aus den günstigsten Weg zu einem Ziel
+ahornblatt sucht dann vor jedem Schritt vom aktuellen Zustand aus den günstigsten Weg zu einem Ziel
 (mit dem A*-Suchverfahren) und führt die nächste Aktion über ihren Subgraphen (oder einen Unteragenten)
 aus. Die Planung selbst kostet also keine Modellanfrage.
 
@@ -350,7 +350,7 @@ Die Parameter im Einzelnen:
 Wie eine Aktion läuft:
 
 - Ihr Subgraph bekommt die ursprüngliche Aufgabe plus `Action: <name>` (eine eingebaute
-  Anweisung, die grauwolf auf Englisch sendet) und darunter die `description` – oder den Text deiner
+  Anweisung, die ahornblatt auf Englisch sendet) und darunter die `description` – oder den Text deiner
   `input`-Vorlage (siehe unten). Weil alle Aktionen eines Subgraph-Ausführenden im selben Verlauf
   arbeiten, sieht `revise` die Rohfassung aus dem Schritt davor.
 - Nach Erfolg gelten die `effects`. Liefert der Subgraph ein Objekt (einen eigenen Typ als
@@ -363,7 +363,7 @@ Wie eine Aktion läuft:
   search limits` ab.
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/06-goap.json "Ein kurzer Artikel über Stadtbienen."
+ahornblatt spec run docs/handbuch/beispiele/06-goap.json "Ein kurzer Artikel über Stadtbienen."
 ```
 
 Die Ausgabe ist etwa der geprüfte Artikel aus `check_facts`.
@@ -473,7 +473,7 @@ flowchart TD
 
 ### Zwischen Zielen wählen
 
-Sind mehrere Ziele erreichbar, berechnet grauwolf für jedes den günstigsten Plan und verfolgt das Ziel
+Sind mehrere Ziele erreichbar, berechnet ahornblatt für jedes den günstigsten Plan und verfolgt das Ziel
 mit dem kleinsten Wert *Kosten / (priority + 1)*. Ein Ziel mit `"priority": 1` zählt also halb so
 teuer wie eines ohne; bei gleichen Werten gewinnt das zuerst deklarierte Ziel. Der Lauf endet, sobald
 irgendein Ziel gilt.

@@ -5,7 +5,7 @@
 
 | ID | Feature | Rust approach | Prio |
 |----|---------|-------------|------|
-| F09.1 | MCP client: register the tools of an MCP server as grauwolf tools | Official Rust SDK `rmcp`; adapter MCP tool → `DynTool` | M2 |
+| F09.1 | MCP client: register the tools of an MCP server as ahornblatt tools | Official Rust SDK `rmcp`; adapter MCP tool → `DynTool` | M2 |
 | F09.2 | Transports stdio (start process) & SSE/Streamable HTTP | `rmcp` transports | M2 |
 | F09.3 | MCP metadata (server info, attributes for OTel) | Struct + OTel attributes | M2 |
 | F09.4 | MCP server: offer own tools as an MCP server | `rmcp` server with `ToolRegistry` bridge | M3 |

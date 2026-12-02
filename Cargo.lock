@@ -21,6 +21,900 @@ dependencies = [
 ]
 
 [[package]]
+name = "ahornblatt"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "ahornblatt-anthropic",
+ "ahornblatt-bedrock",
+ "ahornblatt-builder-agent",
+ "ahornblatt-gemini",
+ "ahornblatt-graph",
+ "ahornblatt-host",
+ "ahornblatt-interpreter",
+ "ahornblatt-llm",
+ "ahornblatt-macros",
+ "ahornblatt-ollama",
+ "ahornblatt-openai",
+ "ahornblatt-prompt",
+ "ahornblatt-rag",
+ "ahornblatt-sandbox",
+ "ahornblatt-server",
+ "ahornblatt-spec",
+ "ahornblatt-toolbuild",
+ "ahornblatt-toolpkg",
+ "ahornblatt-tools",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-a2a"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-prompt",
+ "ahornblatt-spiffe",
+ "ahornblatt-tools",
+ "futures-util",
+ "reqwest",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-agent-deploy"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agent-tree",
+ "ahornblatt-config",
+ "ahornblatt-egress",
+ "ahornblatt-k8s",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "serde_json",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "ahornblatt-agent-tree"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-builtin-tools",
+ "ahornblatt-config",
+ "ahornblatt-generator",
+ "ahornblatt-git",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "ahornblatt-toolbuild",
+ "ahornblatt-toolpkg",
+ "ahornblatt-tools",
+ "serde_json",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "ahornblatt-agents"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-graph",
+ "ahornblatt-llm",
+ "ahornblatt-prompt",
+ "ahornblatt-test",
+ "ahornblatt-tools",
+ "futures-executor",
+ "futures-util",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-anthropic"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-llm",
+ "ahornblatt-llm-http",
+ "ahornblatt-prompt",
+ "ahornblatt-test",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-atlassian"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-prompt",
+ "ahornblatt-tools",
+ "futures-util",
+ "regex",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-bedrock"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-llm",
+ "ahornblatt-llm-http",
+ "ahornblatt-prompt",
+ "ahornblatt-test",
+ "futures-util",
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-builder-agent"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "ahornblatt-graph",
+ "ahornblatt-llm",
+ "ahornblatt-prompt",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "futures-executor",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-builtin-tools"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-prompt",
+ "ahornblatt-test",
+ "ahornblatt-tools",
+ "futures-util",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-cli"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "ahornblatt-builder-agent",
+ "ahornblatt-egress",
+ "ahornblatt-generator",
+ "ahornblatt-git",
+ "ahornblatt-host",
+ "ahornblatt-identity",
+ "ahornblatt-interpreter",
+ "ahornblatt-llm",
+ "ahornblatt-prompt",
+ "ahornblatt-server",
+ "ahornblatt-spec",
+ "ahornblatt-spiffe",
+ "ahornblatt-test",
+ "ahornblatt-toolbuild",
+ "ahornblatt-toolpkg",
+ "ahornblatt-tools",
+ "ahornblatt-tools-app",
+ "axum",
+ "clap",
+ "futures-util",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-cluster-setup"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agent-deploy",
+ "ahornblatt-agent-tree",
+ "ahornblatt-config",
+ "ahornblatt-k8s",
+ "ahornblatt-openbao",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "clap",
+ "getrandom 0.3.4",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-codegen"
+version = "0.1.4"
+dependencies = [
+ "indexmap",
+ "prettyplease",
+ "proc-macro2",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "ahornblatt-config"
+version = "0.1.4"
+
+[[package]]
+name = "ahornblatt-credentials"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-config",
+ "ahornblatt-openbao",
+ "ahornblatt-spiffe",
+ "ahornblatt-test",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-egress"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agent-tree",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "ahornblatt-gemini"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-llm",
+ "ahornblatt-llm-http",
+ "ahornblatt-prompt",
+ "ahornblatt-rag",
+ "ahornblatt-test",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-generator"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "ahornblatt-builtin-tools",
+ "ahornblatt-codegen",
+ "ahornblatt-graph",
+ "ahornblatt-interpreter",
+ "ahornblatt-llm",
+ "ahornblatt-sandbox",
+ "ahornblatt-spec",
+ "ahornblatt-spiffe",
+ "ahornblatt-test",
+ "ahornblatt-toolbuild",
+ "ahornblatt-tools",
+ "futures-executor",
+ "futures-util",
+ "insta",
+ "reqwest",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-git"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-config",
+ "ahornblatt-git",
+ "ahornblatt-spiffe",
+ "ahornblatt-test",
+ "axum",
+ "base64 0.22.1",
+ "git2",
+ "reqwest",
+ "serde_json",
+ "ssh-key",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "ahornblatt-graph"
+version = "0.1.4"
+dependencies = [
+ "futures-executor",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-host"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-a2a",
+ "ahornblatt-agent-tree",
+ "ahornblatt-agents",
+ "ahornblatt-anthropic",
+ "ahornblatt-atlassian",
+ "ahornblatt-bedrock",
+ "ahornblatt-builder-agent",
+ "ahornblatt-builtin-tools",
+ "ahornblatt-config",
+ "ahornblatt-credentials",
+ "ahornblatt-egress",
+ "ahornblatt-gemini",
+ "ahornblatt-generator",
+ "ahornblatt-git",
+ "ahornblatt-graph",
+ "ahornblatt-identity",
+ "ahornblatt-interpreter",
+ "ahornblatt-llm",
+ "ahornblatt-mcp",
+ "ahornblatt-ollama",
+ "ahornblatt-openai",
+ "ahornblatt-openbao",
+ "ahornblatt-otel",
+ "ahornblatt-prompt",
+ "ahornblatt-rag",
+ "ahornblatt-sandbox",
+ "ahornblatt-spec",
+ "ahornblatt-spiffe",
+ "ahornblatt-store-pgvector",
+ "ahornblatt-store-sql",
+ "ahornblatt-systemone",
+ "ahornblatt-test",
+ "ahornblatt-toolbuild",
+ "ahornblatt-toolpkg",
+ "ahornblatt-tools",
+ "ahornblatt-tools-command",
+ "ahornblatt-tools-git",
+ "ahornblatt-tools-web",
+ "base64 0.22.1",
+ "futures-executor",
+ "futures-util",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-identity"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-identity",
+ "ahornblatt-openbao",
+ "ahornblatt-spiffe",
+ "ahornblatt-test",
+ "ahornblatt-tools",
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-interpreter"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "ahornblatt-graph",
+ "ahornblatt-llm",
+ "ahornblatt-planner",
+ "ahornblatt-prompt",
+ "ahornblatt-sandbox",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "ahornblatt-toolbuild",
+ "ahornblatt-tools",
+ "futures-executor",
+ "futures-util",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-k8-ops-app"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agent-deploy",
+ "ahornblatt-agent-tree",
+ "ahornblatt-cluster-setup",
+ "ahornblatt-config",
+ "ahornblatt-egress",
+ "ahornblatt-git",
+ "ahornblatt-k8s",
+ "ahornblatt-openbao",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "clap",
+ "getrandom 0.3.4",
+ "git2",
+ "rpassword",
+ "serde_json",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "ahornblatt-k8s"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-k8s",
+ "ahornblatt-test",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "k8s-openapi",
+ "kube",
+ "rustls",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-tungstenite",
+ "tower",
+]
+
+[[package]]
+name = "ahornblatt-llm"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-prompt",
+ "futures-executor",
+ "futures-util",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-llm-http"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-llm",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-macros"
+version = "0.1.4"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "ahornblatt-mcp"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-mcp",
+ "ahornblatt-prompt",
+ "ahornblatt-spiffe",
+ "ahornblatt-tools",
+ "axum",
+ "futures-util",
+ "reqwest",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-oci"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-oci",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "axum",
+ "base64 0.22.1",
+ "p256",
+ "rand_core 0.6.4",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-ollama"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-llm",
+ "ahornblatt-llm-http",
+ "ahornblatt-prompt",
+ "ahornblatt-rag",
+ "ahornblatt-test",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-openai"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-llm",
+ "ahornblatt-llm-http",
+ "ahornblatt-prompt",
+ "ahornblatt-rag",
+ "ahornblatt-test",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-openbao"
+version = "0.1.4"
+dependencies = [
+ "base64 0.22.1",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-otel"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "ahornblatt-prompt",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "ahornblatt-planner"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "ahornblatt-graph",
+ "ahornblatt-llm",
+ "ahornblatt-prompt",
+ "ahornblatt-test",
+ "ahornblatt-tools",
+ "futures-executor",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-prompt"
+version = "0.1.4"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ahornblatt-rag"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-prompt",
+ "ahornblatt-tools",
+ "futures-executor",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-sandbox"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-tools",
+ "futures-executor",
+ "futures-util",
+ "serde_json",
+ "thiserror",
+ "wasmtime",
+]
+
+[[package]]
+name = "ahornblatt-server"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-a2a",
+ "ahornblatt-agents",
+ "ahornblatt-host",
+ "ahornblatt-identity",
+ "ahornblatt-interpreter",
+ "ahornblatt-llm",
+ "ahornblatt-mcp",
+ "ahornblatt-ollama",
+ "ahornblatt-otel",
+ "ahornblatt-prompt",
+ "ahornblatt-spec",
+ "ahornblatt-spiffe",
+ "ahornblatt-test",
+ "ahornblatt-tools",
+ "axum",
+ "futures-executor",
+ "futures-util",
+ "getrandom 0.3.4",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-rustls",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-spec"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-graph",
+ "ahornblatt-spec-model",
+ "ahornblatt-strategies",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-spec-model"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-graph",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-spiffe"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-config",
+ "ahornblatt-spiffe",
+ "ahornblatt-test",
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "h2",
+ "http",
+ "prost",
+ "rustls",
+ "rustls-webpki",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "ahornblatt-store-pgvector"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-rag",
+ "futures-util",
+ "sha2",
+ "sqlx",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-store-sql"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "ahornblatt-graph",
+ "ahornblatt-prompt",
+ "ahornblatt-test",
+ "futures-util",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-strategies"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-graph",
+ "ahornblatt-spec-model",
+ "serde_json",
+]
+
+[[package]]
+name = "ahornblatt-systemone"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agents",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "ahornblatt-test"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-llm",
+ "ahornblatt-prompt",
+ "futures-executor",
+ "futures-util",
+ "serde_json",
+]
+
+[[package]]
+name = "ahornblatt-toolbuild"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-sandbox",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "ahornblatt-tools",
+ "futures-executor",
+ "proc-macro2",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "ahornblatt-toolpkg"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-config",
+ "ahornblatt-git",
+ "ahornblatt-oci",
+ "ahornblatt-spec",
+ "ahornblatt-test",
+ "ahornblatt-toolbuild",
+ "ahornblatt-toolpkg",
+ "ahornblatt-tools",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-tools"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-macros",
+ "ahornblatt-prompt",
+ "futures-executor",
+ "futures-util",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "ahornblatt-tools-app"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-agent-tree",
+ "ahornblatt-config",
+ "ahornblatt-git",
+ "ahornblatt-spec",
+ "ahornblatt-toolbuild",
+ "ahornblatt-toolpkg",
+ "ahornblatt-tools",
+ "clap",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-tools-command"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-prompt",
+ "ahornblatt-tools",
+ "futures-util",
+ "libc",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-tools-git"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-git",
+ "ahornblatt-prompt",
+ "ahornblatt-spiffe",
+ "ahornblatt-test",
+ "ahornblatt-tools",
+ "futures-util",
+ "git2",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "ahornblatt-tools-web"
+version = "0.1.4"
+dependencies = [
+ "ahornblatt-prompt",
+ "ahornblatt-spiffe",
+ "ahornblatt-tools",
+ "futures-util",
+ "regex",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "wiremock",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1239,900 +2133,6 @@ checksum = "05f05586d4d4df3d47123207826c40b252728b438a1a07bad3c01ee6bea401df"
 dependencies = [
  "arraydeque",
  "smallvec",
-]
-
-[[package]]
-name = "grauwolf"
-version = "0.1.4"
-dependencies = [
- "grauwolf-agents",
- "grauwolf-anthropic",
- "grauwolf-bedrock",
- "grauwolf-builder-agent",
- "grauwolf-gemini",
- "grauwolf-graph",
- "grauwolf-host",
- "grauwolf-interpreter",
- "grauwolf-llm",
- "grauwolf-macros",
- "grauwolf-ollama",
- "grauwolf-openai",
- "grauwolf-prompt",
- "grauwolf-rag",
- "grauwolf-sandbox",
- "grauwolf-server",
- "grauwolf-spec",
- "grauwolf-toolbuild",
- "grauwolf-toolpkg",
- "grauwolf-tools",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-a2a"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-prompt",
- "grauwolf-spiffe",
- "grauwolf-tools",
- "reqwest",
- "serde_json",
- "thiserror",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-agent-deploy"
-version = "0.1.4"
-dependencies = [
- "grauwolf-agent-tree",
- "grauwolf-config",
- "grauwolf-egress",
- "grauwolf-k8s",
- "grauwolf-spec",
- "grauwolf-test",
- "serde_json",
- "tokio",
- "toml",
-]
-
-[[package]]
-name = "grauwolf-agent-tree"
-version = "0.1.4"
-dependencies = [
- "grauwolf-builtin-tools",
- "grauwolf-config",
- "grauwolf-generator",
- "grauwolf-git",
- "grauwolf-spec",
- "grauwolf-test",
- "grauwolf-toolbuild",
- "grauwolf-toolpkg",
- "grauwolf-tools",
- "serde_json",
- "tokio",
- "toml",
-]
-
-[[package]]
-name = "grauwolf-agents"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-graph",
- "grauwolf-llm",
- "grauwolf-prompt",
- "grauwolf-test",
- "grauwolf-tools",
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-anthropic"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-llm",
- "grauwolf-llm-http",
- "grauwolf-prompt",
- "grauwolf-test",
- "serde",
- "serde_json",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-atlassian"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-prompt",
- "grauwolf-tools",
- "regex",
- "reqwest",
- "serde_json",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-bedrock"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-llm",
- "grauwolf-llm-http",
- "grauwolf-prompt",
- "grauwolf-test",
- "hmac",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-builder-agent"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-agents",
- "grauwolf-graph",
- "grauwolf-llm",
- "grauwolf-prompt",
- "grauwolf-spec",
- "grauwolf-test",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-builtin-tools"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-prompt",
- "grauwolf-test",
- "grauwolf-tools",
- "regex",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-cli"
-version = "0.1.4"
-dependencies = [
- "axum",
- "clap",
- "futures-util",
- "grauwolf-agents",
- "grauwolf-builder-agent",
- "grauwolf-egress",
- "grauwolf-generator",
- "grauwolf-git",
- "grauwolf-host",
- "grauwolf-identity",
- "grauwolf-interpreter",
- "grauwolf-llm",
- "grauwolf-prompt",
- "grauwolf-server",
- "grauwolf-spec",
- "grauwolf-spiffe",
- "grauwolf-test",
- "grauwolf-toolbuild",
- "grauwolf-toolpkg",
- "grauwolf-tools",
- "grauwolf-tools-app",
- "reqwest",
- "serde_json",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-cluster-setup"
-version = "0.1.4"
-dependencies = [
- "clap",
- "getrandom 0.3.4",
- "grauwolf-agent-deploy",
- "grauwolf-agent-tree",
- "grauwolf-config",
- "grauwolf-k8s",
- "grauwolf-openbao",
- "grauwolf-spec",
- "grauwolf-test",
- "serde_json",
- "sha2",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-codegen"
-version = "0.1.4"
-dependencies = [
- "indexmap",
- "prettyplease",
- "proc-macro2",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "grauwolf-config"
-version = "0.1.4"
-
-[[package]]
-name = "grauwolf-credentials"
-version = "0.1.4"
-dependencies = [
- "grauwolf-config",
- "grauwolf-openbao",
- "grauwolf-spiffe",
- "grauwolf-test",
- "serde",
- "serde_json",
- "tokio",
- "toml",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-egress"
-version = "0.1.4"
-dependencies = [
- "grauwolf-agent-tree",
- "grauwolf-spec",
- "grauwolf-test",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "grauwolf-gemini"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-llm",
- "grauwolf-llm-http",
- "grauwolf-prompt",
- "grauwolf-rag",
- "grauwolf-test",
- "serde",
- "serde_json",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-generator"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-agents",
- "grauwolf-builtin-tools",
- "grauwolf-codegen",
- "grauwolf-graph",
- "grauwolf-interpreter",
- "grauwolf-llm",
- "grauwolf-sandbox",
- "grauwolf-spec",
- "grauwolf-spiffe",
- "grauwolf-test",
- "grauwolf-toolbuild",
- "grauwolf-tools",
- "insta",
- "reqwest",
- "serde_json",
- "thiserror",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-git"
-version = "0.1.4"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "git2",
- "grauwolf-config",
- "grauwolf-git",
- "grauwolf-spiffe",
- "grauwolf-test",
- "reqwest",
- "serde_json",
- "ssh-key",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "grauwolf-graph"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-host"
-version = "0.1.4"
-dependencies = [
- "base64 0.22.1",
- "futures-executor",
- "futures-util",
- "grauwolf-a2a",
- "grauwolf-agent-tree",
- "grauwolf-agents",
- "grauwolf-anthropic",
- "grauwolf-atlassian",
- "grauwolf-bedrock",
- "grauwolf-builder-agent",
- "grauwolf-builtin-tools",
- "grauwolf-config",
- "grauwolf-credentials",
- "grauwolf-egress",
- "grauwolf-gemini",
- "grauwolf-generator",
- "grauwolf-git",
- "grauwolf-graph",
- "grauwolf-identity",
- "grauwolf-interpreter",
- "grauwolf-llm",
- "grauwolf-mcp",
- "grauwolf-ollama",
- "grauwolf-openai",
- "grauwolf-openbao",
- "grauwolf-otel",
- "grauwolf-prompt",
- "grauwolf-rag",
- "grauwolf-sandbox",
- "grauwolf-spec",
- "grauwolf-spiffe",
- "grauwolf-store-pgvector",
- "grauwolf-store-sql",
- "grauwolf-systemone",
- "grauwolf-test",
- "grauwolf-toolbuild",
- "grauwolf-toolpkg",
- "grauwolf-tools",
- "grauwolf-tools-command",
- "grauwolf-tools-git",
- "grauwolf-tools-web",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-identity"
-version = "0.1.4"
-dependencies = [
- "aws-lc-rs",
- "base64 0.22.1",
- "futures-util",
- "grauwolf-identity",
- "grauwolf-openbao",
- "grauwolf-spiffe",
- "grauwolf-test",
- "grauwolf-tools",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-interpreter"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-agents",
- "grauwolf-graph",
- "grauwolf-llm",
- "grauwolf-planner",
- "grauwolf-prompt",
- "grauwolf-sandbox",
- "grauwolf-spec",
- "grauwolf-test",
- "grauwolf-toolbuild",
- "grauwolf-tools",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-k8-ops-app"
-version = "0.1.4"
-dependencies = [
- "clap",
- "getrandom 0.3.4",
- "git2",
- "grauwolf-agent-deploy",
- "grauwolf-agent-tree",
- "grauwolf-cluster-setup",
- "grauwolf-config",
- "grauwolf-egress",
- "grauwolf-git",
- "grauwolf-k8s",
- "grauwolf-openbao",
- "grauwolf-spec",
- "grauwolf-test",
- "rpassword",
- "serde_json",
- "tokio",
- "toml",
-]
-
-[[package]]
-name = "grauwolf-k8s"
-version = "0.1.4"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "futures-util",
- "grauwolf-k8s",
- "grauwolf-test",
- "http",
- "http-body-util",
- "k8s-openapi",
- "kube",
- "rustls",
- "serde_json",
- "sha2",
- "tokio",
- "tokio-tungstenite",
- "tower",
-]
-
-[[package]]
-name = "grauwolf-llm"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-prompt",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-llm-http"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-llm",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-macros"
-version = "0.1.4"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "grauwolf-mcp"
-version = "0.1.4"
-dependencies = [
- "axum",
- "futures-util",
- "grauwolf-mcp",
- "grauwolf-prompt",
- "grauwolf-spiffe",
- "grauwolf-tools",
- "reqwest",
- "serde_json",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-oci"
-version = "0.1.4"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "grauwolf-oci",
- "grauwolf-spec",
- "grauwolf-test",
- "p256",
- "rand_core 0.6.4",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-ollama"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-llm",
- "grauwolf-llm-http",
- "grauwolf-prompt",
- "grauwolf-rag",
- "grauwolf-test",
- "serde",
- "serde_json",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-openai"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-llm",
- "grauwolf-llm-http",
- "grauwolf-prompt",
- "grauwolf-rag",
- "grauwolf-test",
- "serde",
- "serde_json",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-openbao"
-version = "0.1.4"
-dependencies = [
- "base64 0.22.1",
- "reqwest",
- "serde_json",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-otel"
-version = "0.1.4"
-dependencies = [
- "grauwolf-agents",
- "grauwolf-prompt",
- "opentelemetry",
- "opentelemetry_sdk",
- "serde_json",
-]
-
-[[package]]
-name = "grauwolf-planner"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-agents",
- "grauwolf-graph",
- "grauwolf-llm",
- "grauwolf-prompt",
- "grauwolf-test",
- "grauwolf-tools",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-prompt"
-version = "0.1.4"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "grauwolf-rag"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-prompt",
- "grauwolf-tools",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-sandbox"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-tools",
- "serde_json",
- "thiserror",
- "wasmtime",
-]
-
-[[package]]
-name = "grauwolf-server"
-version = "0.1.4"
-dependencies = [
- "axum",
- "futures-executor",
- "futures-util",
- "getrandom 0.3.4",
- "grauwolf-a2a",
- "grauwolf-agents",
- "grauwolf-host",
- "grauwolf-identity",
- "grauwolf-interpreter",
- "grauwolf-llm",
- "grauwolf-mcp",
- "grauwolf-ollama",
- "grauwolf-otel",
- "grauwolf-prompt",
- "grauwolf-spec",
- "grauwolf-spiffe",
- "grauwolf-test",
- "grauwolf-tools",
- "opentelemetry",
- "opentelemetry_sdk",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tokio-rustls",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-spec"
-version = "0.1.4"
-dependencies = [
- "grauwolf-graph",
- "grauwolf-spec-model",
- "grauwolf-strategies",
- "schemars",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-spec-model"
-version = "0.1.4"
-dependencies = [
- "grauwolf-graph",
- "schemars",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-spiffe"
-version = "0.1.4"
-dependencies = [
- "aws-lc-rs",
- "base64 0.22.1",
- "bytes",
- "futures-util",
- "grauwolf-config",
- "grauwolf-spiffe",
- "grauwolf-test",
- "h2",
- "http",
- "prost",
- "rustls",
- "rustls-webpki",
- "serde_json",
- "thiserror",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "grauwolf-store-pgvector"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-rag",
- "sha2",
- "sqlx",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-store-sql"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-agents",
- "grauwolf-graph",
- "grauwolf-prompt",
- "grauwolf-test",
- "serde_json",
- "sqlx",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-strategies"
-version = "0.1.4"
-dependencies = [
- "grauwolf-graph",
- "grauwolf-spec-model",
- "serde_json",
-]
-
-[[package]]
-name = "grauwolf-systemone"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-agents",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "grauwolf-test"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-llm",
- "grauwolf-prompt",
- "serde_json",
-]
-
-[[package]]
-name = "grauwolf-toolbuild"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "grauwolf-sandbox",
- "grauwolf-spec",
- "grauwolf-test",
- "grauwolf-tools",
- "proc-macro2",
- "serde_json",
- "sha2",
- "thiserror",
-]
-
-[[package]]
-name = "grauwolf-toolpkg"
-version = "0.1.4"
-dependencies = [
- "grauwolf-config",
- "grauwolf-git",
- "grauwolf-oci",
- "grauwolf-spec",
- "grauwolf-test",
- "grauwolf-toolbuild",
- "grauwolf-toolpkg",
- "grauwolf-tools",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-tools"
-version = "0.1.4"
-dependencies = [
- "futures-executor",
- "futures-util",
- "grauwolf-macros",
- "grauwolf-prompt",
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
- "toml",
-]
-
-[[package]]
-name = "grauwolf-tools-app"
-version = "0.1.4"
-dependencies = [
- "clap",
- "grauwolf-agent-tree",
- "grauwolf-config",
- "grauwolf-git",
- "grauwolf-spec",
- "grauwolf-toolbuild",
- "grauwolf-toolpkg",
- "grauwolf-tools",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-tools-command"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-prompt",
- "grauwolf-tools",
- "libc",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-tools-git"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "git2",
- "grauwolf-git",
- "grauwolf-prompt",
- "grauwolf-spiffe",
- "grauwolf-test",
- "grauwolf-tools",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "grauwolf-tools-web"
-version = "0.1.4"
-dependencies = [
- "futures-util",
- "grauwolf-prompt",
- "grauwolf-spiffe",
- "grauwolf-tools",
- "regex",
- "reqwest",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "wiremock",
 ]
 
 [[package]]
@@ -5597,7 +5597,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "xtask"
 version = "0.1.4"
 dependencies = [
- "grauwolf-test",
+ "ahornblatt-test",
  "serde",
  "serde_json",
 ]

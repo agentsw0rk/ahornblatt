@@ -8,7 +8,7 @@ Several branches should run concurrently, each with its own copy of the context,
 
 ## Decision
 - `AgentContext::fork()` copies the context (history, model, storage, tools, features); `absorb(branch)` takes over history, model, and storage of a branch.
-- `grauwolf_agents::parallel::run_parallel(ctx, branches, input, merge)`: each branch (graph plus optional scope) runs on its own fork, all concurrently (`join_all`, no runtime dependency). Merge strategies:
+- `ahornblatt_agents::parallel::run_parallel(ctx, branches, input, merge)`: each branch (graph plus optional scope) runs on its own fork, all concurrently (`join_all`, no runtime dependency). Merge strategies:
   - `concat` (text output only): results as `## <branch>` sections; the caller's history remains unchanged.
   - `index { index }`: result and context of the branch `index` are taken over.
   - `llm_select { criteria }`: an evaluation without tools selects the best branch (as `llm_request_best_of`); its result and context are taken over.

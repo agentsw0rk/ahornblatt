@@ -7,7 +7,7 @@
 Planning agents (E10) work in a loop: create plan → execute step → finished? → re-plan if necessary. They come as an LLM planner (optionally with a critic) and as GOAP (A* search over actions with preconditions, effects, and costs). A separate agent type alongside graph agents, whose steps run without tools, would be too limited.
 
 ## Decision
-- New domain crate `grauwolf-planner` (depends on grauwolf-agents and grauwolf-graph).
+- New domain crate `ahornblatt-planner` (depends on ahornblatt-agents and ahornblatt-graph).
 - Trait `Planner` with `initial_state`, `build_plan`, `execute_step`, `is_completed`, `output`; a generic loop `run_planner` with an iteration limit and planner events (F10.7).
 - `LlmPlanner`: plan as a structured response (`Plan { goal, steps }`), optionally with a critic (a second call that returns "continue" or "re-plan" with a justification). **Every step runs through a graph** (`Graph<AgentContext>`, text → text), thus also with the tool loop; the result of the last step is the output.
 - GOAP generic over a state `S: Clone + Eq + Hash` with its own A* and cost functions; replan when the actual state deviates from the assumption (F10.4–F10.6).

@@ -1,0 +1,21 @@
+[package]
+name = "ahornblatt-agent-deploy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ahornblatt-agent-tree.workspace = true
+ahornblatt-config.workspace = true
+ahornblatt-egress.workspace = true
+ahornblatt-k8s.workspace = true
+ahornblatt-spec.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+ahornblatt-k8s = { workspace = true, features = ["testing"] }
+ahornblatt-test.workspace = true

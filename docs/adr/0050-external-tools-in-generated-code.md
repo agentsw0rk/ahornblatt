@@ -9,7 +9,7 @@ MCP tools (ADR-0036), the search tool from `knowledge` (ADR-0038), sub-agents fr
 ## Decision
 - Generated crates get `pub const EXTERNAL_TOOLS: &[&str]` (all names that must come from outside) and `pub async fn run_with_tools(executor, input, external: Vec<Arc<dyn DynTool>>)`; a missing expected tool is an error naming it. `run(executor, input)` calls `run_with_tools` without external tools.
 - The generator no longer rejects `mcp_servers`, `knowledge`, `agent_tools` and `builtin_tools`.
-- Provisioning moves from the CLI into the facade: `grauwolf::external::tools(spec, base_dir, io)` starts MCP servers, indexes knowledge and builds built-in tools; the CLI and generated applications use the same function. Sub-agents remain the CLI's job for now (they need tool builds and recursive loading).
+- Provisioning moves from the CLI into the facade: `ahornblatt::external::tools(spec, base_dir, io)` starts MCP servers, indexes knowledge and builds built-in tools; the CLI and generated applications use the same function. Sub-agents remain the CLI's job for now (they need tool builds and recursive loading).
 - The equivalence test covers external tools with a spec using the built-in `read_file`.
 
 ## Consequences
@@ -17,4 +17,4 @@ MCP tools (ADR-0036), the search tool from `knowledge` (ADR-0038), sub-agents fr
 - Generated applications with external tools depend on the facade for provisioning.
 
 ## Addendum (2026-11-09): sub-agents in the facade
-Sub-agents are no longer the CLI's job: `grauwolf::loader::AgentLoader` builds tool code, sets up providers, binds external tools and sub-agents recursively and is shared by the CLI and applications; generated applications get the sub-agents via `AgentLoader::agent_tools`.
+Sub-agents are no longer the CLI's job: `ahornblatt::loader::AgentLoader` builds tool code, sets up providers, binds external tools and sub-agents recursively and is shared by the CLI and applications; generated applications get the sub-agents via `AgentLoader::agent_tools`.

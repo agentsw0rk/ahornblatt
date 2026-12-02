@@ -81,11 +81,11 @@ impl Step {
 /// `#[cfg(not(feature = …))]` – the "this build has no …" errors and their tests – and the
 /// `required-features` of integration tests are only compiled and run here.
 pub const FEATURE_MATRIX: &[(&str, &[&str])] = &[
-    ("grauwolf-host", &[]),
-    ("grauwolf-host", &["builtin"]),
-    ("grauwolf-server", &[]),
-    ("grauwolf-server", &["service"]),
-    ("grauwolf", &[]),
+    ("ahornblatt-host", &[]),
+    ("ahornblatt-host", &["builtin"]),
+    ("ahornblatt-server", &[]),
+    ("ahornblatt-server", &["service"]),
+    ("ahornblatt", &[]),
 ];
 
 /// Lints (all targets) and fast tests of one build of [`FEATURE_MATRIX`].

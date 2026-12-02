@@ -8,7 +8,7 @@ A few terms:
 
 - **Graph:** the flow of an agent. It always begins at `start` and ends at `finish`.
 - **Node:** a step in the graph, e.g. "ask the model" or "run a tool". Which kinds exist is defined
-  by grauwolf's node catalog.
+  by ahornblatt's node catalog.
 - **Edge:** an arrow from one node to the next. Values flow along edges: the `start` node delivers
   the input of the run, and whatever arrives at `finish` is the answer.
 - **Condition:** an edge can have a condition (`when`). It decides whether the edge is taken and
@@ -16,7 +16,7 @@ A few terms:
 
 ## Strategies: ready-made flows
 
-A strategy is a template that grauwolf turns into a complete graph when loading the spec:
+A strategy is a template that ahornblatt turns into a complete graph when loading the spec:
 
 ```json
 "strategy": { "kind": "single_run", "params": { … } }
@@ -26,7 +26,7 @@ There are four kinds: `single_run`, `react`, `verified` and `chat` (for long con
 [Chapter 7](07-conversations-and-knowledge.md#long-conversations-the-chat-strategy)). `params` is
 optional; unknown parameters or kinds are errors, e.g.
 `/strategy: unknown strategy 'loop' (known: single_run, react, verified, chat)`. You can see the
-generated graph at any time with `grauwolf spec graph <file>`.
+generated graph at any time with `ahornblatt spec graph <file>`.
 
 ### `single_run`: the tool loop
 
@@ -65,7 +65,7 @@ instead, use `parallel_tools`
 ```
 
 ```sh
-grauwolf spec run docs/user-guide/examples/04-parallel-tools.json "What is 1+2, 3+4 and 5+6?"
+ahornblatt spec run docs/user-guide/examples/04-parallel-tools.json "What is 1+2, 3+4 and 5+6?"
 ```
 
 Roughly:
@@ -106,7 +106,7 @@ the run ends immediately with a refusal as the answer; otherwise it continues as
 ```
 
 ```sh
-grauwolf spec run docs/user-guide/examples/04-moderated.json "How do I bake bread?"
+ahornblatt spec run docs/user-guide/examples/04-moderated.json "How do I bake bread?"
 ```
 
 Roughly:
@@ -148,7 +148,7 @@ shortened here):
 in any language.
 
 ```sh
-grauwolf spec run docs/user-guide/examples/04-react.json "Add 3, 5 and 9."
+ahornblatt spec run docs/user-guide/examples/04-react.json "Add 3, 5 and 9."
 ```
 
 Roughly:
@@ -205,7 +205,7 @@ the strategy creates this type itself. Without `verify_prompt`, a built-in check
 applies: `Judge only the content of the answer below against the task. You cannot see how the answer was obtained, … Set correct to false only if the answer is wrong or leaves part of the task unanswered, … otherwise set correct to true and leave feedback empty.`
 
 ```sh
-grauwolf spec run docs/user-guide/examples/04-verified.json "What is 120 + 35 + 7?"
+ahornblatt spec run docs/user-guide/examples/04-verified.json "What is 120 + 35 + 7?"
 ```
 
 Roughly:
@@ -293,7 +293,7 @@ The model writes a paragraph and then shortens it
 ```
 
 ```sh
-grauwolf spec run docs/user-guide/examples/04-two-steps.json "Wolves"
+ahornblatt spec run docs/user-guide/examples/04-two-steps.json "Wolves"
 ```
 
 Roughly:
@@ -307,7 +307,7 @@ share the same history, which is why the second one "knows" what the first one d
 
 ### Types on the edges
 
-Every value on an edge has a **type**, and grauwolf checks during validation whether the types fit
+Every value on an edge has a **type**, and ahornblatt checks during validation whether the types fit
 together. The built-in types:
 
 | Type | Meaning |
@@ -426,7 +426,7 @@ returns all results at once. Without it, such an answer stops the run with `no m
 `spec validate` warns about the missing edge.
 
 ```sh
-grauwolf spec run docs/user-guide/examples/04-tool-loop.json "What is 40 plus 2?"
+ahornblatt spec run docs/user-guide/examples/04-tool-loop.json "What is 40 plus 2?"
 ```
 
 Roughly:
@@ -518,7 +518,7 @@ decision is then the whole description, so keep the edges' `answers` in sync wit
 
 ### What you can see afterwards
 
-The verdict of the latest decision is kept in the agent's storage under `grauwolf.decision` (so it
+The verdict of the latest decision is kept in the agent's storage under `ahornblatt.decision` (so it
 is part of checkpoints). The events `decision_starting`, `decision_completed` (with `answer`,
 `probability`, `confidence` and `model`) and `decision_failed` report every decision – never the
 value that was judged – and OpenTelemetry shows each one as a span `decide <node>`
@@ -579,7 +579,7 @@ into the caller's history. Usage, costs and limits are shared, so `max_parallel:
 two budgets. The elements of one node run concurrently within one task – they do not need threads.
 
 **Resuming.** Every finished element is saved in the run's progress (under
-`grauwolf.for_each.<node id>`). If a run is interrupted – or the node fails, or the budget runs
+`ahornblatt.for_each.<node id>`). If a run is interrupted – or the node fails, or the budget runs
 out – and is resumed from its checkpoint ([Chapter 9](09-operations.md)), only the missing
 elements are run; skipped elements are not run again.
 
@@ -624,7 +624,7 @@ list and a decision:
 }
 ```
 
-Run it with `grauwolf spec run 04-flow.json "Three topics about animals"`; with `--events` the
+Run it with `ahornblatt spec run 04-flow.json "Three topics about animals"`; with `--events` the
 events of every element appear. A flow cannot loop on its own, but the graph edges can (with a
 step limit, `limits.max_steps`); a `for_each` body may contain `agent`, `decide` and further
 `for_each` nodes, as long as no body includes itself.
@@ -720,7 +720,7 @@ Ok(Verdict {
 })
 ```
 
-With `grauwolf spec run 04-code.json "The headphones are great."` the model's answer ("This review
+With `ahornblatt spec run 04-code.json "The headphones are great."` the model's answer ("This review
 is positive.") goes through `score`, the `on_code` edge is taken, and the `transform` turns the
 `Verdict` into a `Reply` – `--events` shows the nodes `judge` and `score`; the transformation is
 part of the edge, so it has no events of its own. A negative review takes the second edge.
@@ -776,7 +776,7 @@ spec.json:/graph/edges/1/transform/code:1:5: error: mismatched types
 
 For `spec generate --tool-sources` ([Chapter 11](11-code-generation.md)) every piece of code is
 written as a guest crate `tools/<name>/` with an entry in `tools/tools.json` that has a `kind`
-(`code`, `condition` or `transform`); `grauwolf tools build` builds it, and its `--format json`
+(`code`, `condition` or `transform`); `ahornblatt tools build` builds it, and its `--format json`
 report names the entry and its kind. The names are derived from the node or the edge:
 
 | Piece | Name |
@@ -799,7 +799,7 @@ report names the entry and its kind. The names are derived from the node or the 
 
 ## Viewing graphs with `spec graph`
 
-`grauwolf spec graph docs/user-guide/examples/04-tool-loop.json` prints this Mermaid text:
+`ahornblatt spec graph docs/user-guide/examples/04-tool-loop.json` prints this Mermaid text:
 
 ```mermaid
 flowchart TD
@@ -916,7 +916,7 @@ tokens:
 }
 ```
 
-grauwolf estimates the tokens before the request: one token per started four characters, plus a
+ahornblatt estimates the tokens before the request: one token per started four characters, plus a
 small surcharge per message and a flat 1000 per attachment. Depending on language and model, the
 estimate can be off by about a quarter – so set the threshold with some margin below your model's
 context window. How to prevent an oversized request altogether is described in

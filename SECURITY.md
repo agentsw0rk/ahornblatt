@@ -1,6 +1,6 @@
 # Security policy
 
-grauwolf runs AI agents that call tools, reach networks and handle credentials, so we take security
+ahornblatt runs AI agents that call tools, reach networks and handle credentials, so we take security
 reports seriously and thank everyone who reports a problem responsibly.
 
 ## Reporting a vulnerability
@@ -10,7 +10,7 @@ reports seriously and thank everyone who reports a problem responsibly.
 Report them privately instead:
 
 1. Preferably through GitHub's
-   [private vulnerability reporting](https://github.com/agentsw0rk/grauwolf/security/advisories/new)
+   [private vulnerability reporting](https://github.com/agentsw0rk/ahornblatt/security/advisories/new)
    ("Report a vulnerability" in the *Security* tab), or
 2. by e-mail to `<security contact e-mail>`.
 
@@ -27,13 +27,13 @@ see, and whether it is already known publicly.
 
 ## Supported versions
 
-grauwolf is a 1.0 pre-release; security fixes go into `main` and the next release. Once 1.0 is out,
+ahornblatt is a 1.0 pre-release; security fixes go into `main` and the next release. Once 1.0 is out,
 this section will name the supported release lines.
 
 ## Scope
 
 In scope are the code and images of this repository: the runtime and its sandbox for tool code,
-the CLI and the programs `grauwolf-tools`, `grauwolf-k8-ops` and `grauwolf-studio`, the identity
+the CLI and the programs `ahornblatt-tools`, `ahornblatt-k8-ops` and `ahornblatt-studio`, the identity
 service and the integrations with SPIFFE/SPIRE and OpenBao. Vulnerabilities in third-party
 dependencies are welcome too; we coordinate with their maintainers.
 

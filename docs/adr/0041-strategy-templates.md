@@ -7,7 +7,7 @@
 Common flows should be available as ready-made strategies (F05.12): single run (tool loop, sequential or parallel), ReAct (think before each tool call), chat agent, and task with verification (F05.13). So far every spec must spell out its graph; the tool loop appears almost identically in nearly every example.
 
 ## Decision
-- Specs may specify a `strategy { kind, params }` instead of `graph`. `grauwolf-spec` expands it on load into an ordinary `GraphSpec`; validation, interpreter, generator, and builder see only the graph. Specifying both at once, or an unknown kind, is a load error.
+- Specs may specify a `strategy { kind, params }` instead of `graph`. `ahornblatt-spec` expands it on load into an ordinary `GraphSpec`; validation, interpreter, generator, and builder see only the graph. Specifying both at once, or an unknown kind, is a load error.
 - Kinds:
   - `single_run` (`parallel_tools`: bool): tool loop with `llm_request`, `execute_tool`/`execute_multiple_tools`, `llm_send_tool_result`/`llm_send_multiple_tool_results`.
   - `react` (`reasoning_prompt`: text): think first, then act; think again after each tool result.

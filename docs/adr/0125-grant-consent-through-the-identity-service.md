@@ -6,7 +6,7 @@
 
 ## Context
 For stage 3 of ADR-0111 (grants), the owner chose this flow for now (Q2 a):
-1. `grauwolf identity grant create` runs a separate device code sign-in of the public CLI client with `offline_access`.
+1. `ahornblatt identity grant create` runs a separate device code sign-in of the public CLI client with `offline_access`.
 2. The CLI hands the refresh token to the identity service over HTTPS, with the person's access token as authorization.
 3. The service stores the token in OpenBao and later redeems it as that public client.
 

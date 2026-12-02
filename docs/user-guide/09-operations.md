@@ -3,7 +3,7 @@
 So far you have started your agents on the command line: one input, one answer, done. In this
 chapter you turn an agent into a **service** that other programs reach over HTTP. You learn
 
-- how `grauwolf spec serve` provides an agent and which endpoints there are,
+- how `ahornblatt spec serve` provides an agent and which endpoints there are,
 - how you secure the service with tokens and assign runs to individual users,
 - how a human approves sensitive tool calls – on the console and in the service,
 - how you integrate the agent into Claude Desktop,
@@ -32,13 +32,13 @@ here in the folder `docs/user-guide/examples/09-operations/archive/`.
 ## The agent as an HTTP service
 
 ```bash
-grauwolf spec serve docs/user-guide/examples/09-notebook.json
+ahornblatt spec serve docs/user-guide/examples/09-notebook.json
 ```
 
 On stderr you see roughly:
 
 ```text
-grauwolf service for notebook on http://127.0.0.1:8080
+ahornblatt service for notebook on http://127.0.0.1:8080
 ```
 
 The service loads the spec **once** at startup – including tools, MCP servers and knowledge – and
@@ -84,7 +84,7 @@ Three optional fields extend the request:
 | `user_id` | User of the run: selects their conversation and – with `long_term_memory` – their area in the memory. |
 | `attachments` | Attachments of the input: `[{ "media_type": "image/png", "data": "<base64>" }]` or with `"url"` instead of `"data"`; if both are missing or both are present, status `400`. Which kinds a provider understands is described in [chapter 2](02-models.md#images-pdfs-and-audio); the run rejects anything else before the request. |
 
-As with `spec run`, conversations live in `.grauwolf/conversations` (option `--conversations-dir`)
+As with `spec run`, conversations live in `.ahornblatt/conversations` (option `--conversations-dir`)
 or in a database (`--conversations-db sqlite://chats.db` or `postgres://…`).
 
 ### `POST /run/stream` – follow along live
@@ -133,8 +133,8 @@ The same service speaks two more protocols that other agents and tools can use t
   `CancelTask`).
 - **MCP** (Model Context Protocol): `POST /mcp` offers the agent as one tool named after the
   spec; with `input: string` its argument is called `request`. In addition there are
-  **resources** – the spec itself (`grauwolf://<name>/spec`) and the documents from
-  `knowledge.sources` (`grauwolf://<name>/knowledge/<path>`) – and a **prompt** `<name>` with the
+  **resources** – the spec itself (`ahornblatt://<name>/spec`) and the documents from
+  `knowledge.sources` (`ahornblatt://<name>/knowledge/<path>`) – and a **prompt** `<name>` with the
   argument `request`: the agent's system prompt together with the task, for programs that use
   prompts directly.
 
@@ -161,13 +161,13 @@ The agent card names the bound address, e.g. `http://127.0.0.1:8080/a2a`. If the
 behind a reverse proxy, give the public address:
 
 ```bash
-grauwolf spec serve docs/user-guide/examples/09-notebook.json --public-url https://agents.example.com
+ahornblatt spec serve docs/user-guide/examples/09-notebook.json --public-url https://agents.example.com
 ```
 
 ### The chat API: `/api/chat` and `/api/signature`
 
 Some platforms – AgentWeaver, for example – talk to a deployed agent through two fixed routes.
-They are off by default; `spec serve --chat-api` (generated services: `GRAUWOLF_CHAT_API=1`)
+They are off by default; `spec serve --chat-api` (generated services: `AHORNBLATT_CHAT_API=1`)
 switches them on.
 
 - `POST /api/chat` runs the agent once, like `/run`, but without conversation:
@@ -188,13 +188,13 @@ switches them on.
   cached for ten minutes).
 
 Authentication of `/api/chat` is the one of `/run`. A platform whose cron jobs send no token needs
-`GRAUWOLF_ALLOW_ANONYMOUS=true` inside a trusted network. In this mode `OLLAMA_BASE_URL` is used
+`AHORNBLATT_ALLOW_ANONYMOUS=true` inside a trusted network. In this mode `OLLAMA_BASE_URL` is used
 when `OLLAMA_HOST` is not set. With `spec serve`, sub-agents are listed under their own names (a generated service lists its main agent only); a file
 `agent-names.json` next to the spec, `{"agents": {"<spec name>": "<agent name>"}}`, renames
 agents in the signature.
 
 ```bash
-grauwolf spec serve docs/user-guide/examples/09-notebook.json --chat-api
+ahornblatt spec serve docs/user-guide/examples/09-notebook.json --chat-api
 curl -s http://127.0.0.1:8080/api/chat -d '{"message": "Which notes are there?"}'
 curl -s http://127.0.0.1:8080/api/signature
 ```
@@ -203,12 +203,12 @@ curl -s http://127.0.0.1:8080/api/signature
 
 ### A shared token
 
-Set the token in the environment variable `GRAUWOLF_SERVER_TOKEN` – deliberately not as an
+Set the token in the environment variable `AHORNBLATT_SERVER_TOKEN` – deliberately not as an
 argument, so it does not end up in the shell history or the process list:
 
 ```bash
-export GRAUWOLF_SERVER_TOKEN="$(openssl rand -hex 32)"
-grauwolf spec serve docs/user-guide/examples/09-notebook.json --addr 0.0.0.0:8080
+export AHORNBLATT_SERVER_TOKEN="$(openssl rand -hex 32)"
+ahornblatt spec serve docs/user-guide/examples/09-notebook.json --addr 0.0.0.0:8080
 ```
 
 Now `/run`, `/run/stream`, `/approvals/…`, `/a2a` and `/mcp` require the header
@@ -218,7 +218,7 @@ Now `/run`, `/run/stream`, `/approvals/…`, `/a2a` and `/mcp` require the heade
 
 ```bash
 curl -s http://server:8080/run \
-  -H "Authorization: Bearer $GRAUWOLF_SERVER_TOKEN" \
+  -H "Authorization: Bearer $AHORNBLATT_SERVER_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{ "input": "Hello", "user_id": "anna" }'
 ```
@@ -227,7 +227,7 @@ Without a token and without a users file, the service refuses to start on an add
 from outside:
 
 ```text
-0.0.0.0:8080 is reachable from outside: set a token in GRAUWOLF_SERVER_TOKEN, pass --users or bind to 127.0.0.1
+0.0.0.0:8080 is reachable from outside: set a token in AHORNBLATT_SERVER_TOKEN, pass --users or bind to 127.0.0.1
 ```
 
 The service only speaks HTTP. For HTTPS, put a reverse proxy (e.g. nginx, Caddy) in front of it.
@@ -238,7 +238,7 @@ The shared token is meant for a trusted backend: whoever has it may give any `us
 users should access the service directly, give each of them an **own token**:
 
 ```bash
-grauwolf token anna
+ahornblatt token anna
 ```
 
 Output, roughly:
@@ -260,7 +260,7 @@ The first line is the token – give it to Anna; it is only shown now. The secon
 ```
 
 ```bash
-grauwolf spec serve docs/user-guide/examples/09-notebook.json --addr 0.0.0.0:8080 \
+ahornblatt spec serve docs/user-guide/examples/09-notebook.json --addr 0.0.0.0:8080 \
   --users docs/user-guide/examples/09-operations/users.json
 ```
 
@@ -268,8 +268,8 @@ A request with Anna's token automatically runs as `anna`: the `user_id` is set f
 the body names a different `user_id`, the service answers with `403`
 (`user_id does not match the token`). You can combine the shared token and the users file.
 
-**In a cluster** the users file is the ConfigMap `grauwolf-users` of the agent (key `users.json`, hashes only),
-mounted at `/etc/grauwolf/users` and named by `GRAUWOLF_USERS_FILE`. `grauwolf-k8-ops agent user add <agent> <user>`
+**In a cluster** the users file is the ConfigMap `ahornblatt-users` of the agent (key `users.json`, hashes only),
+mounted at `/etc/ahornblatt/users` and named by `AHORNBLATT_USERS_FILE`. `ahornblatt-k8-ops agent user add <agent> <user>`
 makes the token and prints it once, `agent user list` names the users, `agent user remove` takes one away
 (chapter 13). The service rereads the file every two seconds, so a user added or removed takes effect without a
 restart – from the release that has the watch on; an agent on an older image reads the file only when it starts, so
@@ -317,16 +317,16 @@ Where a cluster runs SPIRE, agents need no shared secret to call each other (ADR
 
 With the default `mtls` the agent presents its certificate and accepts the server only if its SPIFFE ID is the given `id`, one of `ids`, or any ID of `trust_domain`; the URL must be `https://`. With `"mode": "jwt"` it sends a fresh JWT-SVID for `audience` as `Authorization: Bearer`, for targets behind a TLS-terminating ingress. The same `auth` serves `agent` nodes and `for_each` over remote agents, in the interpreter and in generated code. Without `SPIFFE_ENDPOINT_SOCKET`, loading the spec fails and names the sub-agent or server. Reference: [`auth.spiffe`](reference-spec.md#authspiffe-in-agent_toolsid-and-mcp_serversid).
 
-**Being called.** `GRAUWOLF_SPIFFE=1` (`spec serve --spiffe`) adds a second listener:
+**Being called.** `AHORNBLATT_SPIFFE=1` (`spec serve --spiffe`) adds a second listener:
 
 | Port | Who may come | How the caller is known |
 |---|---|---|
-| HTTP, `8080` | people with tokens, the ingress, probes, and workloads with a JWT-SVID | `Authorization: Bearer <JWT-SVID>` is checked by the Workload API against `GRAUWOLF_SPIFFE_AUDIENCE` (default: the service's own SPIFFE ID) |
-| mTLS, `GRAUWOLF_SPIFFE_PORT` (default `8443`) | workloads with a certificate of an accepted trust domain; clients **without** a valid certificate are refused in the handshake | the certificate's SPIFFE ID |
+| HTTP, `8080` | people with tokens, the ingress, probes, and workloads with a JWT-SVID | `Authorization: Bearer <JWT-SVID>` is checked by the Workload API against `AHORNBLATT_SPIFFE_AUDIENCE` (default: the service's own SPIFFE ID) |
+| mTLS, `AHORNBLATT_SPIFFE_PORT` (default `8443`) | workloads with a certificate of an accepted trust domain; clients **without** a valid certificate are refused in the handshake | the certificate's SPIFFE ID |
 
-The mTLS port serves the same routes as the HTTP port, A2A (`/a2a`) and MCP included, so another agent calls this one over mTLS at `https://<service>:8443`. Its A2A agent card names the mTLS URL as the endpoint (`GRAUWOLF_SPIFFE_PUBLIC_URL`, default `https://localhost:<port>`; set it to the address callers use, for example the service name in the cluster), because an A2A client sends its messages to the endpoint of the card. The extra A2A port of a generated service (`A2A_PORT`) stays a plain port: JWT-SVIDs work there, mTLS does not – use the mTLS port for that.
+The mTLS port serves the same routes as the HTTP port, A2A (`/a2a`) and MCP included, so another agent calls this one over mTLS at `https://<service>:8443`. Its A2A agent card names the mTLS URL as the endpoint (`AHORNBLATT_SPIFFE_PUBLIC_URL`, default `https://localhost:<port>`; set it to the address callers use, for example the service name in the cluster), because an A2A client sends its messages to the endpoint of the card. The extra A2A port of a generated service (`A2A_PORT`) stays a plain port: JWT-SVIDs work there, mTLS does not – use the mTLS port for that.
 
-`/health` is open on both ports. Without `GRAUWOLF_SPIFFE` nothing changes; with it but without a socket the start fails after `SPIFFE_FETCH_TIMEOUT` and names `SPIFFE_ENDPOINT_SOCKET`. Only the own trust domain is accepted; `GRAUWOLF_SPIFFE_TRUST_DOMAINS` is reserved for federation.
+`/health` is open on both ports. Without `AHORNBLATT_SPIFFE` nothing changes; with it but without a socket the start fails after `SPIFFE_FETCH_TIMEOUT` and names `SPIFFE_ENDPOINT_SOCKET`. Only the own trust domain is accepted; `AHORNBLATT_SPIFFE_TRUST_DOMAINS` is reserved for federation.
 
 **MCP is protected the same way in both directions.** Calling an MCP server over HTTP uses `mcp_servers.<name>.auth.spiffe` (`mtls` with `id`, `ids` or `trust_domain`, or `jwt` with `audience`), exactly as for `agent_tools`, for Streamable HTTP and for `"transport": "sse"` alike. Being called as an MCP server is the route `/mcp`: it is served on the mTLS port behind the same caller check (certificate, then JWT-SVID, then the mapping file), so a desktop assistant or another agent that uses your agent as a tool is authenticated, mapped to a user and shown as `caller` like any A2A caller. An agent that calls another agent as an MCP tool:
 
@@ -342,7 +342,7 @@ The mTLS port serves the same routes as the HTTP port, A2A (`/a2a`) and MCP incl
 
 If the server presents another identity than `id`, the call fails in the handshake and the message names both: `TLS handshake with https://reviewer.reviewer.svc:8443/mcp failed: the server is spiffe://…/sa/reviewer, expected spiffe://…/sa/other; the call was not executed`. `no connection to … (refused or given up after 30 s)` is a different case: nothing answers on that port. See [chapter 8](08-external-tools-and-agents.md#securing-the-connection-with-spiffe).
 
-**Who is that?** An authenticated ID is not yet authorized. `GRAUWOLF_SPIFFE_USERS` (`--spiffe-users`) names a file that maps IDs to users:
+**Who is that?** An authenticated ID is not yet authorized. `AHORNBLATT_SPIFFE_USERS` (`--spiffe-users`) names a file that maps IDs to users:
 
 ```json
 {
@@ -353,7 +353,7 @@ If the server presents another identity than `id`, the call fails in the handsha
 
 An entry is an exact ID or a prefix ending in `/*` that matches whole path segments only (`…/ns/batch/*` covers `…/ns/batch/sa/x` but not `…/ns/batchy/sa/x`); the most specific entry wins. An authenticated ID without an entry gets `403`, and so does a `user_id` in the body that differs from the mapped user. The mapped user is the request's user exactly as with a user token: conversations, memory, approvals and per-user tool stores stay separate ([What belongs to whom?](#what-belongs-to-whom)). The file is read at start and again every two seconds when it changes, also when a Kubernetes ConfigMap update swaps its `..data` symlink; an invalid new file is reported and the old one stays. Without the file every caller with an ID is refused.
 
-**In the events and spans.** A call authenticated by a SPIFFE ID (certificate or JWT-SVID) adds the field `caller` – the caller's SPIFFE ID, never a token – to the `agent_starting` event, so `--events`, the `agent` events of `/run/stream`, logs and the OpenTelemetry span `invoke_agent` (attribute `grauwolf.caller`) show who called the agent. Calls with a user token or the shared token have no `caller`. Over A2A and MCP the same field is set.
+**In the events and spans.** A call authenticated by a SPIFFE ID (certificate or JWT-SVID) adds the field `caller` – the caller's SPIFFE ID, never a token – to the `agent_starting` event, so `--events`, the `agent` events of `/run/stream`, logs and the OpenTelemetry span `invoke_agent` (attribute `ahornblatt.caller`) show who called the agent. Calls with a user token or the shared token have no `caller`. Over A2A and MCP the same field is set.
 
 ```json
 {"event":"agent_starting","input":"Review this.","caller":"spiffe://agentswork.de/ns/coordinator/sa/coordinator"}
@@ -369,14 +369,14 @@ that builds and checks them. Build from the repository root.
 ### The CLI image
 
 ```bash
-docker build -f docker/cli.Dockerfile -t grauwolf .
-docker run --rm grauwolf --version
-docker run --rm -v "$PWD:/work" -w /work grauwolf spec validate examples/specs/echo.json
-docker run --rm -p 8080:8080 -v "$PWD:/work" -w /work -e GRAUWOLF_SERVER_TOKEN=secret \
-  grauwolf spec serve examples/specs/echo.json --addr 0.0.0.0:8080
+docker build -f docker/cli.Dockerfile -t ahornblatt .
+docker run --rm ahornblatt --version
+docker run --rm -v "$PWD:/work" -w /work ahornblatt spec validate examples/specs/echo.json
+docker run --rm -p 8080:8080 -v "$PWD:/work" -w /work -e AHORNBLATT_SERVER_TOKEN=secret \
+  ahornblatt spec serve examples/specs/echo.json --addr 0.0.0.0:8080
 ```
 
-The default target `runtime` is `debian:bookworm-slim` with `ca-certificates`, runs as the non-root user `nonroot` (uid 65532) and has the entry point `grauwolf`.
+The default target `runtime` is `debian:bookworm-slim` with `ca-certificates`, runs as the non-root user `nonroot` (uid 65532) and has the entry point `ahornblatt`.
 It contains **no Rust toolchain**: that is enough for `spec validate`, `serve`, `run`, `chat` and
 `mcp` of specs without `tools` of their own. Tool code is compiled when a spec is loaded, so for
 such specs (and for `spec generate`) use the target `toolchain`, which adds Rust and the
@@ -390,7 +390,7 @@ mode and copies only the binary `agent` into a small image:
 ```bash
 docker build -f docker/agent.Dockerfile --build-arg SPEC=examples/specs/echo.json \
   --target runtime -t echo-agent .
-docker run --rm -p 8080:8080 -e GRAUWOLF_SERVER_TOKEN=secret echo-agent
+docker run --rm -p 8080:8080 -e AHORNBLATT_SERVER_TOKEN=secret echo-agent
 curl localhost:8080/health
 ```
 
@@ -400,41 +400,41 @@ curl localhost:8080/health
 | `--target runtime` | Default: `gcr.io/distroless/cc-debian12:nonroot` – no shell, user 65532; also for specs with git tools (libgit2 is part of the binary) |
 
 The whole directory of the spec is copied to `/app`, which is the working directory and
-`GRAUWOLF_DATA_DIR`: files that the spec names relative to itself (knowledge sources, the memory
+`AHORNBLATT_DATA_DIR`: files that the spec names relative to itself (knowledge sources, the memory
 `store`, the root of the file tools) must be next to it. `/app` is writable for the service user;
-mount a volume there (`-v agent-data:/app`) if long-term memory should survive; the same holds for conversations with `GRAUWOLF_CONVERSATIONS_DIR=conversations` (by default they stay in the memory of the process; `GRAUWOLF_CONVERSATIONS_DB` takes a database URL instead). Tools are
+mount a volume there (`-v agent-data:/app`) if long-term memory should survive; the same holds for conversations with `AHORNBLATT_CONVERSATIONS_DIR=conversations` (by default they stay in the memory of the process; `AHORNBLATT_CONVERSATIONS_DB` takes a database URL instead). Tools are
 compiled to WASM during the build and embedded in the binary.
 
 The service listens on port 8080 (`ENV SERVER_PORT=8080`, `EXPOSE 8080`) and is configured
 through the environment variables from [chapter 11](11-code-generation.md#as-an-http-service---service):
-`GRAUWOLF_SERVER_TOKEN` (or `GRAUWOLF_USERS_FILE`), provider keys such as `OPENAI_API_KEY` or
+`AHORNBLATT_SERVER_TOKEN` (or `AHORNBLATT_USERS_FILE`), provider keys such as `OPENAI_API_KEY` or
 `OLLAMA_HOST`, `A2A_PORT` and so on. Because it binds `0.0.0.0`, it refuses to start without a
-token unless you set `GRAUWOLF_ALLOW_ANONYMOUS=true`. SIGTERM (`docker stop`, Kubernetes) ends it
+token unless you set `AHORNBLATT_ALLOW_ANONYMOUS=true`. SIGTERM (`docker stop`, Kubernetes) ends it
 after running requests have finished.
 
 ### The builder image: offline agent builds in minutes
 
 `docker/agent.Dockerfile` compiles all dependencies on every build and needs crates.io. For a
 platform that builds many agents (with kaniko, say, with a time limit and no network except the
-registry) there is the **builder image**, `ghcr.io/agentsw0rk/grauwolf-builder:<version>`:
+registry) there is the **builder image**, `ghcr.io/agentsw0rk/ahornblatt-builder:<version>`:
 
 ```bash
-docker build -f docker/builder.Dockerfile --build-arg GRAUWOLF_VERSION=0.1.4 \
-  -t grauwolf-builder:0.1.4 .
+docker build -f docker/builder.Dockerfile --build-arg AHORNBLATT_VERSION=0.1.4 \
+  -t ahornblatt-builder:0.1.4 .
 ```
 
-It contains the Rust toolchain with `wasm32-unknown-unknown`, the `grauwolf` CLI, the grauwolf
-sources of exactly this version in `/opt/grauwolf/crates`, **all dependencies vendored** in
-`/opt/grauwolf/vendor` (`$CARGO_HOME/config.toml` replaces crates.io with them and sets
-`net.offline`) and a **pre-built target directory** `/opt/grauwolf/target`: the dependencies of a
+It contains the Rust toolchain with `wasm32-unknown-unknown`, the `ahornblatt` CLI, the ahornblatt
+sources of exactly this version in `/opt/ahornblatt/crates`, **all dependencies vendored** in
+`/opt/ahornblatt/vendor` (`$CARGO_HOME/config.toml` replaces crates.io with them and sets
+`net.offline`) and a **pre-built target directory** `/opt/ahornblatt/target`: the dependencies of a
 generated service are already compiled. The image is big (several GiB) and is pulled once per node.
 
 An agent is built in two steps, neither needs a network:
 
 ```bash
 # 1. Generate the crate and its Dockerfile in the builder image (tool code is compiled here).
-docker run --rm -v "$PWD:/work" -w /work grauwolf-builder:0.1.4 \
-  grauwolf spec generate spec.json --dockerfile --out agent --builder-image grauwolf-builder:0.1.4
+docker run --rm -v "$PWD:/work" -w /work ahornblatt-builder:0.1.4 \
+  ahornblatt spec generate spec.json --dockerfile --out agent --builder-image ahornblatt-builder:0.1.4
 # 2. Build the agent image; only the agent crate is compiled.
 docker build --network none agent
 ```
@@ -444,19 +444,19 @@ writes a `Dockerfile` that starts `FROM` the builder image, builds with `cargo b
 --offline --features service` and copies the binary to a distroless runtime image (Debian slim with
 `git` for specs with git tools). The files the spec reads at run time are copied to `app/` and
 become `/app`. Without `--builder-image` the name is
-`ghcr.io/agentsw0rk/grauwolf-builder:<version of the CLI>`, so use a CLI and a builder image of the
-same version: the pre-built dependencies only fit the grauwolf sources of that version. The
-`Dockerfile` enforces it (the builder sets `GRAUWOLF_VERSION`; a mismatch fails the first build step
+`ghcr.io/agentsw0rk/ahornblatt-builder:<version of the CLI>`, so use a CLI and a builder image of the
+same version: the pre-built dependencies only fit the ahornblatt sources of that version. The
+`Dockerfile` enforces it (the builder sets `AHORNBLATT_VERSION`; a mismatch fails the first build step
 with a message that names both versions; `--allow-builder-mismatch` leaves the guard out). A tool
-that drives the build can read both with `grauwolf version --json`:
-`{"version": "0.1.4", "builder_image": "ghcr.io/agentsw0rk/grauwolf-builder:0.1.4"}`. Keep the
+that drives the build can read both with `ahornblatt version --json`:
+`{"version": "0.1.4", "builder_image": "ghcr.io/agentsw0rk/ahornblatt-builder:0.1.4"}`. Keep the
 generated directory out of any other build context: it holds the crate, the `Dockerfile` and `app/`.
 
 ### What the workflow publishes
 
 The workflow runs on tags `v*` and when started by hand (`workflow_dispatch`), not on pushes or pull
 requests. It builds the CLI image and the agent
-image for the `echo` spec (both targets) for `linux/amd64`, runs `grauwolf --version`, starts the
+image for the `echo` spec (both targets) for `linux/amd64`, runs `ahornblatt --version`, starts the
 agent and checks `/health` and the agent card. A second job builds the builder image **once per
 architecture on a native runner** (`ubuntu-24.04` for amd64, `ubuntu-24.04-arm` for arm64, no
 emulation), generates the `echo` agent and the `calculator` agent (tool code as sources) in it,
@@ -466,7 +466,7 @@ durations), starts them and checks `/health`.
 
 On a tag `v<version>` (the tag must equal the version in `Cargo.toml`) the workflow additionally
 pushes to `ghcr.io/agentsw0rk`, authenticated with the `GITHUB_TOKEN` (`packages: write`): the CLI
-image `grauwolf`, the tool program `grauwolf-tools` and the builder image `grauwolf-builder`, each
+image `ahornblatt`, the tool program `ahornblatt-tools` and the builder image `ahornblatt-builder`, each
 built natively for `linux/amd64` and `linux/arm64`. Every architecture is pushed on its own and
 identified by its digest; a last job merges the two digests into one multi-arch tag
 (`docker buildx imagetools create`): `:<version>`, and `:latest` for the CLI and the tools image
@@ -478,7 +478,7 @@ The packages are **public**: pulling needs no `docker login`, and a Kubernetes c
 runs these images needs no image pull secret for them:
 
 ```bash
-docker pull ghcr.io/agentsw0rk/grauwolf-builder:<version>
+docker pull ghcr.io/agentsw0rk/ahornblatt-builder:<version>
 ```
 
 A pull secret is only needed for your own private registry (agent images, for example).
@@ -495,11 +495,11 @@ money. With `--confirm-tools` you make tools **require approval** (several separ
 ### On the console
 
 ```bash
-grauwolf spec run docs/user-guide/examples/09-notebook.json "Delete everything from shopping.md except bread." \
+ahornblatt spec run docs/user-guide/examples/09-notebook.json "Delete everything from shopping.md except bread." \
   --confirm-tools write_file
 ```
 
-Before every call, grauwolf asks on stderr:
+Before every call, ahornblatt asks on stderr:
 
 ```text
 Run tool write_file with {"content":"# Shopping\n\n- Bread\n","path":"shopping.md"}? [y/N]
@@ -513,7 +513,7 @@ MCP protocol there.
 ### In the service
 
 ```bash
-grauwolf spec serve docs/user-guide/examples/09-notebook.json --confirm-tools write_file
+ahornblatt spec serve docs/user-guide/examples/09-notebook.json --confirm-tools write_file
 ```
 
 Approvals need a back channel, so they are only available via `/run/stream`. Before the call, an
@@ -553,7 +553,7 @@ balancer, the decision must reach the same instance (sticky sessions).
 
 ## Integrating into Claude Desktop
 
-`grauwolf spec mcp` provides the agent as an MCP server over stdin/stdout – exactly what desktop
+`ahornblatt spec mcp` provides the agent as an MCP server over stdin/stdout – exactly what desktop
 programs like Claude Desktop expect. All messages go to stderr; stdout belongs to the protocol. An
 entry in the Claude Desktop configuration looks roughly like this:
 
@@ -561,10 +561,10 @@ entry in the Claude Desktop configuration looks roughly like this:
 {
   "mcpServers": {
     "notebook": {
-      "command": "/home/you/.cargo/bin/grauwolf",
+      "command": "/home/you/.cargo/bin/ahornblatt",
       "args": [
         "spec", "mcp", "/home/you/agents/09-notebook.json",
-        "--cache", "/home/you/.grauwolf/tools"
+        "--cache", "/home/you/.ahornblatt/tools"
       ]
     }
   }
@@ -575,7 +575,7 @@ Here too, besides the tool there are the agent's resources (spec, knowledge) and
 tools directory is read again before every call, and automatic memory applies in the shared area.
 
 Use absolute paths: Claude Desktop determines the working directory, and default folders like
-`.grauwolf/tools` are relative to it. Paths *in* the spec (`root`, `sources`, …) are, as always,
+`.ahornblatt/tools` are relative to it. Paths *in* the spec (`root`, `sources`, …) are, as always,
 relative to the spec file. Credentials like `ANTHROPIC_API_KEY` must be in the process's
 environment.
 
@@ -587,7 +587,7 @@ environment.
 system. The answer stays on stdout:
 
 ```bash
-grauwolf spec run docs/user-guide/examples/09-notebook.json "Which notes are there?" --events 2> events.jsonl
+ahornblatt spec run docs/user-guide/examples/09-notebook.json "Which notes are there?" --events 2> events.jsonl
 ```
 
 `events.jsonl`, roughly:
@@ -603,21 +603,21 @@ grauwolf spec run docs/user-guide/examples/09-notebook.json "Which notes are the
 `usage` appears when the provider reports token counts; `cost` additionally with `--prices`.
 
 A generated service from `spec generate --service` has no flags; it writes the same lines (its own and its
-sub-agents') to stderr when the environment says `GRAUWOLF_EVENTS=1` (or `true`), and in a cluster
-`grauwolf-k8-ops agent deploy --events` sets that
+sub-agents') to stderr when the environment says `AHORNBLATT_EVENTS=1` (or `true`), and in a cluster
+`ahornblatt-k8-ops agent deploy --events` sets that
 ([chapter 13](13-setting-up-a-cluster.md#events-in-the-pod-log)). Any other value is a start-up error that
 names the variable.
 
 ### OpenTelemetry
 
-With `--otel`, grauwolf exports every run as **spans** (time segments of a trace) over OTLP/HTTP –
+With `--otel`, ahornblatt exports every run as **spans** (time segments of a trace) over OTLP/HTTP –
 to an OpenTelemetry Collector, Jaeger, Langfuse and others. Target and headers come from the
 standard variables:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-export OTEL_SERVICE_NAME=notebook        # default: grauwolf
-grauwolf spec serve docs/user-guide/examples/09-notebook.json --otel
+export OTEL_SERVICE_NAME=notebook        # default: ahornblatt
+ahornblatt spec serve docs/user-guide/examples/09-notebook.json --otel
 ```
 
 Per run you see a span `invoke_agent <name>`, below it `node <path>` per node, `chat <model>` per
@@ -633,21 +633,21 @@ callee are then **one trace** in Jaeger or Tempo, as long as both export to the 
 Nothing changes for an agent without `--otel`: it sends no header, and a header it receives is
 ignored. A missing or malformed `traceparent` starts a new trace, as before. The header only links
 spans and grants nothing, so the service accepts it from every caller that passed authentication.
-`grauwolf.caller` stays on the span, so you still see who called.
+`ahornblatt.caller` stays on the span, so you still see who called.
 
 `--otel` is available with `spec run`, `spec resume`, `spec serve` and `spec mcp`; `spec chat`
 rejects it.
 
 **Generated services.** A service from `spec generate --service` has no flags; it exports the same
-spans when the environment says so: `GRAUWOLF_OTEL=1` (or `true`), and `GRAUWOLF_OTEL_CONTENT=1` for
+spans when the environment says so: `AHORNBLATT_OTEL=1` (or `true`), and `AHORNBLATT_OTEL_CONTENT=1` for
 contents. Target and service name come from the variables above. The service continues an incoming
-`traceparent`, records `grauwolf.caller` and the spans of its sub-agents, and sends the spans still
-pending on SIGTERM and Ctrl+C. Any other value of `GRAUWOLF_OTEL` is a start-up error that names the
+`traceparent`, records `ahornblatt.caller` and the spans of its sub-agents, and sends the spans still
+pending on SIGTERM and Ctrl+C. Any other value of `AHORNBLATT_OTEL` is a start-up error that names the
 variable.
 
 ## Checkpoints: resuming interrupted runs
 
-Long runs can break off – network gone, computer restarted. With `--run-id`, grauwolf saves a
+Long runs can break off – network gone, computer restarted. With `--run-id`, ahornblatt saves a
 checkpoint **before every node** (history, position in the graph, storage). The example is a flow
 of two steps ([`examples/09-draft.json`](examples/09-draft.json)):
 
@@ -672,14 +672,14 @@ of two steps ([`examples/09-draft.json`](examples/09-draft.json)):
 ```
 
 ```bash
-grauwolf spec run docs/user-guide/examples/09-draft.json "Write a paragraph about wolves." --run-id wolves-1
+ahornblatt spec run docs/user-guide/examples/09-draft.json "Write a paragraph about wolves." --run-id wolves-1
 # … interruption, e.g. with Ctrl+C during "shorten" …
-grauwolf spec resume docs/user-guide/examples/09-draft.json --run-id wolves-1
+ahornblatt spec resume docs/user-guide/examples/09-draft.json --run-id wolves-1
 ```
 
 `spec resume` continues at the last checkpoint; whatever came before does not run again.
 
-- Checkpoints live in `.grauwolf/runs/<run-id>.json` (`--runs-dir`) or in a database
+- Checkpoints live in `.ahornblatt/runs/<run-id>.json` (`--runs-dir`) or in a database
   (`--runs-db sqlite://runs.db`). Run IDs consist of letters, digits, `-` and `_`.
 - Tool calls between two checkpoints may run a second time after an interruption.
 - `--run-id` cannot be combined with `--conversation`. With `--user` the run uses this user's
@@ -705,16 +705,16 @@ operations:
   needs `--prices`.
 
 ```bash
-grauwolf spec serve docs/user-guide/examples/09-notebook.json \
+ahornblatt spec serve docs/user-guide/examples/09-notebook.json \
   --prices docs/user-guide/examples/09-operations/prices.json --max-cost 0.05 --max-tokens 20000
 ```
 
 ## Key points
 
-- `grauwolf spec serve <spec>` starts an HTTP service with `/run`, `/run/stream` (SSE),
+- `ahornblatt spec serve <spec>` starts an HTTP service with `/run`, `/run/stream` (SSE),
   `/health`, A2A at `/a2a` including the agent card, and MCP at `/mcp`.
-- Without security, local only. For access from outside, set `GRAUWOLF_SERVER_TOKEN` or create
-  user tokens for `--users` with `grauwolf token`; conversations and memory then belong to the
+- Without security, local only. For access from outside, set `AHORNBLATT_SERVER_TOKEN` or create
+  user tokens for `--users` with `ahornblatt token`; conversations and memory then belong to the
   user.
 - `--confirm-tools` makes tools require approval: on the console with `y` or `yes`, in the service via
   the SSE event `approval` and `POST /approvals/{id}`.
@@ -722,7 +722,7 @@ grauwolf spec serve docs/user-guide/examples/09-notebook.json \
   as container images (distroless or with git, non-root, port 8080); `docker/builder.Dockerfile`
   builds the offline builder image, and `spec generate --dockerfile` writes the `Dockerfile` that
   builds an agent in it without network; see "Container images".
-- `grauwolf spec mcp` integrates the agent into Claude Desktop.
+- `ahornblatt spec mcp` integrates the agent into Claude Desktop.
 - `--events`, `--otel` and `--otel-content` make runs visible.
 - `--run-id` and `spec resume` resume interrupted runs.
 

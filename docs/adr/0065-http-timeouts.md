@@ -4,7 +4,7 @@
 - **Date:** 2026-11-08
 
 ## Context
-`grauwolf-llm-http` builds its client with `reqwest::Client::new()`, without any timeout. If a connection hangs (overloaded server, lost packet, proxy), the run waits indefinitely; in the HTTP service the request stays open. An overall timeout does not fit: streams run arbitrarily long, and models can think for minutes before the first output (measured: 133 s with qwen3.5:9b; Anthropic names several minutes per request for Fable).
+`ahornblatt-llm-http` builds its client with `reqwest::Client::new()`, without any timeout. If a connection hangs (overloaded server, lost packet, proxy), the run waits indefinitely; in the HTTP service the request stays open. An overall timeout does not fit: streams run arbitrarily long, and models can think for minutes before the first output (measured: 133 s with qwen3.5:9b; Anthropic names several minutes per request for Fable).
 
 ## Decision
 - Connection establishment takes at most 30 s (`connect_timeout`).

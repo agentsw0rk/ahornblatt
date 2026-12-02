@@ -17,18 +17,18 @@ fn paths(items: &[&str]) -> Vec<String> {
 /// `prompt` <- `llm` <- `cli`, plus an unrelated `rag`.
 fn workspace() -> Vec<Member> {
     vec![
-        member("grauwolf-prompt", "crates/domain/grauwolf-prompt", &[]),
+        member("ahornblatt-prompt", "crates/domain/ahornblatt-prompt", &[]),
         member(
-            "grauwolf-llm",
-            "crates/domain/grauwolf-llm",
-            &["grauwolf-prompt"],
+            "ahornblatt-llm",
+            "crates/domain/ahornblatt-llm",
+            &["ahornblatt-prompt"],
         ),
         member(
-            "grauwolf-cli",
-            "crates/apps/grauwolf-cli",
-            &["grauwolf-llm"],
+            "ahornblatt-cli",
+            "crates/apps/ahornblatt-cli",
+            &["ahornblatt-llm"],
         ),
-        member("grauwolf-rag", "crates/domain/grauwolf-rag", &[]),
+        member("ahornblatt-rag", "crates/domain/ahornblatt-rag", &[]),
     ]
 }
 
@@ -43,32 +43,32 @@ fn names(selection: &Selection) -> Vec<&str> {
 fn a_changed_file_selects_the_package_that_contains_it() {
     let selection = select(
         &workspace(),
-        &paths(&["crates/domain/grauwolf-rag/src/lib.rs"]),
+        &paths(&["crates/domain/ahornblatt-rag/src/lib.rs"]),
     );
 
-    assert_eq!(names(&selection), ["grauwolf-rag"]);
+    assert_eq!(names(&selection), ["ahornblatt-rag"]);
 }
 
 #[test]
 fn packages_that_depend_on_a_changed_package_are_selected_with_the_reason() {
     let selection = select(
         &workspace(),
-        &paths(&["crates/domain/grauwolf-prompt/src/lib.rs"]),
+        &paths(&["crates/domain/ahornblatt-prompt/src/lib.rs"]),
     );
 
     assert_eq!(
         names(&selection),
-        ["grauwolf-cli", "grauwolf-llm", "grauwolf-prompt"]
+        ["ahornblatt-cli", "ahornblatt-llm", "ahornblatt-prompt"]
     );
     let Selection::Packages(packages) = selection else {
         unreachable!()
     };
     assert_eq!(
-        packages["grauwolf-prompt"],
-        "changed: crates/domain/grauwolf-prompt/src/lib.rs"
+        packages["ahornblatt-prompt"],
+        "changed: crates/domain/ahornblatt-prompt/src/lib.rs"
     );
-    assert_eq!(packages["grauwolf-llm"], "depends on grauwolf-prompt");
-    assert_eq!(packages["grauwolf-cli"], "depends on grauwolf-llm");
+    assert_eq!(packages["ahornblatt-llm"], "depends on ahornblatt-prompt");
+    assert_eq!(packages["ahornblatt-cli"], "depends on ahornblatt-llm");
 }
 
 #[test]
@@ -76,17 +76,17 @@ fn dev_dependencies_count_as_dependencies() {
     // The member list does not distinguish kinds: a dev-dependency is a dependency too.
     let mut members = workspace();
     members[3] = member(
-        "grauwolf-rag",
-        "crates/domain/grauwolf-rag",
-        &["grauwolf-prompt"],
+        "ahornblatt-rag",
+        "crates/domain/ahornblatt-rag",
+        &["ahornblatt-prompt"],
     );
 
     let selection = select(
         &members,
-        &paths(&["crates/domain/grauwolf-prompt/Cargo.toml"]),
+        &paths(&["crates/domain/ahornblatt-prompt/Cargo.toml"]),
     );
 
-    assert!(names(&selection).contains(&"grauwolf-rag"));
+    assert!(names(&selection).contains(&"ahornblatt-rag"));
 }
 
 #[test]
@@ -111,7 +111,11 @@ fn root_files_select_every_package() {
 #[test]
 fn doc_examples_select_the_host_package() {
     let mut members = workspace();
-    members.push(member("grauwolf-host", "crates/apps/grauwolf-host", &[]));
+    members.push(member(
+        "ahornblatt-host",
+        "crates/apps/ahornblatt-host",
+        &[],
+    ));
 
     for file in [
         "docs/user-guide/examples/01-hello.json",
@@ -119,39 +123,42 @@ fn doc_examples_select_the_host_package() {
     ] {
         let selection = select(&members, &paths(&[file]));
 
-        assert_eq!(names(&selection), ["grauwolf-host"], "{file}");
+        assert_eq!(names(&selection), ["ahornblatt-host"], "{file}");
     }
 }
 
 #[test]
 fn example_specs_select_the_packages_whose_tests_read_them() {
     let members = [
-        member("grauwolf-spec", "crates/domain/grauwolf-spec", &[]),
-        member("grauwolf-rag", "crates/domain/grauwolf-rag", &[]),
+        member("ahornblatt-spec", "crates/domain/ahornblatt-spec", &[]),
+        member("ahornblatt-rag", "crates/domain/ahornblatt-rag", &[]),
         member(
-            "grauwolf-interpreter",
-            "crates/domain/grauwolf-interpreter",
-            &["grauwolf-spec"],
+            "ahornblatt-interpreter",
+            "crates/domain/ahornblatt-interpreter",
+            &["ahornblatt-spec"],
         ),
     ];
 
     let selection = select(&members, &paths(&["examples/specs/calculator.json"]));
 
-    assert_eq!(names(&selection), ["grauwolf-interpreter", "grauwolf-spec"]);
+    assert_eq!(
+        names(&selection),
+        ["ahornblatt-interpreter", "ahornblatt-spec"]
+    );
 }
 
 #[test]
 fn the_studio_openapi_description_selects_the_studio() {
     let mut members = workspace();
     members.push(member(
-        "grauwolf-studio",
-        "crates/apps/grauwolf-studio",
+        "ahornblatt-studio",
+        "crates/apps/ahornblatt-studio",
         &[],
     ));
 
     let selection = select(&members, &paths(&["studio/web/lib/api/openapi.json"]));
 
-    assert_eq!(names(&selection), ["grauwolf-studio"]);
+    assert_eq!(names(&selection), ["ahornblatt-studio"]);
 }
 
 #[test]
@@ -187,22 +194,22 @@ fn members_come_from_cargo_metadata_with_workspace_dependencies_only() {
         "workspace_root": "/w",
         "packages": [
             {
-                "name": "grauwolf-llm",
-                "manifest_path": "/w/crates/domain/grauwolf-llm/Cargo.toml",
+                "name": "ahornblatt-llm",
+                "manifest_path": "/w/crates/domain/ahornblatt-llm/Cargo.toml",
                 "dependencies": [
-                    { "name": "grauwolf-prompt", "kind": null },
-                    { "name": "grauwolf-test", "kind": "dev" },
+                    { "name": "ahornblatt-prompt", "kind": null },
+                    { "name": "ahornblatt-test", "kind": "dev" },
                     { "name": "serde", "kind": null }
                 ]
             },
             {
-                "name": "grauwolf-prompt",
-                "manifest_path": "/w/crates/domain/grauwolf-prompt/Cargo.toml",
+                "name": "ahornblatt-prompt",
+                "manifest_path": "/w/crates/domain/ahornblatt-prompt/Cargo.toml",
                 "dependencies": []
             },
             {
-                "name": "grauwolf-test",
-                "manifest_path": "/w/crates/support/grauwolf-test/Cargo.toml",
+                "name": "ahornblatt-test",
+                "manifest_path": "/w/crates/support/ahornblatt-test/Cargo.toml",
                 "dependencies": []
             }
         ]
@@ -213,9 +220,9 @@ fn members_come_from_cargo_metadata_with_workspace_dependencies_only() {
     assert_eq!(
         members[0],
         member(
-            "grauwolf-llm",
-            "crates/domain/grauwolf-llm",
-            &["grauwolf-prompt", "grauwolf-test"]
+            "ahornblatt-llm",
+            "crates/domain/ahornblatt-llm",
+            &["ahornblatt-prompt", "ahornblatt-test"]
         )
     );
     assert_eq!(members.len(), 3);
@@ -225,12 +232,12 @@ fn members_come_from_cargo_metadata_with_workspace_dependencies_only() {
 fn the_summary_names_every_selected_package_with_its_reason() {
     let selection = select(
         &workspace(),
-        &paths(&["crates/domain/grauwolf-prompt/src/lib.rs"]),
+        &paths(&["crates/domain/ahornblatt-prompt/src/lib.rs"]),
     );
 
     assert_eq!(
         selection.summary(),
-        "3 packages selected:\n  grauwolf-cli (depends on grauwolf-llm)\n  grauwolf-llm (depends on grauwolf-prompt)\n  grauwolf-prompt (changed: crates/domain/grauwolf-prompt/src/lib.rs)"
+        "3 packages selected:\n  ahornblatt-cli (depends on ahornblatt-llm)\n  ahornblatt-llm (depends on ahornblatt-prompt)\n  ahornblatt-prompt (changed: crates/domain/ahornblatt-prompt/src/lib.rs)"
     );
     assert_eq!(
         select(&workspace(), &paths(&["README.md"])).summary(),

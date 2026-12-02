@@ -9,10 +9,10 @@ Checkpoints are created before every node (ADR-0020, ADR-0034). `plan` (ADR-0039
 ## Decision
 - `AgentContext::save_progress()` writes the current context (including agent storage) as the new state **of the current checkpoint**: same node path, same input. For this, the interpreter connects the context to the checkpoint observer (`AgentObserver::progress_saver`); without checkpoints `save_progress` does nothing. Forks of parallel branches get no save hook.
 - Long nodes keep their progress in agent storage and read it at startup:
-  - `plan`: after every step, state, plan and iteration under `grauwolf.plan.<node-id>`; on resume it continues with the next step; at the end the entry is removed.
-  - `parallel`: after every finished branch, its result and context under `grauwolf.parallel.<node-id>`; on resume only the missing branches run.
+  - `plan`: after every step, state, plan and iteration under `ahornblatt.plan.<node-id>`; on resume it continues with the next step; at the end the entry is removed.
+  - `parallel`: after every finished branch, its result and context under `ahornblatt.parallel.<node-id>`; on resume only the missing branches run.
 - Generated code uses the same functions (`plan_node`/`parallel` with a key); resuming generated agents remains the application's job.
 
 ## Consequences
 - After an abort, `plan` repeats at most the interrupted step, `parallel` only unfinished branches.
-- During the run, agent storage contains internal entries with the prefix `grauwolf.`.
+- During the run, agent storage contains internal entries with the prefix `ahornblatt.`.

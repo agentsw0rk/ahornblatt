@@ -5,11 +5,11 @@
 
 ## Context
 AgentWeaver offers built-in tools for Jira, Confluence (Atlassian Cloud) and Git, and its agents use
-them a lot (ticket triage, documentation, code changes). For a grauwolf harness they must behave the
+them a lot (ticket triage, documentation, code changes). For a ahornblatt harness they must behave the
 same, so exported graphs keep working. Alternative considered: existing MCP servers. They need a
 second runtime (Python or Node) or OAuth, their tool names and options differ, and images would grow.
 
-AgentWeaver's behavior, which grauwolf follows:
+AgentWeaver's behavior, which ahornblatt follows:
 - **Atlassian:** base URL reduced to scheme and host (a pasted `…/wiki` URL still works); Basic auth
   from `ATLASSIAN_EMAIL` and `ATLASSIAN_API_TOKEN`, read at start-up (missing → fail before the run);
   results are `HTTP <status>\n<body>`, also for errors, so the model sees what went wrong; issue keys
@@ -23,7 +23,7 @@ AgentWeaver's behavior, which grauwolf follows:
   out after 120 s.
 
 ## Decision
-- **New adapter crate `grauwolf-atlassian`** (reqwest) and **git tools in `grauwolf-builtin-tools`**
+- **New adapter crate `ahornblatt-atlassian`** (reqwest) and **git tools in `ahornblatt-builtin-tools`**
   (they run the `git` program; pure-Rust git libraries lack push, libgit2 adds C and TLS
   dependencies). All are external tools in the sense of ADR-0050, provided by the facade
   (`external::tools`), so interpreter, CLI, service and generated crates get them alike.
@@ -68,8 +68,8 @@ AgentWeaver's behavior, which grauwolf follows:
     the current commit, switches to it and remembers it as created by the agent (process-wide, per
     directory).
   - `git_commit { message }` – on a branch only; stages everything (including deletions);
-    `Nothing to commit`; author/committer from the environment, defaults `grauwolf agent` /
-    `agent@grauwolf.local`. Result `Committed <hash7> on branch <b>`.
+    `Nothing to commit`; author/committer from the environment, defaults `ahornblatt agent` /
+    `agent@ahornblatt.local`. Result `Committed <hash7> on branch <b>`.
   - `git_push {}` – the current branch to the same name on `origin`, never with force; with
     `new_branches` only branches created by `git_create_branch`; result `Pushed <b>` or
     `Push failed: …`.
@@ -100,7 +100,7 @@ AgentWeaver's behavior, which grauwolf follows:
   before the run.
 
 ## Implementation notes
-Implemented as decided (spec sections, `grauwolf-atlassian`, git tools in `grauwolf-builtin-tools`
+Implemented as decided (spec sections, `ahornblatt-atlassian`, git tools in `ahornblatt-builtin-tools`
 under `external::tools`). Details and small deviations:
 - `use_token` defaults to `false` (AgentWeaver treats a missing value as no token); `directory`
   defaults to `repo`; the git section is also valid without `root` (then the spec directory).
@@ -110,7 +110,7 @@ under `external::tools`). Details and small deviations:
   although the tools are called `git_checkout` and `git_create_branch`.
 - `git` runs with `core.hooksPath=/dev/null`, `core.fsmonitor=false` and `credential.helper=`
   because file tools may write into `.git`; with a token the system and user git configuration is
-  ignored for the network commands. The token reaches the helper as `GRAUWOLF_GIT_TOKEN` in the
+  ignored for the network commands. The token reaches the helper as `AHORNBLATT_GIT_TOKEN` in the
   environment of that one `git` process; a missing credential before the run is checked in
   `builtin::tools_with_env` (also whether `git` can be started), before file tools are set up.
 - Errors of the `git` program are returned as text (`Error: git <command> failed: …`), refusals too;
@@ -193,5 +193,5 @@ redirects to other hosts, so a same-host `Location` without `?service=…` still
   `OLLAMA_THINK=false`): `git_list_branches` + `git_checkout` against the public
   `https://github.com/agentsw0rk/RKEV.git` listed `main` and cloned the repository through the new
   transport (listing and `POST …/git-upload-pack`); `git_list_branches` against the private
-  `https://github.com/agentsw0rk/grauwolf.git` without a token answered
+  `https://github.com/agentsw0rk/ahornblatt.git` without a token answered
   `Error: git ls-remote failed: authentication failed (HTTP 401)`, no crash.

@@ -1,0 +1,51 @@
+[package]
+name = "ahornblatt-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "ahornblatt_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ahornblatt"
+path = "src/main.rs"
+
+# The short alias `ab` (ADR-0139): the same program under a second name.
+[[bin]]
+name = "ab"
+path = "src/bin/ab.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+ahornblatt-agents.workspace = true
+ahornblatt-builder-agent.workspace = true
+ahornblatt-egress.workspace = true
+ahornblatt-generator.workspace = true
+# The CLI keeps all provider and tool features the facade used to switch on (all on by default in the host).
+ahornblatt-host = { workspace = true, features = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "atlassian", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials"] }
+ahornblatt-interpreter.workspace = true
+ahornblatt-llm.workspace = true
+ahornblatt-prompt.workspace = true
+ahornblatt-server = { workspace = true, features = ["ollama", "service"] }
+ahornblatt-toolpkg.workspace = true
+axum = { workspace = true }
+ahornblatt-spec.workspace = true
+ahornblatt-toolbuild.workspace = true
+ahornblatt-tools.workspace = true
+ahornblatt-tools-app.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std", "net", "signal"] }
+
+[dev-dependencies]
+futures-util.workspace = true
+ahornblatt-identity = { workspace = true, features = ["testing"] }
+ahornblatt-spiffe = { workspace = true, features = ["testing"] }
+ahornblatt-test.workspace = true
+ahornblatt-git = { workspace = true, features = ["test-git-server"] }
+ahornblatt-toolpkg = { workspace = true, features = ["test-registry"] }
+reqwest = { workspace = true }
+tokio.workspace = true
+wiremock.workspace = true

@@ -1,9 +1,9 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/grauwolf-logo-dark.png">
-    <img src="docs/assets/grauwolf-logo-light.png" alt="grauwolf" width="480">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ahornblatt-logo-dark.png">
+    <img src="docs/assets/ahornblatt-logo-light.png" alt="ahornblatt" width="480">
   </picture><br>
- <b>Run with the pack. Trust no one.</b>
+ <b>Every leaf verified.</b>
 </h1>
 
 <p align="center">
@@ -12,7 +12,11 @@
 </p>
 
 <p align="center">
-  🌐 <a href="https://grauwolf-info.agentswork.de">grauwolf-info.agentswork.de</a>
+  <sub>ahornblatt was called grauwolf until 0.1.x.</sub>
+</p>
+
+<p align="center">
+  🌐 <a href="https://ahornblatt.agentswork.de">ahornblatt.agentswork.de</a>
 </p>
 
 <p align="center">
@@ -30,16 +34,16 @@
   <a href="docs/adr/README.md">🧾 ADRs</a> ·
   <a href="docs/features/README.md">🗂️ Feature catalog</a> ·
   <a href="examples/specs/">📄 Example specs</a> ·
-  <a href="https://github.com/agentsw0rk/grauwolf/issues">🐞 Issues</a>
+  <a href="https://github.com/agentsw0rk/ahornblatt/issues">🐞 Issues</a>
 </p>
 
 ## Overview
 
-grauwolf is a Rust framework for building AI agents. Agents are described as a JSON **spec** 
+ahornblatt is a Rust framework for building AI agents. Agents are described as a JSON **spec** 
 model, system prompt, types, tools and the flow as a graph of nodes and edges – and then either
 **interpreted** directly or **generated** into a standalone, type-checked Rust crate. Both modes
 behave the same; equivalence tests make sure of it. Tool code from specs is compiled to WASM and
-runs in a sandbox. Under the hood grauwolf is async (tokio), uses a typed graph builder and serde
+runs in a sandbox. Under the hood ahornblatt is async (tokio), uses a typed graph builder and serde
 throughout, and keeps its domain core free of I/O.
 
 ### Key features
@@ -71,7 +75,7 @@ throughout, and keeps its domain core free of I/O.
     <td width="33%" valign="top">📐 <b><a href="docs/user-guide/01-getting-started.md">Spec tooling</a></b><br><sub>JSON schema, strict validation, Mermaid diagrams, a builder agent</sub></td>
   </tr>
   <tr>
-    <td width="33%" valign="top">🎨 <b><a href="docs/user-guide/16-grauwolf-studio.md">grauwolf studio</a></b><br><sub>Draw specs on a canvas and run them there: palette from the node catalog, validation at the node, live runs with approvals, drawing together with Claude Code over MCP</sub></td>
+    <td width="33%" valign="top">🎨 <b><a href="docs/user-guide/16-ahornblatt-studio.md">ahornblatt studio</a></b><br><sub>Draw specs on a canvas and run them there: palette from the node catalog, validation at the node, live runs with approvals, drawing together with Claude Code over MCP</sub></td>
     <td width="33%" valign="top"></td>
     <td width="33%" valign="top"></td>
   </tr>
@@ -85,18 +89,18 @@ throughout, and keeps its domain core free of I/O.
 * **Planning:** LLM planner with optional critic, goal-oriented action planning (GOAP) over true/false, enumeration, integer, number and free-text facts with comparison operators, counters, goal priorities, sub-agents as executors, input templates and success checks, parallel
   branches with `concat`, `index` or `llm_select` merges.
 * **Tools:** Rust tool code in a WASM sandbox (inline, from files, or loaded from a directory at
-  run time), ready-built tool packages pulled from OCI registries, or built from a git repository at a pinned commit (`GIT_TOKEN` for private ones), and pinned in `grauwolf.lock` (`tool_packages`, `grauwolf tools pull|inspect|lock`, for OCI references and `git+<url>@<rev>|tag:…|branch:…`; publish your own with `tools pack|push`, logins from `GRAUWOLF_REGISTRY_AUTH` or the Docker configuration; a tool policy in `grauwolf.toml` restricts registries and git hosts and requires cosign-compatible signatures of OCI packages (`tools keygen`, `tools push --sign-key`) or SSH-signed git commits and tags; a **tool catalog** per registry – `grauwolf-tools catalog list|search|show|add|remove|sync`, kept current by `push`, judged per entry by the reader's tool policy, the index optionally signed – with package metadata as OCI annotations (description, licence, build date, source and revision) and sandbox limits per tool; `grauwolf-tools new` scaffolds a tool repository with tests and a CI workflow), skills (instruction folders the agent loads on demand with `load_skill`, from local directories or git repositories pinned in `grauwolf.lock`, copied into generated images; `skills`), tools the agent builds for itself, Rust tools with `#[grauwolf::tool]` and
-  `#[grauwolf::toolset]`, built-in file and user tools, `think`, `fetch` (allow-listed hosts), a key-value store and a todo list, an opt-in `run_command` tool (allowlist of programs, cleared environment, timeout; shell mode only explicitly and with an approval per call), Jira, Confluence and git tools, MCP
+  run time), ready-built tool packages pulled from OCI registries, or built from a git repository at a pinned commit (`GIT_TOKEN` for private ones), and pinned in `ahornblatt.lock` (`tool_packages`, `ahornblatt tools pull|inspect|lock`, for OCI references and `git+<url>@<rev>|tag:…|branch:…`; publish your own with `tools pack|push`, logins from `AHORNBLATT_REGISTRY_AUTH` or the Docker configuration; a tool policy in `ahornblatt.toml` restricts registries and git hosts and requires cosign-compatible signatures of OCI packages (`tools keygen`, `tools push --sign-key`) or SSH-signed git commits and tags; a **tool catalog** per registry – browsable in ahornblatt studio (view *Tool packages*: signatures, policy verdict, where used, add and update with the lockfile diff) and by `ahornblatt-tools catalog list|search|show|add|remove|sync`, kept current by `push`, judged per entry by the reader's tool policy, the index optionally signed – with package metadata as OCI annotations (description, licence, build date, source and revision) and sandbox limits per tool; `ahornblatt-tools new` scaffolds a tool repository with tests and a CI workflow), skills (instruction folders the agent loads on demand with `load_skill`, from local directories or git repositories pinned in `ahornblatt.lock`, copied into generated images; `skills`), tools the agent builds for itself, Rust tools with `#[ahornblatt::tool]` and
+  `#[ahornblatt::toolset]`, built-in file and user tools, `think`, `fetch` (allow-listed hosts), a key-value store and a todo list, an opt-in `run_command` tool (allowlist of programs, cleared environment, timeout; shell mode only explicitly and with an approval per call), Jira, Confluence and git tools, MCP
   servers (stdio, Streamable HTTP and the older HTTP+SSE transport, including resources), and other agents as tools – local or remote via
-  A2A (`"url": "harness:<name>"` calls another harness of the workspace; address and SPIFFE identity are resolved when the project is generated; deploying or preparing a harness grants the calls of its `harness:` targets automatically and withdraws removed ones; entries are type-checked against the target's root spec, text-only); grauwolf studio draws these calls as dashed edges between the harness frames of the Workspace tab, creates them by dragging one agent to another, draws failing ones red and runs them locally as sub-agents.
+  A2A (`"url": "harness:<name>"` calls another harness of the workspace; address and SPIFFE identity are resolved when the project is generated; deploying or preparing a harness grants the calls of its `harness:` targets automatically and withdraws removed ones; entries are type-checked against the target's root spec, text-only); ahornblatt studio draws these calls as dashed edges between the harness frames of the Workspace tab, creates them by dragging one agent to another, draws failing ones red and runs them locally as sub-agents.
 * **Knowledge and memory:** RAG over your own documents and web pages (`urls`, fetched at start with conditional requests; text, Markdown, HTML), a minimum similarity, and the best sections injected as context (`inject`) instead of or besides the search tool; conversations across runs (per user),
   long-term memory with automatic recall and remember, and history compression – down to facts;
   knowledge and memory can live in PostgreSQL with pgvector (shared by replicas, facts that expire).
 * **Decisions:** route the flow by a typed question about a value – choose one of several options, answer yes/no with a threshold, or rate on a scale – answered by the model or by a System One decision service such as RKEV (`decide` and `on_decision`).
-* **Workload identity for tools (ADR-0110):** `builtin_tools.fetch.auth` and `builtin_tools.git.auth` call internal hosts with mTLS (the server's SPIFFE ID is checked) or a JWT-SVID instead of a token, `mcp_servers.<name>.workload_api` and `builtin_tools.command.workload_api` hand the Workload API socket to a stdio server or to allowlisted programs; `grauwolf-git` has a test git server (push, mTLS, SPIFFE ID mapping; `examples/test-git-server/`, user guide chapters 3 and 8).
-* **Acting on behalf of people (ADR-0111, stages 1 and 3):** a person signed in with Entra ID calls an agent with her access token; the agent exchanges it at the identity service (`grauwolf identity serve`, one per trust domain, Txn-Tokens signed by OpenBao Transit) for a Txn-Token, which A2A, MCP over HTTP and `fetch` pass on only over SPIFFE connections; every agent verifies it for mapped SPIFFE callers and runs with the person as its user (`on_behalf_of` in events and spans, approvals by the person only; `GRAUWOLF_IDENTITY_URL`; user guide chapter 14). In a cluster `grauwolf-k8-ops identity install` runs the identity service with its SPIFFE identity and Transit key, `agent deploy --identity` connects agents and `identity allow` names the entry agents; people sign in on the command line with `grauwolf login` (device code flow, tokens cached with mode 0600, `--print-token` for `curl`); `examples/delegation/` registers the applications in Entra Local and walks through the flow. **Grants (stage 3):** a person allows unattended runs once with `grauwolf identity grant create` (a sign-in of its own with `offline_access`; the refresh token is kept in OpenBao KV by the identity service, redeemed and rotated on every run); a schedule (`grauwolf-k8-ops schedule add`, a CronJob with its own SPIFFE ID running `grauwolf call`) calls the entry agent with `Grauwolf-Grant`, and the run acts for the person (`on_behalf_of.grant`), checked against the `grants` section of the identity policy (`identity allow --grants|--trigger`); admins list and revoke with `identity grants`.
-* **Credentials from a secret broker:** variables can come from files or from OpenBao (or Vault) instead of the environment: the agent logs in with its SPIFFE identity (a JWT-SVID from the SPIRE Workload API through `SPIFFE_ENDPOINT_SOCKET`), reads KV v2 secrets, caches them and re-reads them on an interval (`[credentials]` in `grauwolf.toml` or `GRAUWOLF_CREDENTIALS`, `grauwolf credentials check`; manifests and a setup script in `examples/spire-openbao/`; user guide chapter 12).
-* **Multi-agent flows:** chain agents as steps of a graph (`agent`: a sub-agent from `agent_tools`, with its own history but the budget, usage and approvals of the run) and run an agent or a subgraph once per element of a JSON list (`for_each`: `max_parallel` at a time, results in input order, `on_error: skip`, progress saved per element so a resumed run does only the rest); with `decide` for branches. Generated crates run the same flows. A spec and its local sub-agents form one agent tree for every command: cycles and sub-specs outside the root's directory are refused, a sub-agent that two agents name is loaded once and shared, one `grauwolf.lock` and one tool policy cover the tree (`spec build` and `tools lock` included), and generated images carry the sub-agents' tools and packages so they run offline.
+* **Workload identity for tools (ADR-0110):** `builtin_tools.fetch.auth` and `builtin_tools.git.auth` call internal hosts with mTLS (the server's SPIFFE ID is checked) or a JWT-SVID instead of a token, `mcp_servers.<name>.workload_api` and `builtin_tools.command.workload_api` hand the Workload API socket to a stdio server or to allowlisted programs; `ahornblatt-git` has a test git server (push, mTLS, SPIFFE ID mapping; `examples/test-git-server/`, user guide chapters 3 and 8).
+* **Acting on behalf of people (ADR-0111, stages 1 and 3):** a person signed in with Entra ID calls an agent with her access token; the agent exchanges it at the identity service (`ahornblatt identity serve`, one per trust domain, Txn-Tokens signed by OpenBao Transit) for a Txn-Token, which A2A, MCP over HTTP and `fetch` pass on only over SPIFFE connections; every agent verifies it for mapped SPIFFE callers and runs with the person as its user (`on_behalf_of` in events and spans, approvals by the person only; `AHORNBLATT_IDENTITY_URL`; user guide chapter 14). In a cluster `ahornblatt-k8-ops identity install` runs the identity service with its SPIFFE identity and Transit key, `agent deploy --identity` connects agents and `identity allow` names the entry agents; people sign in on the command line with `ahornblatt login` (device code flow, tokens cached with mode 0600, `--print-token` for `curl`); `examples/delegation/` registers the applications in Entra Local and walks through the flow. **Grants (stage 3):** a person allows unattended runs once with `ahornblatt identity grant create` (a sign-in of its own with `offline_access`; the refresh token is kept in OpenBao KV by the identity service, redeemed and rotated on every run); a schedule (`ahornblatt-k8-ops schedule add`, a CronJob with its own SPIFFE ID running `ahornblatt call`) calls the entry agent with `Ahornblatt-Grant`, and the run acts for the person (`on_behalf_of.grant`), checked against the `grants` section of the identity policy (`identity allow --grants|--trigger`); admins list and revoke with `identity grants`.
+* **Credentials from a secret broker:** variables can come from files or from OpenBao (or Vault) instead of the environment: the agent logs in with its SPIFFE identity (a JWT-SVID from the SPIRE Workload API through `SPIFFE_ENDPOINT_SOCKET`), reads KV v2 secrets, caches them and re-reads them on an interval (`[credentials]` in `ahornblatt.toml` or `AHORNBLATT_CREDENTIALS`, `ahornblatt credentials check`; manifests and a setup script in `examples/spire-openbao/`; user guide chapter 12).
+* **Multi-agent flows:** chain agents as steps of a graph (`agent`: a sub-agent from `agent_tools`, with its own history but the budget, usage and approvals of the run) and run an agent or a subgraph once per element of a JSON list (`for_each`: `max_parallel` at a time, results in input order, `on_error: skip`, progress saved per element so a resumed run does only the rest); with `decide` for branches. Generated crates run the same flows. A spec and its local sub-agents form one agent tree for every command: cycles and sub-specs outside the root's directory are refused, a sub-agent that two agents name is loaded once and shared, one `ahornblatt.lock` and one tool policy cover the tree (`spec build` and `tools lock` included), and generated images carry the sub-agents' tools and packages so they run offline.
 * **Code in graphs:** a `code` node, an `on_code` condition and a `transform` on an edge run Rust (`fn run`, `fn check`, `fn transform`) as sandboxed WASM like tools – pure functions of the value, typed from the spec types, `code_file` for long code; built by `spec build`, at run start and by `spec generate` (embedded, so generated crates behave like the interpreter), also as sources with `--tool-sources`.
 * **Models:** Ollama, OpenAI and compatible services, Anthropic, Gemini, Amazon Bedrock; fallback models, `temperature` and `think` per model.
 * **Multimodal input:** images, PDFs and audio as attachments, from the CLI, the chat and the HTTP
@@ -106,22 +110,22 @@ throughout, and keeps its domain core free of I/O.
   cost), retries on transient errors, and a response cache (`--llm-cache`) for repeated
   requests.
 * **Observability:** events as JSON lines, OpenTelemetry with the GenAI conventions (one trace across agents
-  that call each other over A2A and MCP, W3C `traceparent`; generated services with `GRAUWOLF_OTEL=1`), token usage
+  that call each other over A2A and MCP, W3C `traceparent`; generated services with `AHORNBLATT_OTEL=1`), token usage
   and cost, interceptors, human approval before selected tools.
 * **Spec tooling:** JSON schema of the DSL, strict validation with JSON-pointer errors, Mermaid
   diagrams, and a builder agent that writes and repairs specs from a plain-language description.
-* **grauwolf studio** (**Enterprise** – not part of the open source distribution): a visual editor for specs ([ADR-0126](docs/adr/0126-grauwolf-studio.md),
-  [chapter 16](docs/user-guide/16-grauwolf-studio.md)): one binary `grauwolf-studio serve` serves a
+* **ahornblatt studio** (**Enterprise** – not part of the open source distribution): a visual editor for specs ([ADR-0126](docs/adr/0126-ahornblatt-studio.md),
+  [chapter 16](docs/user-guide/16-ahornblatt-studio.md)): one binary `ahornblatt-studio serve` serves a
   Rust API (`/api/v1` with an OpenAPI description and a generated TypeScript client) and a Rete.js
   canvas that edits the spec JSON of local workspaces – separate projects with a start page, a switcher and the workspace in the URL – directly – on two levels: an overview of the
   agent with its tools, MCP servers, agent tools, knowledge, memory and skills on named, typed ports (connecting writes a resource into the spec, disconnecting parks it on the canvas, other specs of the workspace become sub-agents), and the flow with typed ports, where a
-  strategy shows the flow grauwolf derives and converts to an editable graph; the palette from the node catalog,
+  strategy shows the flow ahornblatt derives and converts to an editable graph; the palette from the node catalog,
   edge conditions picked from the types, validation shown at the node, the Mermaid diagram, positions
   in a `<spec>.layout.json` beside the spec, and a layout with the Eclipse Layout Kernel (layers, orthogonal edges routed around the nodes, labels that cover nothing) for specs without one and for *Tidy up* (one step of undo). The workspace folder is shown as a file tree: tool code, skills and knowledge open in Monaco, files a spec refers to open from the inspector, and missing ones are created from templates that validate and build. A spec runs in the
   studio itself: a run panel with streamed text, folded tool calls, approvals as buttons, usage,
   Stop and chat follow-ups, the running node highlighted on the canvas, a budget per turn (steps,
   tokens, time) and at most two runs at once; planners show their actions as dashed links to the
-  subgraphs they may run, numbered in the order of the plan grauwolf's GOAP planner expects and lit in
+  subgraphs they may run, numbered in the order of the plan ahornblatt's GOAP planner expects and lit in
   the order a run chose them; API keys are stored locally (never shown again) and
   the inspector lists the models of a provider and the tools of an MCP server. The frame is that of an
   IDE: an activity bar (explorer, palette, search over files, spec names and node ids), tabs for several
@@ -132,24 +136,24 @@ throughout, and keeps its domain core free of I/O.
   `/mcp` (Streamable HTTP, a token per start, a ready `claude mcp add` command in the studio) and reads,
   draws, saves and runs specs with tools of its own while you watch – both edit one working copy in the
   backend with invertible operations and live sync, the agent's changes light up on the canvas and
-  in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace; its answers render as safe markdown and reasoning that local models leak into an answer is folded into a Reasoning block (the run transcript does the same). Build, deploy and cluster logs show their ANSI colours. GitHub workspaces follow in part 2b. In Enterprise setups the studio also runs as a pod in your cluster (one instance, behind your own login; the image comes from the studio's private image build and `grauwolf-k8-ops studio deploy` installs it; [chapter 16](docs/user-guide/16-grauwolf-studio.md#running-the-studio-in-the-cluster)).
+  in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace; its answers render as safe markdown and reasoning that local models leak into an answer is folded into a Reasoning block (the run transcript does the same). Build, deploy and cluster logs show their ANSI colours. GitHub workspaces follow in part 2b. In Enterprise setups the studio also runs as a pod in your cluster (one instance, behind your own login; the image comes from the studio's private image build and `ahornblatt-k8-ops studio deploy` installs it; [chapter 16](docs/user-guide/16-ahornblatt-studio.md#running-the-studio-in-the-cluster)).
 * **Serving:** CLI, chat, HTTP service with streaming and per-user tokens (opt-in chat API
   `/api/chat` and `/api/signature` with `--chat-api`, used e.g. by AgentWeaver), Agent2Agent (A2A)
   server, and MCP server – an agent becomes a tool for Claude Desktop or your IDE.
 * **Egress list:** `spec egress` prints every destination an agent and its local sub-agents may reach, derived from the specs (model hosts, MCP servers, remote agents, `fetch` hosts, Jira, git, System One, knowledge URLs, OpenBao, …) with `phase` and `from_env`; `spec generate --dockerfile` writes it to `app/egress.json` ([ADR-0110](docs/adr/0110-workload-identity-for-tools-and-credentials.md)).
 * **Code generation:** `spec generate` writes a crate with typed functions; with the `app`
   feature, `run_app` wires providers, MCP, knowledge, built-in tools, sub-agents and memory just
-  like `grauwolf spec run` (one `provision` call builds the agent once, `run_provisioned` runs it
+  like `ahornblatt spec run` (one `provision` call builds the agent once, `run_provisioned` runs it
   per user; ADR-0114); with `--service` the crate also gets a binary `agent` that serves the
   agent over HTTP (`/run`, `/run/stream`, A2A, MCP), configured from the environment; `--dockerfile` adds a `Dockerfile` that builds it offline in the
   builder image.
 * **Harnesses:** a `<name>.harness.json` names a root spec and how its agent tree is shipped;
-  `grauwolf harness generate` writes its project (crate, `Dockerfile`, `app/`) into
-  `build/<name>/` – several harnesses, several projects – and `grauwolf-k8-ops agent deploy
-  --harness` takes its image, port and environment from the same file; grauwolf studio frames a harness on the
+  `ahornblatt harness generate` writes its project (crate, `Dockerfile`, `app/`) into
+  `build/<name>/` – several harnesses, several projects – and `ahornblatt-k8-ops agent deploy
+  --harness` takes its image, port and environment from the same file; ahornblatt studio frames a harness on the
   overview of its root spec, edits it in the inspector and lists all of them, with generating their projects, in its **Harnesses** side bar view, and the **Workspace** tab draws every harness as a frame around its root spec's overview on one canvas ([ADR-0128](docs/adr/0128-harness.md));
-  `[harness] ollama_host` is the Ollama address a deployed agent gets as `OLLAMA_HOST` when its spec uses Ollama and the harness sets none itself (studio: Settings > Deployment setup, shown in the harness inspector; [ADR-0128](docs/adr/0128-harness.md) H14); `cluster_name`, `namespace` and `[harness] name_prefix` give an agent its own name in the cluster, and `agent add`/`agent deploy` and the studio's Deploy mark its namespace with the owner (`grauwolf.io/owner`, the project repository and the harness path), refusing an agent of another owner unless `--adopt` or *Take over* ([ADR-0128](docs/adr/0128-harness.md) H12);
-  `grauwolf-k8-ops agent build --harness` builds the committed and pushed project into its image in
+  `egress_strict` (with `egress`) leaves external host names out of the egress NetworkPolicy, and `[harness] egress_cluster_cidr`, `egress_dns_namespace` and `egress_dns_selector` describe the cluster for it (defaults of `agent deploy --harness`, flags override; studio: the *Network* group lists the targets the spec tree reaches, [ADR-0128](docs/adr/0128-harness.md) H16; older tools reject a harness file with `egress_strict`); `[harness] ollama_host` is the Ollama address a deployed agent gets as `OLLAMA_HOST` when its spec uses Ollama and the harness sets none itself (studio: Settings > Deployment setup, shown in the harness inspector; [ADR-0128](docs/adr/0128-harness.md) H14); `cluster_name`, `namespace` and `[harness] name_prefix` give an agent its own name in the cluster, and `agent add`/`agent deploy` and the studio's Deploy mark its namespace with the owner (`ahornblatt.io/owner`, the project repository and the harness path), refusing an agent of another owner unless `--adopt` or *Take over* ([ADR-0128](docs/adr/0128-harness.md) H12);
+  `ahornblatt-k8-ops agent build --harness` builds the committed and pushed project into its image in
   the cluster with Kaniko, no Docker needed ([ADR-0129](docs/adr/0129-building-harness-images-in-the-cluster.md)).
   The studio pushes each harness's project to a GitHub **project repository** on every save, one folder per
   harness, with the publish state shown per harness and kept across restarts ([ADR-0130](docs/adr/0130-project-repository.md)).
@@ -178,17 +182,17 @@ the feature that needs it.
 
 | | You want to … | You need |
 |---|---|---|
-| ▶️ | **run an agent** from a spec | the `grauwolf` CLI ([install](#command-line)) and an LLM – a local [Ollama](https://ollama.com) is enough |
-| 🦀 | **use grauwolf as a library** or build the CLI yourself | Rust 1.85 or newer (edition 2024) |
-| 🛠️ | **write tool code** in specs or build tool packages | Rust with `rustup target add wasm32-unknown-unknown` – or the `grauwolf-tools` image, which has both |
-| 🏗️ | **generate crates and images** | Rust 1.85+; Docker (or another builder) for `--dockerfile`, which builds `FROM` the grauwolf builder image |
+| ▶️ | **run an agent** from a spec | the `ahornblatt` CLI ([install](#command-line)) and an LLM – a local [Ollama](https://ollama.com) is enough |
+| 🦀 | **use ahornblatt as a library** or build the CLI yourself | Rust 1.85 or newer (edition 2024) |
+| 🛠️ | **write tool code** in specs or build tool packages | Rust with `rustup target add wasm32-unknown-unknown` – or the `ahornblatt-tools` image, which has both |
+| 🏗️ | **generate crates and images** | Rust 1.85+; Docker (or another builder) for `--dockerfile`, which builds `FROM` the ahornblatt builder image |
 | ♻️ | **keep runs, conversations and checkpoints** beyond one process | files work out of the box; SQLite or PostgreSQL for a database |
 | 📚 | **share knowledge and memory** between replicas | PostgreSQL with the pgvector extension |
 | 🔭 | **trace agents** | an OpenTelemetry collector (OTLP), e.g. Grafana Tempo or the LGTM stack |
-| 🔐 | **zero trust on Kubernetes**: SPIFFE identities, mTLS between agents, no secrets in env vars | Kubernetes 1.25+ with a NetworkPolicy-enforcing network plugin; **SPIRE** (server, agents, spire-controller-manager, SPIFFE CSI driver); **OpenBao** (or Vault); `grauwolf-k8-ops`, which installs the OIDC discovery provider and configures OpenBao ([chapter 13](docs/user-guide/13-setting-up-a-cluster.md)) |
+| 🔐 | **zero trust on Kubernetes**: SPIFFE identities, mTLS between agents, no secrets in env vars | Kubernetes 1.25+ with a NetworkPolicy-enforcing network plugin; **SPIRE** (server, agents, spire-controller-manager, SPIFFE CSI driver); **OpenBao** (or Vault); `ahornblatt-k8-ops`, which installs the OIDC discovery provider and configures OpenBao ([chapter 13](docs/user-guide/13-setting-up-a-cluster.md)) |
 | 👤 | **act on behalf of people** | everything of the zero-trust row, plus **Entra ID** (or Entra Local for tests) with three app registrations; the cluster must reach the issuer's keys; OpenBao Transit is set up by `identity install` ([chapter 14](docs/user-guide/14-acting-on-behalf-of-people.md)) |
 
-`grauwolf-k8-ops doctor` checks the Kubernetes prerequisites and names the next step for each one
+`ahornblatt-k8-ops doctor` checks the Kubernetes prerequisites and names the next step for each one
 that is missing.
 
 ## Quickstart
@@ -206,7 +210,7 @@ Describe the agent as a spec and run it from the command line:
 ```
 
 ```sh
-OLLAMA_HOST=localhost:11434 grauwolf spec run assistant.json "What is the capital of France?"
+OLLAMA_HOST=localhost:11434 ahornblatt spec run assistant.json "What is the capital of France?"
 ```
 
 Or use the same spec from Rust:
@@ -214,7 +218,7 @@ Or use the same spec from Rust:
 ```rust
 use std::sync::Arc;
 
-use grauwolf::prelude::*; // AgentSpec (+ AgentSpecExt), Interpreter, executor_from_env, …
+use ahornblatt::prelude::*; // AgentSpec (+ AgentSpecExt), Interpreter, executor_from_env, …
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -240,35 +244,35 @@ Or turn the same spec into Rust code – an HTTP service – and a container ima
 
 ```sh
 # a Rust crate with an `agent` binary (checked with cargo check)
-grauwolf spec generate assistant.json --out assistant --service --check
+ahornblatt spec generate assistant.json --out assistant --service --check
 cargo build --release --features service --manifest-path assistant/Cargo.toml
 
 # run it and ask it over HTTP
-OLLAMA_HOST=http://localhost:11434 GRAUWOLF_ALLOW_ANONYMOUS=true assistant/target/release/agent &
+OLLAMA_HOST=http://localhost:11434 AHORNBLATT_ALLOW_ANONYMOUS=true assistant/target/release/agent &
 curl -s localhost:8080/run -H 'content-type: application/json' \
   -d '{"input": "What is the capital of France?"}'          # → {"output": "Paris …"}
 
-# a crate with a Dockerfile; the image builds offline FROM the grauwolf builder image
-grauwolf spec generate assistant.json --dockerfile --out assistant-image
+# a crate with a Dockerfile; the image builds offline FROM the ahornblatt builder image
+ahornblatt spec generate assistant.json --dockerfile --out assistant-image
 docker build --network none -t assistant assistant-image
 docker run --rm -p 8080:8080 -e OLLAMA_HOST=http://host.docker.internal:11434 \
-  -e GRAUWOLF_ALLOW_ANONYMOUS=true assistant
+  -e AHORNBLATT_ALLOW_ANONYMOUS=true assistant
 ```
 
-The Dockerfile builds `FROM ghcr.io/agentsw0rk/grauwolf-builder:<version of the CLI>`; use
+The Dockerfile builds `FROM ghcr.io/agentsw0rk/ahornblatt-builder:<version of the CLI>`; use
 `--builder-image` for an image of your own. The `Dockerfile` fails the build when the builder is of another version than the CLI
-that generated it (`--allow-builder-mismatch` to skip); `grauwolf version --json` prints the CLI version and its builder image. Details – the service's variables, `app/`, tool code as
+that generated it (`--allow-builder-mismatch` to skip); `ahornblatt version --json` prints the CLI version and its builder image. Details – the service's variables, `app/`, tool code as
 sources – are in [chapter 11 of the user guide](docs/user-guide/11-code-generation.md).
 
 More to try:
 
 ```sh
-grauwolf spec validate examples/specs/calculator.json          # errors come with JSON pointers
-grauwolf spec chat examples/specs/echo.json                     # one conversation, line by line
-grauwolf spec run seer.json "What is in the picture?" --attach wolf.png
-grauwolf spec create "A calculator that adds numbers" --model ollama:qwen3.5:9b --out calc.json
-grauwolf spec serve examples/specs/echo.json --addr 127.0.0.1:8080   # HTTP, A2A and MCP
-grauwolf spec generate examples/specs/calculator.json --out calculator --check
+ahornblatt spec validate examples/specs/calculator.json          # errors come with JSON pointers
+ahornblatt spec chat examples/specs/echo.json                     # one conversation, line by line
+ahornblatt spec run seer.json "What is in the picture?" --attach wolf.png
+ahornblatt spec create "A calculator that adds numbers" --model ollama:qwen3.5:9b --out calc.json
+ahornblatt spec serve examples/specs/echo.json --addr 127.0.0.1:8080   # HTTP, A2A and MCP
+ahornblatt spec generate examples/specs/calculator.json --out calculator --check
 ```
 
 ## Using in your projects
@@ -277,46 +281,46 @@ Three programs, one for each job:
 
 | Program | For | Install |
 |---|---|---|
-| 🐺 `grauwolf` | running, serving, generating agents – the full runtime | `cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-cli` |
-| 🛠️ `grauwolf-tools` | tool authors and CI: build, check, pack, sign and push WASM tools (about 8 MB) | `cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-tools-app` |
-| ☸️ `grauwolf-k8-ops` | operators: SPIRE, OpenBao, agents and the identity service on Kubernetes | `cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-k8-ops-app` |
+| 🍁 `ahornblatt` (short alias `ab`) | running, serving, generating agents – the full runtime | `cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-cli` |
+| 🛠️ `ahornblatt-tools` | tool authors and CI: build, check, pack, sign and push WASM tools (about 8 MB) | `cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-tools-app` |
+| ☸️ `ahornblatt-k8-ops` | operators: SPIRE, OpenBao, agents and the identity service on Kubernetes | `cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-k8-ops-app` |
 
 On macOS, `scripts/build-macos.sh` builds them from a checkout (`--tools`, `--k8-ops`).
 
 ### Command line
 
 ```sh
-cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-cli
+cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-cli
 ```
 
 On macOS, `scripts/build-macos.sh` builds the CLI from a checkout: it checks the Xcode command line
-tools, installs the Rust toolchain and the WASM target with rustup, and writes `dist/grauwolf`
+tools, installs the Rust toolchain and the WASM target with rustup, and writes `dist/ahornblatt`
 (`--universal` for Apple Silicon and Intel in one binary, `--install` to copy it to `~/.local/bin`).
 
-This installs the `grauwolf` binary. From a checkout, `cargo run -p grauwolf-cli -- <command>`
+This installs the `ahornblatt` binary. From a checkout, `cargo run -p ahornblatt-cli -- <command>`
 works as well.
 
-#### `grauwolf-tools`: building and publishing tools without the agent runtime
+#### `ahornblatt-tools`: building and publishing tools without the agent runtime
 
 Tool authors and CI pipelines that only build, check, pack and push WASM tools can use the lean
-program `grauwolf-tools` (about 8 MB, builds in under a minute; no model providers, sandbox, MCP or
-server). It has the commands of `grauwolf tools …` – `build`, `pack`, `push`, `pull`, `inspect`,
-`lock`, `keygen` – plus `new` (a tool repository with CI), `catalog` (the tool catalog of a registry, [chapter 15](docs/user-guide/15-the-tool-catalog.md)) and `validate <package folder>`, which checks `grauwolf-tools.json` and the tool code
+program `ahornblatt-tools` (about 8 MB, builds in under a minute; no model providers, sandbox, MCP or
+server). It has the commands of `ahornblatt tools …` – `build`, `pack`, `push`, `pull`, `inspect`,
+`lock`, `keygen` – plus `new` (a tool repository with CI), `catalog` (the tool catalog of a registry, [chapter 15](docs/user-guide/15-the-tool-catalog.md)) and `validate <package folder>`, which checks `ahornblatt-tools.json` and the tool code
 without building:
 
 ```sh
-cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-tools-app
-grauwolf-tools validate docs/user-guide/examples/03-package
-grauwolf-tools push docs/user-guide/examples/03-package registry.example.com/team/text-and-math:1.0
+cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-tools-app
+ahornblatt-tools validate docs/user-guide/examples/03-package
+ahornblatt-tools push docs/user-guide/examples/03-package registry.example.com/team/text-and-math:1.0
 ```
 
-On macOS `scripts/build-macos.sh --tools` builds it next to the CLI (`dist/grauwolf-tools`); the image
-`ghcr.io/agentsw0rk/grauwolf-tools` (`docker/tools.Dockerfile`) carries the Rust toolchain with the WASM
-target. See [chapter 3](docs/user-guide/03-tools.md) and the [CLI reference](docs/user-guide/reference-cli.md#grauwolf-tools).
+On macOS `scripts/build-macos.sh --tools` builds it next to the CLI (`dist/ahornblatt-tools`); the image
+`ghcr.io/agentsw0rk/ahornblatt-tools` (`docker/tools.Dockerfile`) carries the Rust toolchain with the WASM
+target. See [chapter 3](docs/user-guide/03-tools.md) and the [CLI reference](docs/user-guide/reference-cli.md#ahornblatt-tools).
 
-#### `grauwolf-k8-ops`: SPIRE and OpenBao for agents on Kubernetes
+#### `ahornblatt-k8-ops`: SPIRE and OpenBao for agents on Kubernetes
 
-The program `grauwolf-k8-ops` ([ADR-0120](docs/adr/0120-grauwolf-k8-ops.md)) sets up what
+The program `ahornblatt-k8-ops` ([ADR-0120](docs/adr/0120-ahornblatt-k8-ops.md)) sets up what
 [credentials from OpenBao with SPIFFE](docs/user-guide/12-credentials-from-openbao.md) needs, with your
 kubeconfig (`--context` picks one) and an OpenBao token. Every command can be run again and changes
 only what differs.
@@ -325,44 +329,44 @@ only what differs.
 |---|---|
 | 🩺 `doctor` | checks prerequisites and setup, with the next step for every failed check; `doctor --live` also measures whether the cluster enforces NetworkPolicies (a probe pod, removed again) |
 | 🔑 `oidc install`, `openbao setup`, `openbao token` | the SPIRE OIDC discovery provider, OpenBao's JWT auth and KV mount, and a least-privilege token instead of the root token |
-| 🐺 `agent add · list · remove · check` | one namespace, SPIFFE ID, OpenBao role and policy per agent; `check` resolves every mapped variable |
-| 🚀 `agent deploy · status · logs · undeploy` | runs the agent: Deployment, Service, optional Ingress, spec from a ConfigMap; `--otel`, `--events` (also as `observability` of the harness file, set in grauwolf studio's inspector), `--egress` for a derived NetworkPolicy ([ADR-0121](docs/adr/0121-grauwolf-k8-ops-agent-deploy.md)) |
+| 🍁 `agent add · list · remove · check` | one namespace, SPIFFE ID, OpenBao role and policy per agent; `check` resolves every mapped variable |
+| 🚀 `agent deploy · status · logs · undeploy` | runs the agent: Deployment, Service, optional Ingress, spec from a ConfigMap; `--otel`, `--events` (also as `observability` of the harness file, set in ahornblatt studio's inspector), `--egress` for a derived NetworkPolicy ([ADR-0121](docs/adr/0121-ahornblatt-k8-ops-agent-deploy.md)) |
 | 🤝 `agent allow · deny · callers` | which agents may call an agent over mTLS ([ADR-0109](docs/adr/0109-workload-identity-with-spiffe.md)) |
-| 🎫 `agent token rotate`, `agent user add · list · remove` | the agent's server token and its user tokens in the cluster: the ConfigMap `grauwolf-users` holds hashes only, the new token is shown once, the service watches the file; grauwolf studio shows and rotates the token, manages the users and runs a *Test call* of the agent through a port-forward of the Kubernetes API ([ADR-0136](docs/adr/0136-tokens-and-a-test-call-in-the-studio.md)) |
+| 🎫 `agent token rotate`, `agent user add · list · remove` | the agent's server token and its user tokens in the cluster: the ConfigMap `ahornblatt-users` holds hashes only, the new token is shown once, the service watches the file; ahornblatt studio shows and rotates the token, manages the users and runs a *Test call* of the agent through a port-forward of the Kubernetes API ([ADR-0136](docs/adr/0136-tokens-and-a-test-call-in-the-studio.md)) |
 | 👤 `identity install · status · allow · deny · grants · uninstall`, `schedule add · list · remove · run-now` | the identity service for acting on behalf of people, grants and the schedules that use them ([ADR-0111](docs/adr/0111-delegation-with-transaction-tokens.md)) |
 | 🔒 `secret set · get · list · delete` | an agent's secrets in OpenBao; values only from stdin or a hidden prompt |
 | 🌐 `trust-domain set · restore` | changes the trust domain of a running SPIRE and everything that holds it, with a plan and a backup |
 
 ```sh
-cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-k8-ops-app
-grauwolf-k8-ops doctor
+cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-k8-ops-app
+ahornblatt-k8-ops doctor
 ```
 
-On macOS `scripts/build-macos.sh --k8-ops` builds it (`dist/grauwolf-k8-ops`). See
-[chapter 13](docs/user-guide/13-setting-up-a-cluster.md) and the [CLI reference](docs/user-guide/reference-cli.md#grauwolf-k8-ops).
+On macOS `scripts/build-macos.sh --k8-ops` builds it (`dist/ahornblatt-k8-ops`). See
+[chapter 13](docs/user-guide/13-setting-up-a-cluster.md) and the [CLI reference](docs/user-guide/reference-cli.md#ahornblatt-k8-ops).
 
-#### `grauwolf-studio`: the visual editor
+#### `ahornblatt-studio`: the visual editor
 
-> **Enterprise** – grauwolf studio is not part of the open source distribution; its code (`crates/apps/grauwolf-studio`, `studio/`, `scripts/studio.sh`) is not in the public repository. The documentation stays public.
+> **Enterprise** – ahornblatt studio is not part of the open source distribution; its code (`crates/apps/ahornblatt-studio`, `studio/`, `scripts/studio.sh`) is not in the public repository. The documentation stays public.
 
-grauwolf studio ([ADR-0126](docs/adr/0126-grauwolf-studio.md)) draws and edits specs in the browser.
-Build the frontend once, then serve it with the API; the workspaces live in `~/grauwolf-studio/workspaces` (`--root` for another folder, `--workspace <dir>` for one folder only):
+ahornblatt studio ([ADR-0126](docs/adr/0126-ahornblatt-studio.md)) draws and edits specs in the browser.
+Build the frontend once, then serve it with the API; the workspaces live in `~/ahornblatt-studio/workspaces` (`--root` for another folder, `--workspace <dir>` for one folder only):
 
 ```sh
 (cd studio/web && npm ci && npm run build)
-cargo run -p grauwolf-studio -- serve --web studio/web/out
+cargo run -p ahornblatt-studio -- serve --web studio/web/out
 # open http://127.0.0.1:8090
 ```
 
-Or let `scripts/studio.sh` prepare, build and start everything (backend and the editor with hot reload; `--static` for the single-binary mode). See [chapter 16](docs/user-guide/16-grauwolf-studio.md) and `studio/README.md` (Enterprise, not in the public repository; API, workspaces, layout file).
+Or let `scripts/studio.sh` prepare, build and start everything (backend and the editor with hot reload; `--static` for the single-binary mode). See [chapter 16](docs/user-guide/16-ahornblatt-studio.md) and `studio/README.md` (Enterprise, not in the public repository; API, workspaces, layout file).
 
 ### Cargo
 
-grauwolf is not on crates.io yet; add the facade crate from Git:
+ahornblatt is not on crates.io yet; add the facade crate from Git:
 
 ```toml
 [dependencies]
-grauwolf = { git = "https://github.com/agentsw0rk/grauwolf" }
+ahornblatt = { git = "https://github.com/agentsw0rk/ahornblatt" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -372,16 +376,16 @@ All features are on by default: `macros`, `ollama`, `openai`, `anthropic`, `gemi
 you need:
 
 ```toml
-grauwolf = { git = "https://github.com/agentsw0rk/grauwolf", default-features = false, features = ["ollama"] }
+ahornblatt = { git = "https://github.com/agentsw0rk/ahornblatt", default-features = false, features = ["ollama"] }
 ```
 
 ### Container images
 
 | Image | Dockerfile | What for |
 |---|---|---|
-| 🐺 `ghcr.io/agentsw0rk/grauwolf` | `docker/cli.Dockerfile` | the CLI – also runs `spec serve` and `identity serve` |
-| 🛠️ `ghcr.io/agentsw0rk/grauwolf-tools` | `docker/tools.Dockerfile` | `grauwolf-tools` with the Rust toolchain and the WASM target, for CI |
-| 🧱 `ghcr.io/agentsw0rk/grauwolf-builder` | `docker/builder.Dockerfile` | the offline builder that generated `--dockerfile` crates build `FROM` |
+| 🍁 `ghcr.io/agentsw0rk/ahornblatt` | `docker/cli.Dockerfile` | the CLI – also runs `spec serve` and `identity serve` |
+| 🛠️ `ghcr.io/agentsw0rk/ahornblatt-tools` | `docker/tools.Dockerfile` | `ahornblatt-tools` with the Rust toolchain and the WASM target, for CI |
+| 🧱 `ghcr.io/agentsw0rk/ahornblatt-builder` | `docker/builder.Dockerfile` | the offline builder that generated `--dockerfile` crates build `FROM` |
 | 📦 your agent | `docker/agent.Dockerfile` | a spec as a small service image (`--build-arg SPEC=… --target runtime`; distroless, port 8080, non-root) |
 
 CI builds them all; tags `v*` publish the first three for amd64 and arm64 (one multi-arch tag;
@@ -390,7 +394,7 @@ public packages – pulling needs no login). See
 
 ### Generated crates
 
-`grauwolf spec generate <spec> --out <dir>` writes a standalone crate with typed `graph()`,
+`ahornblatt spec generate <spec> --out <dir>` writes a standalone crate with typed `graph()`,
 `run(executor, input)` and structs for the spec's types. Enable its `app` feature to run it with
 everything wired from the environment:
 
@@ -406,15 +410,15 @@ let answer = calculator::run_app(Path::new("."), "What is 2 + 3?".into()).await?
 Generated code runs like the interpreter (ADR-0119): `run_provisioned` takes `RunOptions` with a
 budget, a conversation, attachments, an approver for tools that need approval (also the shell mode
 of `run_command`), a frame sink and checkpoints (`resume_provisioned` continues a run); costs and
-`limits.max_cost` come with the price table of `GRAUWOLF_PRICES`; a generated service keeps
+`limits.max_cost` come with the price table of `AHORNBLATT_PRICES`; a generated service keeps
 conversations, takes attachments, asks through `/approvals` and streams text deltas on `/run/stream`.
 
 With `--tool-sources`, `spec generate` writes the tool code as sources (`tools/<name>/`,
-`tools/tools.json`) and needs no Rust toolchain; `grauwolf tools build <dir>` compiles the modules
+`tools/tools.json`) and needs no Rust toolchain; `ahornblatt tools build <dir>` compiles the modules
 (also in the Docker build of `--dockerfile`; errors per tool, `--format json`), see
-[chapter 11](docs/user-guide/11-code-generation.md#tool-code-as-sources---tool-sources-and-grauwolf-tools-build).
+[chapter 11](docs/user-guide/11-code-generation.md#tool-code-as-sources---tool-sources-and-ahornblatt-tools-build).
 
-Without `app`, the crate depends only on grauwolf's domain crates and you pass in the executor,
+Without `app`, the crate depends only on ahornblatt's domain crates and you pass in the executor,
 external tools and memory yourself.
 
 ## Development
@@ -433,11 +437,11 @@ Provider adapters are tested offline against recorded responses. A conformance s
 against real models when the matching variable is set:
 
 ```sh
-GRAUWOLF_OLLAMA_URL=http://localhost:11434 GRAUWOLF_OLLAMA_MODEL=qwen3.5:9b cargo test -p grauwolf-ollama --test live
-GRAUWOLF_OPENAI_API_KEY=… cargo test -p grauwolf-openai --test live
-GRAUWOLF_ANTHROPIC_API_KEY=… cargo test -p grauwolf-anthropic --test live
-GRAUWOLF_GEMINI_API_KEY=… cargo test -p grauwolf-gemini --test live
-AWS_BEARER_TOKEN_BEDROCK=… cargo test -p grauwolf-bedrock --test live
+AHORNBLATT_OLLAMA_URL=http://localhost:11434 AHORNBLATT_OLLAMA_MODEL=qwen3.5:9b cargo test -p ahornblatt-ollama --test live
+AHORNBLATT_OPENAI_API_KEY=… cargo test -p ahornblatt-openai --test live
+AHORNBLATT_ANTHROPIC_API_KEY=… cargo test -p ahornblatt-anthropic --test live
+AHORNBLATT_GEMINI_API_KEY=… cargo test -p ahornblatt-gemini --test live
+AWS_BEARER_TOKEN_BEDROCK=… cargo test -p ahornblatt-bedrock --test live
 ```
 
 The workspace is split into layers – `crates/domain` (no I/O), `crates/adapters`,
@@ -445,8 +449,8 @@ The workspace is split into layers – `crates/domain` (no I/O), `crates/adapter
 
 ## Roadmap
 
-Next up is grauwolf studio ([ADR-0126](docs/adr/0126-grauwolf-studio.md)), the AgentWeaver
-frontend on a Rust backend that edits grauwolf specs directly; it supersedes the export backend of
+Next up is ahornblatt studio ([ADR-0126](docs/adr/0126-ahornblatt-studio.md)), the AgentWeaver
+frontend on a Rust backend that edits ahornblatt specs directly; it supersedes the export backend of
 [ADR-0092](docs/adr/0092-agentweaver-export-backend.md). Part 1 (the canvas on a local workspace) and
 part 2a (runs in the studio, API keys, discovery), the editor as an MCP server with live sync and
 undo/redo of the user's own changes (each MCP change can be taken back from EVENTS) and the layout with ELK are done; part 2b
@@ -455,7 +459,7 @@ service (RKEV) are already done.
 
 ## Versioning
 
-grauwolf is a 1.0 pre-release (crate version 0.1.4): APIs may change between commits until the first
+ahornblatt is a 1.0 pre-release (crate version 0.1.4): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
 
@@ -466,21 +470,21 @@ removing it, and lets `studio deploy` follow the tunnel setup of the cluster. Th
 
 Core:
 
-- `grauwolf-k8-ops studio deploy` takes `--tunnel-namespace` and `--tunnel-selector` (`key=value[,…]`):
-  the NetworkPolicy `grauwolf-studio-ingress` admits exactly those pods (one entry, both must match) and
+- `ahornblatt-k8-ops studio deploy` takes `--tunnel-namespace` and `--tunnel-selector` (`key=value[,…]`):
+  the NetworkPolicy `ahornblatt-studio-ingress` admits exactly those pods (one entry, both must match) and
   the deploy warns when no tunnel pod is found. Without the options the namespace `cloudflared` is used as before.
 - Rights: every `ensure` is a server-side apply, so the studio's ClusterRole and `doctor` require
   `patch` on jobs and namespaces too (in-cluster builds failed with HTTP 403); a test keeps "may create
   implies may patch".
-- `grauwolf-git`: report the local work of a clone (uncommitted changes, unpushed commits), back it up to a
+- `ahornblatt-git`: report the local work of a clone (uncommitted changes, unpushed commits), back it up to a
   backup branch or a git bundle, and check push access to a remote.
 - Generated crates build the host again without the agent tree features (`spec_variables` is gated), and
   the drain delay test runs only with the `service` feature.
 
-grauwolf studio (Enterprise):
+ahornblatt studio (Enterprise):
 
 - Changing the project repository is one step: one confirmation, then local work in `build/` is backed up
-  (a branch `grauwolf/backup-<time>` in the old repository, else a bundle in the studio's history), `build/`
+  (a branch `ahornblatt/backup-<time>` in the old repository, else a bundle in the studio's history), `build/`
   is cloned from the new repository and every harness is generated and published again, with progress lines.
 - Failed publications are visible in the status bar with the reason and a Retry; commits left over from a
   failed push are pushed again, and a changed GitHub token retries failed publications once.
@@ -493,17 +497,17 @@ grauwolf studio (Enterprise):
 
 Changed behaviour when you upgrade:
 
-- Build agent images with the 0.1.4 builder image (`builder_image ...:0.1.4` in `grauwolf.toml`) and use the
+- Build agent images with the 0.1.4 builder image (`builder_image ...:0.1.4` in `ahornblatt.toml`) and use the
   0.1.4 CLI and studio.
-- Re-run `grauwolf-k8-ops studio deploy` (with your tunnel options) so the studio's ClusterRole gets
+- Re-run `ahornblatt-k8-ops studio deploy` (with your tunnel options) so the studio's ClusterRole gets
   `patch` on jobs; a deploy without the tunnel options resets the NetworkPolicy to the namespace `cloudflared`.
 - The studio API's cluster agent owner state has the new value `previous_repository`; the action formerly
   called *Take over and undeploy* is *Remove*.
 
-### Release 0.1.3 (A2A robustness, user tokens and grauwolf studio in Kubernetes)
+### Release 0.1.3 (A2A robustness, user tokens and ahornblatt studio in Kubernetes)
 
 Hardens A2A calls and the rollout of agents, adds users with tokens in the cluster, observability in the
-harness file and runs grauwolf studio (Enterprise) in Kubernetes. The spec format is unchanged;
+harness file and runs ahornblatt studio (Enterprise) in Kubernetes. The spec format is unchanged;
 `builtin_tools.fetch.headers` is a new optional field and the harness file may carry `observability`.
 
 A2A robustness (ADR-0133):
@@ -518,16 +522,16 @@ A2A robustness (ADR-0133):
 Credentials:
 
 - Credential sources may supply any variable the spec names itself (ADR-0110 addendum), not only
-  grauwolf's own; a mapped variable that the spec tree does not name is refused at start, and
-  `secret set --variable` warns when the name is not one of grauwolf's.
+  ahornblatt's own; a mapped variable that the spec tree does not name is refused at start, and
+  `secret set --variable` warns when the name is not one of ahornblatt's.
 - `builtin_tools.fetch.headers` adds headers to requests to matching hosts only, with placeholders from the
   environment; they replace the model's headers and are never sent after a redirect.
 
 User tokens in the cluster (ADR-0136):
 
-- The ConfigMap `grauwolf-users` holds users with hashes only; it is mounted into the agent and named by
-  `GRAUWOLF_USERS_FILE`. The service watches it: a user added or removed takes effect without a restart.
-- `grauwolf-k8-ops agent user add`, `list` and `remove` manage the users (the new token is shown once);
+- The ConfigMap `ahornblatt-users` holds users with hashes only; it is mounted into the agent and named by
+  `AHORNBLATT_USERS_FILE`. The service watches it: a user added or removed takes effect without a restart.
+- `ahornblatt-k8-ops agent user add`, `list` and `remove` manage the users (the new token is shown once);
   `agent token rotate` rotates the server token of an agent.
 
 Harness file and tests:
@@ -536,10 +540,10 @@ Harness file and tests:
   (ADR-0128 H15).
 - Tests keep their files in `TestDir` (export test, CLI process and command tests, registry, git, lockfile
   and skills tests, tool build tests) instead of shared or leftover directories.
-- ADR-0136 (user tokens) and ADR-0137 (grauwolf studio in Kubernetes) are accepted; ADR-0134 (improving a
+- ADR-0136 (user tokens) and ADR-0137 (ahornblatt studio in Kubernetes) are accepted; ADR-0134 (improving a
   harness from its own runs) and ADR-0135 (network access for WebAssembly tools) are proposed.
 
-grauwolf studio (Enterprise):
+ahornblatt studio (Enterprise):
 
 - Secrets per agent: a Secrets section in the harness inspector lists, sets and deletes secrets, maps them to
   variables (offered from the variables the spec names) and shows variables from OpenBao.
@@ -547,9 +551,9 @@ grauwolf studio (Enterprise):
   users, and a test call of the agent through a port-forward of the Kubernetes API.
 - Observability toggles (traces, events) in the harness inspector; KUBERNETES tab with traces and events
   chips and an events filter.
-- The studio in Kubernetes (ADR-0137 stage 1): `grauwolf-k8-ops studio deploy`, `undeploy` and
+- The studio in Kubernetes (ADR-0137 stage 1): `ahornblatt-k8-ops studio deploy`, `undeploy` and
   `secret set` run it as one replica with tokens from a mounted Secret; `serve --cluster` (or
-  `GRAUWOLF_STUDIO_CLUSTER`) selects the cluster mode, whose setup dialog shows the tokens read-only with the
+  `AHORNBLATT_STUDIO_CLUSTER`) selects the cluster mode, whose setup dialog shows the tokens read-only with the
   Secret's key status. The studio image is built privately from its Dockerfile.
 - The assistant prefers model nodes for judgement, announces code as WebAssembly and explains a missing
   wasm32 target (tool build errors and diagnostics carry the hint).
@@ -562,9 +566,9 @@ Other changes:
 
 Changed behaviour when you upgrade:
 
-- Build agent images with the 0.1.3 builder image (`builder_image ...:0.1.3` in `grauwolf.toml`) and use the
+- Build agent images with the 0.1.3 builder image (`builder_image ...:0.1.3` in `ahornblatt.toml`) and use the
   0.1.3 CLI and studio.
-- The first deploy restarts every agent once (new `grauwolf-users` ConfigMap mount and environment).
+- The first deploy restarts every agent once (new `ahornblatt-users` ConfigMap mount and environment).
 - Harness files may now carry `observability`; older tools reject it.
 - `GET .../secrets` of the studio API returns `{secrets, suggested_variables}`.
 - Build the studio image as 0.1.3 so that its version matches the builder.
@@ -572,7 +576,7 @@ Changed behaviour when you upgrade:
 ### Release 0.1.2 (A2A between harnesses)
 
 Adds agent-to-agent calls between harnesses, the Ollama address of a workspace, and many improvements of
-grauwolf studio (Enterprise). The spec format is unchanged; `auth.spiffe.id_path` is a new optional field.
+ahornblatt studio (Enterprise). The spec format is unchanged; `auth.spiffe.id_path` is a new optional field.
 
 A2A between harnesses:
 
@@ -584,17 +588,17 @@ A2A between harnesses:
   target is prepared. The studio streams the grants in the deploy and prepare log.
 - Local runs (`spec run`, `chat`, `serve`, `mcp`, and runs in the studio) resolve `harness:`
   references as local sub-agents when the spec lies in a workspace and report them on stderr.
-- grauwolf studio (Enterprise) draws A2A calls as dashed edges between agent frames on the Workspace canvas:
+- ahornblatt studio (Enterprise) draws A2A calls as dashed edges between agent frames on the Workspace canvas:
   create them by dragging an agent's Output to another agent's Input, select and remove them; failing
   edges are red and the inspector lists the problems. Each agent node shows its own flow summary.
 
 Configuration:
 
-- `[harness] ollama_host` in `grauwolf.toml` is the `OLLAMA_HOST` (pod env and egress) of a deployed agent
-  whose spec uses Ollama; loopback addresses are refused. grauwolf studio (Enterprise) sets it in the
+- `[harness] ollama_host` in `ahornblatt.toml` is the `OLLAMA_HOST` (pod env and egress) of a deployed agent
+  whose spec uses Ollama; loopback addresses are refused. ahornblatt studio (Enterprise) sets it in the
   deployment setup and shows the derived value in the harness inspector.
 
-grauwolf studio (Enterprise):
+ahornblatt studio (Enterprise):
 
 - KUBERNETES overview polls silently, keeps its rows and shows the time of the last update; a Callers
   column lists who may call each agent.
@@ -615,32 +619,32 @@ Other changes:
 Changed behaviour when you upgrade:
 
 - Specs with `harness:` references need the 0.1.2 runtime: build the images with the 0.1.2 builder image
-  (set `builder_image` in `grauwolf.toml` accordingly) and use the 0.1.2 CLI. Agents built with an older
+  (set `builder_image` in `ahornblatt.toml` accordingly) and use the 0.1.2 CLI. Agents built with an older
   builder reject `auth.spiffe.id_path` at start (`unknown field`).
 
 ### Release 0.1.1 (security update and deployment)
 
 Contains a dependency update for published advisories and everything since 0.1.0. The spec format is
-unchanged; the harness file, `grauwolf.toml` and `grauwolf-k8-ops` have new options.
+unchanged; the harness file, `ahornblatt.toml` and `ahornblatt-k8-ops` have new options.
 
 Security:
 
-- `wasmtime` 50.0.2 is outside the affected ranges of RUSTSEC-2026-0566 to RUSTSEC-2026-0573. grauwolf's earlier
+- `wasmtime` 50.0.2 is outside the affected ranges of RUSTSEC-2026-0566 to RUSTSEC-2026-0573. ahornblatt's earlier
   build (without the `threads` and `gc` features) is in the affected ranges of RUSTSEC-2026-0567 and
   RUSTSEC-2026-0570.
 - `url` 2.5.9 (RUSTSEC-2026-0592).
-- Rebuild what embeds these libraries: pull or build the 0.1.1 images (`grauwolf`, `grauwolf-tools`,
-  `grauwolf-builder`), then regenerate and rebuild your agents with them. A generated `Dockerfile`
+- Rebuild what embeds these libraries: pull or build the 0.1.1 images (`ahornblatt`, `ahornblatt-tools`,
+  `ahornblatt-builder`), then regenerate and rebuild your agents with them. A generated `Dockerfile`
   accepts only the builder of the version that generated it, so use the 0.1.1 CLI together with
-  the 0.1.1 builder image (and set `builder_image` in `grauwolf.toml` accordingly). Agents built with
+  the 0.1.1 builder image (and set `builder_image` in `ahornblatt.toml` accordingly). Agents built with
   the 0.1.0 builder keep the old libraries until they are rebuilt.
 
 Deployment:
 
 - Harness fields `replicas`, `resources`, `data_size`, `ingress`, `egress`, `cluster_name` and `namespace`;
-  `[harness] builder_image` and `name_prefix` in `grauwolf.toml`. An image or registry with a URL scheme
+  `[harness] builder_image` and `name_prefix` in `ahornblatt.toml`. An image or registry with a URL scheme
   (`https://…`) is refused.
-- `grauwolf-k8-ops`: `agent deploy --render`, `--tls-issuer`, `--ingress-class` and `--adopt`; `agent add` takes
+- `ahornblatt-k8-ops`: `agent deploy --render`, `--tls-issuer`, `--ingress-class` and `--adopt`; `agent add` takes
   `--harness`, `--owner` and `--adopt` and makes the server token; `doctor --live` measures NetworkPolicy
   enforcement with a probe pod. Connection errors name their cause.
 
@@ -666,9 +670,9 @@ decisions: [MAINTAINERS.md](MAINTAINERS.md), [GOVERNANCE.md](GOVERNANCE.md). The
 
 ## License
 
-grauwolf is licensed under the [Apache License, Version 2.0](LICENSE); see also [NOTICE](NOTICE).
+ahornblatt is licensed under the [Apache License, Version 2.0](LICENSE); see also [NOTICE](NOTICE).
 
 ## Support
 
-* Questions, bugs and feature requests: [GitHub issues](https://github.com/agentsw0rk/grauwolf/issues)
+* Questions, bugs and feature requests: [GitHub issues](https://github.com/agentsw0rk/ahornblatt/issues)
 * Guides: [user](docs/user-guide/README.md), [developer](docs/developer-guide/README.md); German: [Nutzer](docs/handbuch/README.md), [Entwickler](docs/entwickler/README.md)

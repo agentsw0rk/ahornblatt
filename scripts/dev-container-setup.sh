@@ -5,7 +5,7 @@
 #   - Node.js (>= 22) for studio/web (skipped when the tree has no studio/web): reported, installed via nvm when missing and ~/.nvm exists
 #   - Linux native bindings for the studio's frontend tests (rolldown, tailwind oxide, lightningcss)
 #     in ~/.cache/studio-linux-bindings, because studio/web/node_modules belongs to the host (never touched)
-#   - ~/.grauwolf-env (PATH, CARGO_*, NAPI_RS_NATIVE_LIBRARY_PATH), sourced from ~/.zshrc and ~/.bashrc
+#   - ~/.ahornblatt-env (PATH, CARGO_*, NAPI_RS_NATIVE_LIBRARY_PATH), sourced from ~/.zshrc and ~/.bashrc
 # Idempotent: steps that are already done are skipped. Unreachable hosts skip only their step.
 #
 #   scripts/dev-container-setup.sh            # everything
@@ -15,11 +15,11 @@
 #   scripts/dev-container-setup.sh --check    # only report present/missing, install nothing; exit 1 if missing
 set -euo pipefail
 
-TOOLCHAIN=${GRAUWOLF_TOOLCHAIN:-1.99}
+TOOLCHAIN=${AHORNBLATT_TOOLCHAIN:-1.99}
 NODE_MIN=22
 BINDINGS_DIR="$HOME/.cache/studio-linux-bindings"
-ENV_FILE="$HOME/.grauwolf-env"
-RC_MARKER="# grauwolf dev environment"
+ENV_FILE="$HOME/.ahornblatt-env"
+RC_MARKER="# ahornblatt dev environment"
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 LOCK="$ROOT/studio/web/package-lock.json"
 
@@ -215,7 +215,7 @@ fi
 env_content() {
   echo "# Written by scripts/dev-container-setup.sh - overwritten on every run."
   echo "export PATH=\"\$HOME/.cargo/bin:${NODE_BIN_DIR:+$NODE_BIN_DIR:}\$PATH\""
-  echo 'export CARGO_TARGET_DIR="$HOME/grauwolf-target"'
+  echo 'export CARGO_TARGET_DIR="$HOME/ahornblatt-target"'
   echo 'export CARGO_INCREMENTAL=0'
   echo 'export CARGO_PROFILE_DEV_DEBUG=0'
   echo 'export CARGO_PROFILE_TEST_DEBUG=0'

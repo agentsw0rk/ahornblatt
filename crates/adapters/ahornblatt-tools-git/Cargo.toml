@@ -1,0 +1,22 @@
+[package]
+name = "ahornblatt-tools-git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+futures-util.workspace = true
+git2.workspace = true
+ahornblatt-git.workspace = true
+ahornblatt-prompt.workspace = true
+ahornblatt-spiffe.workspace = true
+ahornblatt-tools.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+ahornblatt-git = { workspace = true, features = ["test-git-server"] }
+ahornblatt-spiffe = { workspace = true, features = ["testing"] }
+ahornblatt-test.workspace = true
+tokio.workspace = true

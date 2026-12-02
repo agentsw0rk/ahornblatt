@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
-# Builds the grauwolf builder image (docker/builder.Dockerfile, ADR-0096) from the PUBLIC tree
-# (github.com/agentsw0rk/grauwolf at the tag v<version>) and pushes it to a registry of your choice.
-# It never builds from the private repository: its context holds grauwolf studio's private code.
+# Builds the ahornblatt builder image (docker/builder.Dockerfile, ADR-0096) from the PUBLIC tree
+# (github.com/agentsw0rk/ahornblatt at the tag v<version>) and pushes it to a registry of your choice.
+# It never builds from the private repository: its context holds ahornblatt studio's private code.
 #
 #   scripts/build-builder-image.sh local   --image <ref> [--version 0.1.0] [--platform linux/amd64]
-#                                          [--public-dir ~/grauwolf-public] [--dry-run]
+#                                          [--public-dir ~/ahornblatt-public] [--dry-run]
 #   scripts/build-builder-image.sh cluster --image <ref> [--version 0.1.0] [--kubeconfig <file>]
 #                                          [--context <ctx>] [--registry-secret <name>]
-#                                          [--namespace grauwolf-builds] [--keep] [--dry-run]
+#                                          [--namespace ahornblatt-builds] [--keep] [--dry-run]
 #   scripts/build-builder-image.sh --help
 #
 # Modes:
 #   local    Docker buildx on this machine (e.g. a Mac). Uses a clone of the public repository
-#            (--public-dir, env GRAUWOLF_PUBLIC_DIR, default ~/grauwolf-public; cloned when missing),
+#            (--public-dir, env AHORNBLATT_PUBLIC_DIR, default ~/ahornblatt-public; cloned when missing),
 #            builds from a clean checkout of the tag in a temporary git worktree (your clone stays
 #            untouched) and pushes with --push. Run "docker login <registry host>" first; the script
 #            never handles passwords. The platform is --platform, else the architecture of the
 #            cluster's nodes (kubectl), else linux/amd64. amd64 on Apple Silicon runs emulated and is
 #            very slow.
-#   cluster  A Kaniko Job like the ones grauwolf studio runs for harness builds: namespace
-#            grauwolf-builds, context git://github.com/agentsw0rk/grauwolf.git#refs/tags/v<version>#<commit>,
+#   cluster  A Kaniko Job like the ones ahornblatt studio runs for harness builds: namespace
+#            ahornblatt-builds, context git://github.com/agentsw0rk/ahornblatt.git#refs/tags/v<version>#<commit>,
 #            the registry credentials from a dockerconfigjson Secret mounted at /kaniko/.docker. Only
 #            the Job is created (and deleted afterwards unless --keep); nothing else is touched.
 #
 # Common options:
-#   --image <ref>      Image to push, e.g. registry.example.com/grauwolf-builder:0.1.0 (required; no URL scheme).
-#   --version <v>      grauwolf version (default: [workspace.package] version of the public tree's Cargo.toml).
+#   --image <ref>      Image to push, e.g. registry.example.com/ahornblatt-builder:0.1.0 (required; no URL scheme).
+#   --version <v>      ahornblatt version (default: [workspace.package] version of the public tree's Cargo.toml).
 #                      The git ref is refs/tags/v<version>; the script stops when that tag does not exist.
 #   --dry-run          Print the docker command / the Job manifest and run nothing that changes state
 #                      (no clone, no worktree, no build, no kubectl, no network; the tag is not checked).
@@ -33,26 +33,26 @@
 # Cluster options:
 #   --kubeconfig <f>   kubeconfig file (default: kubectl's own).
 #   --context <ctx>    kubeconfig context.
-#   --registry-secret  Secret with the registry credentials (default grauwolf-studio-registry, the one the
+#   --registry-secret  Secret with the registry credentials (default ahornblatt-studio-registry, the one the
 #                      studio keeps). Studio creates it once the registry is set in Settings -> Kubernetes
 #                      and a build has run. Otherwise create it (the key must be .dockerconfigjson):
-#                        kubectl -n grauwolf-builds create secret docker-registry grauwolf-studio-registry \
+#                        kubectl -n ahornblatt-builds create secret docker-registry ahornblatt-studio-registry \
 #                          --docker-server=<registry host> --docker-username=<user> --docker-password=<token>
-#   --namespace <ns>   Namespace of the Job (default grauwolf-builds).
+#   --namespace <ns>   Namespace of the Job (default ahornblatt-builds).
 #   --keep             Keep the Job (and its pod) after the build.
 #
-# Environment: GRAUWOLF_PUBLIC_DIR, KANIKO_IMAGE, BUILDER_MEMORY_REQUEST (4Gi), BUILDER_MEMORY_LIMIT (12Gi),
+# Environment: AHORNBLATT_PUBLIC_DIR, KANIKO_IMAGE, BUILDER_MEMORY_REQUEST (4Gi), BUILDER_MEMORY_LIMIT (12Gi),
 #              BUILDER_CPU_REQUEST (2), BUILDER_TIMEOUT_SECONDS (7200).
 #
-# Afterwards: set  [harness] builder_image = "<image>"  in the workspace's grauwolf.toml and regenerate
+# Afterwards: set  [harness] builder_image = "<image>"  in the workspace's ahornblatt.toml and regenerate
 # the harness project.
 set -euo pipefail
 
-PUBLIC_REPO="agentsw0rk/grauwolf"
+PUBLIC_REPO="agentsw0rk/ahornblatt"
 PUBLIC_URL="https://github.com/${PUBLIC_REPO}.git"
-KANIKO_IMAGE=${KANIKO_IMAGE:-ghcr.io/osscontainertools/kaniko:v1.27.2}   # as in grauwolf-k8s image_build.rs
-DEFAULT_SECRET="grauwolf-studio-registry"                                 # REGISTRY_SECRET in grauwolf-studio builds.rs
-DEFAULT_NAMESPACE="grauwolf-builds"                                       # BUILD_NAMESPACE in grauwolf-k8s
+KANIKO_IMAGE=${KANIKO_IMAGE:-ghcr.io/osscontainertools/kaniko:v1.27.2}   # as in ahornblatt-k8s image_build.rs
+DEFAULT_SECRET="ahornblatt-studio-registry"                                 # REGISTRY_SECRET in ahornblatt-studio builds.rs
+DEFAULT_NAMESPACE="ahornblatt-builds"                                       # BUILD_NAMESPACE in ahornblatt-k8s
 MEM_REQUEST=${BUILDER_MEMORY_REQUEST:-4Gi}
 MEM_LIMIT=${BUILDER_MEMORY_LIMIT:-12Gi}
 CPU_REQUEST=${BUILDER_CPU_REQUEST:-2}
@@ -62,7 +62,7 @@ usage() { sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}/
 die() { echo "error: $*" >&2; exit 1; }
 note() { echo "==> $*" >&2; }
 
-MODE="" IMAGE="" VERSION="" PLATFORM="" PUBLIC_DIR=${GRAUWOLF_PUBLIC_DIR:-$HOME/grauwolf-public}
+MODE="" IMAGE="" VERSION="" PLATFORM="" PUBLIC_DIR=${AHORNBLATT_PUBLIC_DIR:-$HOME/ahornblatt-public}
 KUBECONFIG_FILE="" KCONTEXT="" SECRET=$DEFAULT_SECRET NAMESPACE=$DEFAULT_NAMESPACE KEEP=0 DRY=0
 
 [ $# -gt 0 ] || { usage; exit 1; }
@@ -88,7 +88,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$IMAGE" ] || die "--image is required, e.g. --image registry.example.com/grauwolf-builder:0.1.0"
+[ -n "$IMAGE" ] || die "--image is required, e.g. --image registry.example.com/ahornblatt-builder:0.1.0"
 case "$IMAGE" in
   *://*) die "--image must be a plain image reference like registry.example.com/name:tag, without a URL scheme" ;;
   *[[:space:]]*) die "--image must not contain whitespace" ;;
@@ -107,7 +107,7 @@ version_from_cargo() { # stdin: Cargo.toml; prints [workspace.package] version
   awk '/^\[/{in_ws = ($0 == "[workspace.package]")} in_ws && /^version[[:space:]]*=/{gsub(/.*=[[:space:]]*"|".*/, ""); print; exit}'
 }
 
-public_remote_ok() { # origin must be exactly agentsw0rk/grauwolf over https or ssh
+public_remote_ok() { # origin must be exactly agentsw0rk/ahornblatt over https or ssh
   local url; url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
   case "$url" in
     https://github.com/${PUBLIC_REPO}|https://github.com/${PUBLIC_REPO}.git) return 0 ;;
@@ -196,13 +196,13 @@ run_local() {
     git -C "$PUBLIC_DIR" fetch --tags --quiet origin
     git -C "$PUBLIC_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
       || die "the tag $TAG is not in $PUBLIC_DIR after fetching"
-    ctx=$(mktemp -d "${TMPDIR:-/tmp}/grauwolf-builder.XXXXXX")
+    ctx=$(mktemp -d "${TMPDIR:-/tmp}/ahornblatt-builder.XXXXXX")
     WORKTREE_DIR=$ctx
     git -C "$PUBLIC_DIR" worktree add --detach "$ctx" "$TAG" >/dev/null
   fi
 
   local cmd=(docker buildx build --platform "$PLATFORM" -f "$ctx/docker/builder.Dockerfile"
-    --build-arg "GRAUWOLF_VERSION=$VERSION" -t "$IMAGE" --push "$ctx")
+    --build-arg "AHORNBLATT_VERSION=$VERSION" -t "$IMAGE" --push "$ctx")
   if [ "$DRY" = 1 ]; then
     printf '%q ' "${cmd[@]}"; echo
     return 0
@@ -235,7 +235,7 @@ spec:
           args:
             - --context=git://github.com/${PUBLIC_REPO}.git#refs/tags/$TAG#$2
             - --dockerfile=docker/builder.Dockerfile
-            - --build-arg=GRAUWOLF_VERSION=$VERSION
+            - --build-arg=AHORNBLATT_VERSION=$VERSION
             - --destination=$IMAGE
           resources:
             requests:
@@ -258,7 +258,7 @@ EOF
 
 run_cluster() {
   local job commit
-  job="grauwolf-builder-$(printf '%s' "$VERSION" | tr '.+' '--' | tr 'A-Z' 'a-z')-$(date +%Y%m%d%H%M%S)"
+  job="ahornblatt-builder-$(printf '%s' "$VERSION" | tr '.+' '--' | tr 'A-Z' 'a-z')-$(date +%Y%m%d%H%M%S)"
   if [ "$DRY" = 1 ]; then
     commit="<commit of $TAG, resolved with git ls-remote>"
     note "dry run: nothing is applied; the tag $TAG is not checked"
@@ -271,7 +271,7 @@ run_cluster() {
   kc get secret "$SECRET" -n "$NAMESPACE" >/dev/null 2>&1 || {
     cat >&2 <<EOF
 error: Secret '$SECRET' not found in namespace '$NAMESPACE' (or the cluster is unreachable).
-It holds the registry credentials Kaniko pushes with. grauwolf studio creates it once the registry is set in
+It holds the registry credentials Kaniko pushes with. ahornblatt studio creates it once the registry is set in
 Settings -> Kubernetes and a build has run. Otherwise create it (the key must be .dockerconfigjson):
   kubectl -n $NAMESPACE create secret docker-registry $SECRET \\
     --docker-server=${IMAGE%%/*} --docker-username=<user> --docker-password=<token>
@@ -304,4 +304,4 @@ EOF
 if [ "$MODE" = local ]; then run_local; else run_cluster; fi
 [ "$DRY" = 1 ] || note "built and pushed $IMAGE"
 echo "Image: $IMAGE" >&2
-echo "Next: set  [harness] builder_image = \"$IMAGE\"  in the workspace's grauwolf.toml and regenerate the harness project." >&2
+echo "Next: set  [harness] builder_image = \"$IMAGE\"  in the workspace's ahornblatt.toml and regenerate the harness project." >&2

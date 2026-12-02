@@ -7,7 +7,7 @@
 Since ADR-0067/0071, the tokens and costs of a run have been visible, but only afterwards. An agent that gets stuck in a tool loop, or keeps sending a large history, can consume unlimited tokens up to `max_steps`.
 
 ## Decision
-- `grauwolf_agents::Budget { max_tokens?, max_cost? }`; `max_tokens` counts input and output tokens together, `max_cost` is in the currency of the price table.
+- `ahornblatt_agents::Budget { max_tokens?, max_cost? }`; `max_tokens` counts input and output tokens together, `max_cost` is in the currency of the price table.
 - `AgentContext::with_budget`: before every LLM request (normal, streaming, structured, multiple responses, summary, fact request), the context checks the run's sum so far, including forks. If a limit has been reached, it returns `LlmError::BudgetExceeded` with the limit and the consumption; the executor does not retry it, and the run ends with `agent_failed` (with `usage`/`cost`).
 - A call may exceed the limit, because its consumption is unknown beforehand; after that, no further call starts.
 - `Interpreter::with_budget`, `AgentLoader::with_budget`; CLI `--max-tokens <n>` and `--max-cost <amount>` for `spec run`, `spec chat` (per line), `spec serve` (per request) and `spec mcp` (per call). `--max-cost` without `--prices` is an error.

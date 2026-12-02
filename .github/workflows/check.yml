@@ -60,7 +60,7 @@ jobs:
   # openapi.json with schema.d.ts (openapi-typescript), so it needs no Rust toolchain.
   studio-web:
     # hashFiles() is not available in a job's `if`; the studio exists only in the private repository.
-    if: github.repository == 'agentsw0rk/grauwolf-studio'
+    if: github.repository == 'agentsw0rk/ahornblatt-studio'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:

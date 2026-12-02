@@ -13,7 +13,7 @@ Long tool loops and conversations across several runs exceed the context window 
 - Node kind `compress_history` with `params { value, strategy, keep }`: signature `value → value` (the type is given by name, e.g. `tool_result`); condition `on_history_longer` with `params { messages }`: passes the value through if the history has more messages. Both are in the catalogs; the generator implements them via generic functions with const parameters.
 
 **Chat memory**
-- Port `ChatHistoryStore` (load and save the messages of a conversation ID) in `grauwolf-agents`, `MemoryChatHistoryStore` there, `FileChatHistoryStore` in the facade.
+- Port `ChatHistoryStore` (load and save the messages of a conversation ID) in `ahornblatt-agents`, `MemoryChatHistoryStore` there, `FileChatHistoryStore` in the facade.
 - The interpreter continues conversations: loaded messages follow the system prompt; after the run, the history is saved without the system prompt. CLI: `spec run --conversation <id>`.
 
 ## Consequences

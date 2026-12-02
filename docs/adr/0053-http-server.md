@@ -10,12 +10,12 @@ Rejected: a source map for compile errors in the generated `lib.rs` (F13.8). The
 
 ## Decision
 - `InterpretedAgent::run_with(input, RunExtras { feature, frame_sink, conversation })`: additional runtime handles **per run**; `run_json` and `run_conversation` use it.
-- New apps crate `grauwolf-server` (axum): `router(agent, history)` with
+- New apps crate `ahornblatt-server` (axum): `router(agent, history)` with
   - `GET /health` → `ok`,
   - `POST /run` with `{ "input": …, "conversation_id"?: "…" }` → `{ "output": … }` or `{ "error": "…" }` with status 500,
   - `POST /run/stream` (same body) → Server-Sent Events: `event: agent` with every `AgentEvent`, `event: text` with text deltas, finally `event: output` or `event: error`.
-- The CLI starts it with `grauwolf spec serve <file> [--addr 127.0.0.1:8080]`; agent, tools, MCP servers and knowledge are loaded once at startup, conversations use `--conversations-dir`/`--conversations-db`.
-- Access (addition 2026-11-08): if a token is set, `/run` and `/run/stream` require `Authorization: Bearer <token>` (constant-time comparison, otherwise `401`); `/health` stays open. The CLI reads the token from `GRAUWOLF_SERVER_TOKEN` (not as an argument, so that it does not end up in the shell history and process list) and starts on a non-local address only with a token. Without a token it binds only to `127.0.0.1` by default; TLS belongs in a reverse proxy in front of it.
+- The CLI starts it with `ahornblatt spec serve <file> [--addr 127.0.0.1:8080]`; agent, tools, MCP servers and knowledge are loaded once at startup, conversations use `--conversations-dir`/`--conversations-db`.
+- Access (addition 2026-11-08): if a token is set, `/run` and `/run/stream` require `Authorization: Bearer <token>` (constant-time comparison, otherwise `401`); `/health` stays open. The CLI reads the token from `AHORNBLATT_SERVER_TOKEN` (not as an argument, so that it does not end up in the shell history and process list) and starts on a non-local address only with a token. Without a token it binds only to `127.0.0.1` by default; TLS belongs in a reverse proxy in front of it.
 
 ## Consequences
 - Specs become services without Rust code; several requests run concurrently on the same loaded agent.

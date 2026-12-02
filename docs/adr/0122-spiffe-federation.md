@@ -4,7 +4,7 @@
   own ADR and feature; I want to have it later"). Not scheduled yet.
 - **Date:** 2026-11-15
 - **Related:** ADR-0109 (SPIFFE for agents; decision Q5 of 2026-11-15: only the own trust domain by
-  default, `GRAUWOLF_SPIFFE_TRUST_DOMAINS` reserved), ADR-0120 (`grauwolf-k8-ops`; it refuses a
+  default, `AHORNBLATT_SPIFFE_TRUST_DOMAINS` reserved), ADR-0120 (`ahornblatt-k8-ops`; it refuses a
   `trust-domain set` on a server with federation today), ADR-0111 (delegation).
 
 ## Context
@@ -19,15 +19,15 @@ that domain's bundle. **SPIFFE federation** distributes such bundles:
 - The Workload API then hands the workload the foreign bundles too.
 
 ## Decision (to be refined when it is scheduled)
-1. **grauwolf side.**
-   - `GRAUWOLF_SPIFFE_TRUST_DOMAINS` lists the foreign trust domains a service accepts callers from.
+1. **ahornblatt side.**
+   - `AHORNBLATT_SPIFFE_TRUST_DOMAINS` lists the foreign trust domains a service accepts callers from.
      It is empty by default, meaning the own domain only.
    - On the client side, `auth.spiffe.trust_domain` or an `id` may name a foreign domain.
-   - Bundles come from the Workload API's federated bundles. grauwolf fetches no bundle endpoint
+   - Bundles come from the Workload API's federated bundles. ahornblatt fetches no bundle endpoint
      itself.
    - The mapping file of ADR-0109 assigns foreign SPIFFE IDs to users like own ones.
    - An ID from a domain that is not listed is refused with `403`, even if its bundle is known.
-2. **Cluster side (`grauwolf-k8-ops`).**
+2. **Cluster side (`ahornblatt-k8-ops`).**
    - Commands to manage federation: `federation add <domain> --bundle-endpoint <url> [--profile
      https_spiffe|https_web]`, plus `federation list` and `federation remove`. They create the
      `ClusterFederatedTrustDomain`, set `federatesWith` on the agents' `ClusterSPIFFEID`, and
@@ -40,7 +40,7 @@ that domain's bundle. **SPIFFE federation** distributes such bundles:
    second trust domain, for example a second SPIRE server in its own namespace of the owner's cluster.
 
 ## Consequences
-- Agents of other clusters or partners can call grauwolf agents with their own identities, and vice
+- Agents of other clusters or partners can call ahornblatt agents with their own identities, and vice
   versa, without shared secrets.
 - Trust becomes an explicit list per service; a foreign domain is never accepted implicitly.
 - Open questions to settle before implementing:

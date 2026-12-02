@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares OpenBao for grauwolf agents (ADR-0110): JWT auth method that trusts the JWT-SVIDs of
+# Prepares OpenBao for ahornblatt agents (ADR-0110): JWT auth method that trusts the JWT-SVIDs of
 # SPIRE, a policy, a role bound to the agent's SPIFFE ID and a KV v2 secret.
 #
 #   . ./env.sh
@@ -14,7 +14,7 @@ set -euo pipefail
 : "${SECRET_VALUE:?set SECRET_VALUE (the credential to store; it is never printed)}"
 
 # The SPIFFE ID of the agent's pods: the ClusterSPIFFEID template of manifests/
-# grauwolf-clusterspiffeid.yaml. The role accepts exactly this subject.
+# ahornblatt-clusterspiffeid.yaml. The role accepts exactly this subject.
 SPIFFE_ID="spiffe://${TRUST_DOMAIN}/ns/${NAMESPACE}/sa/${SERVICE_ACCOUNT}"
 
 # 1. The JWT auth method with the signing keys of SPIRE.

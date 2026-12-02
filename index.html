@@ -3,22 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>grauwolf – Build AI agents you can run in production</title>
+    <title>ahornblatt – Build AI agents you can run in production</title>
     <meta
       name="description"
-      content="grauwolf: one JSON spec, interpreted or compiled to Rust, deployed to Kubernetes with workload identity, secrets from OpenBao and policy. Run with the pack. Trust no one."
+      content="ahornblatt: one JSON spec, interpreted or compiled to Rust, deployed to Kubernetes with workload identity, secrets from OpenBao and policy. Every leaf verified."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="grauwolf – Build AI agents you can run in production" />
+    <meta property="og:title" content="ahornblatt – Build AI agents you can run in production" />
     <meta
       property="og:description"
       content="One JSON spec, interpreted or compiled to Rust, deployed with identity, secrets and policy."
     />
-    <meta property="og:url" content="https://grauwolf-info.agentswork.de/" />
-    <meta property="og:image" content="https://grauwolf-info.agentswork.de/docs/assets/grauwolf-logo-dark.png" />
+    <meta property="og:url" content="https://ahornblatt.agentswork.de/" />
+    <meta property="og:image" content="https://ahornblatt.agentswork.de/docs/assets/ahornblatt-logo-dark.png" />
     <meta name="twitter:card" content="summary" />
     <meta name="theme-color" content="#0d1013" />
-    <link rel="icon" type="image/png" href="docs/assets/grauwolf-icon-dark.png" />
+    <link rel="icon" type="image/png" href="docs/assets/ahornblatt-favicon-32.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -292,14 +292,14 @@
     <a class="skip" href="#main">Skip to content</a>
     <header class="top">
       <div class="wrap nav">
-        <a class="brand" href="#top"><img src="docs/assets/grauwolf-icon-dark.png" alt="" />grauwolf</a>
+        <a class="brand" href="#top"><img src="docs/assets/ahornblatt-icon-dark.png" alt="" />ahornblatt</a>
         <nav aria-label="Main">
           <ul>
             <li><a href="#pillars">Why</a></li>
             <li><a href="#how">How it works</a></li>
             <li><a href="#studio">Studio</a></li>
             <li><a href="#install">Install</a></li>
-            <li><a href="https://github.com/agentsw0rk/grauwolf/">GitHub</a></li>
+            <li><a href="https://github.com/agentsw0rk/ahornblatt/">GitHub</a></li>
           </ul>
         </nav>
       </div>
@@ -310,14 +310,14 @@
       <section class="hero">
         <div class="wrap hero-grid">
           <div>
-            <p class="eyebrow">Run with the pack. Trust no one.</p>
+            <p class="eyebrow">Every leaf verified.</p>
             <h1>Build AI agents you can <em>run in production</em></h1>
             <p class="lead">
               One JSON spec, interpreted or compiled to Rust, deployed to Kubernetes with identity, secrets and policy.
             </p>
             <div class="actions">
               <a class="btn primary" href="#start">Get started</a>
-              <a class="btn" href="https://github.com/agentsw0rk/grauwolf/">View on GitHub</a>
+              <a class="btn" href="https://github.com/agentsw0rk/ahornblatt/">View on GitHub</a>
             </div>
           </div>
           <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#181e25"/><stop offset="1" stop-color="#12161b"/></linearGradient><linearGradient id="card2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c232a"/><stop offset="1" stop-color="#161b21"/></linearGradient><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#000" flood-opacity=".4"/></filter><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l8 4-8 4z" fill="#7fb9d4"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l8 4-8 4z" fill="#7c858d"/></marker></defs></svg>
@@ -411,7 +411,7 @@
                 <li>SPIFFE identity per agent, secrets from OpenBao, not the environment</li>
                 <li>Tool code in a WASM sandbox; signed tool packages from OCI or git, pinned in a lockfile</li>
                 <li>Egress only to what the spec names</li>
-                <li>People sign in with Entra ID (<code>grauwolf login</code>); agents act on their behalf with Txn-Tokens along the whole chain</li>
+                <li>People sign in with Entra ID (<code>ahornblatt login</code>); agents act on their behalf with Txn-Tokens along the whole chain</li>
                 <li>Tokens for the users of an agent, stored as hashes; grants for scheduled runs</li>
               </ul>
             </article>
@@ -429,7 +429,7 @@
               </svg>
               <h3>Ships to Kubernetes</h3>
               <ul>
-                <li><code>grauwolf-k8-ops doctor</code> checks the cluster first</li>
+                <li><code>ahornblatt-k8-ops doctor</code> checks the cluster first</li>
                 <li>Deploy an agent from a harness file: namespace, identity and OpenBao role included</li>
                 <li>Images built in the cluster, rolling updates without downtime</li>
                 <li>Agents call each other over mTLS; callers are admitted explicitly</li>
@@ -553,19 +553,19 @@
             <li>
               <h3>Run</h3>
               <p>Interpret it straight from the command line.</p>
-              <code>grauwolf spec run assistant.json \
+              <code>ahornblatt spec run assistant.json \
   "What is the capital of France?"</code>
             </li>
             <li>
               <h3>Generate</h3>
               <p>Turn the same spec into a typed Rust crate and HTTP service.</p>
-              <code>grauwolf spec generate assistant.json \
+              <code>ahornblatt spec generate assistant.json \
   --out assistant --service --check</code>
             </li>
             <li>
               <h3>Deploy</h3>
               <p>Apply it to your cluster with its identity, secrets and callers.</p>
-              <code>grauwolf-k8-ops agent deploy \
+              <code>ahornblatt-k8-ops agent deploy \
   --harness harnesses/assistant.harness.json</code>
             </li>
           </ol>
@@ -575,7 +575,7 @@
       <section id="studio">
         <div class="wrap studio-grid">
           <div>
-            <p class="eyebrow">grauwolf studio<span class="badge">Enterprise</span></p>
+            <p class="eyebrow">ahornblatt studio<span class="badge">Enterprise</span></p>
             <h2>See the whole agent on one canvas</h2>
             <ul>
               <li><strong>Visual editor.</strong> Draw flows and edit the spec in an inspector; the JSON stays the source of truth.</li>
@@ -583,7 +583,7 @@
               <li><strong>Build and deploy.</strong> Build images, manage secrets and callers, and watch agents in your cluster.</li>
             </ul>
             <div class="actions">
-              <a class="btn primary" href="https://github.com/agentsw0rk/grauwolf/issues/new?title=grauwolf%20studio%20enquiry">Talk to us</a>
+              <a class="btn primary" href="https://github.com/agentsw0rk/ahornblatt/issues/new?title=ahornblatt%20studio%20enquiry">Talk to us</a>
             </div>
           </div>
           <figure class="gallery">
@@ -598,15 +598,15 @@
             <div class="mock">
               <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
               <div class="shot shot-canvas">
-                <img src="docs/assets/site/studio-canvas.png" width="1600" height="724" alt="grauwolf studio workspace canvas with a harness frame, an agent node and the inspector" decoding="async" />
+                <img src="docs/assets/site/studio-canvas.png" width="1600" height="724" alt="ahornblatt studio workspace canvas with a harness frame, an agent node and the inspector" decoding="async" />
                 <figcaption>The workspace canvas: a harness frame around an agent node with its ports, and the inspector.</figcaption>
               </div>
               <div class="shot shot-assistant">
-                <img src="docs/assets/site/studio-assistant.png" width="1600" height="724" alt="grauwolf studio with the assistant panel open next to the canvas and the Kubernetes tab below" loading="lazy" decoding="async" />
+                <img src="docs/assets/site/studio-assistant.png" width="1600" height="724" alt="ahornblatt studio with the assistant panel open next to the canvas and the Kubernetes tab below" loading="lazy" decoding="async" />
                 <figcaption>The assistant panel builds specs, tools and harnesses; the Kubernetes tab shows Generate, Build and push, Deploy.</figcaption>
               </div>
               <div class="shot shot-setup">
-                <img src="docs/assets/site/studio-setup.png" width="1600" height="777" alt="grauwolf studio deployment setup dialog with eight completed steps" loading="lazy" decoding="async" />
+                <img src="docs/assets/site/studio-setup.png" width="1600" height="777" alt="ahornblatt studio deployment setup dialog with eight completed steps" loading="lazy" decoding="async" />
                 <figcaption>The deployment setup walks through eight steps from the cluster to a prepared agent.</figcaption>
               </div>
             </div>
@@ -639,12 +639,12 @@
             <div class="card">
               <p class="cmd-head">Container image</p>
               <p class="cmd-sub">Public on ghcr.io, no login needed.</p>
-              <div class="cmd"><pre><code>docker pull ghcr.io/agentsw0rk/grauwolf:0.1.4</code></pre><button type="button" data-copy="docker pull ghcr.io/agentsw0rk/grauwolf:0.1.4" aria-label="Copy the docker command">Copy</button></div>
+              <div class="cmd"><pre><code>docker pull ghcr.io/agentsw0rk/ahornblatt:0.1.4</code></pre><button type="button" data-copy="docker pull ghcr.io/agentsw0rk/ahornblatt:0.1.4" aria-label="Copy the docker command">Copy</button></div>
             </div>
             <div class="card">
               <p class="cmd-head">Command line</p>
               <p class="cmd-sub">Builds with Rust 1.85 or newer.</p>
-              <div class="cmd"><pre><code>cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-cli</code></pre><button type="button" data-copy="cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-cli" aria-label="Copy the cargo command">Copy</button></div>
+              <div class="cmd"><pre><code>cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-cli</code></pre><button type="button" data-copy="cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-cli" aria-label="Copy the cargo command">Copy</button></div>
             </div>
           </div>
         </div>
@@ -655,13 +655,13 @@
           <p class="eyebrow">Documentation</p>
           <h2>Read on</h2>
           <div class="docs">
-            <a class="btn" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/user-guide/README.md">User guide</a>
-            <a class="btn" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/developer-guide/README.md">Developer guide</a>
-            <a class="btn" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/handbuch/README.md">Handbuch (German)</a>
-            <a class="btn" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/entwickler/README.md">Entwickler (German)</a>
-            <a class="btn" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/adr/README.md">ADRs</a>
-            <a class="btn" href="https://github.com/agentsw0rk/grauwolf/blob/main/docs/features/README.md">Feature catalog</a>
-            <a class="btn" href="https://github.com/agentsw0rk/grauwolf/tree/main/examples/specs/">Example specs</a>
+            <a class="btn" href="https://github.com/agentsw0rk/ahornblatt/blob/main/docs/user-guide/README.md">User guide</a>
+            <a class="btn" href="https://github.com/agentsw0rk/ahornblatt/blob/main/docs/developer-guide/README.md">Developer guide</a>
+            <a class="btn" href="https://github.com/agentsw0rk/ahornblatt/blob/main/docs/handbuch/README.md">Handbuch (German)</a>
+            <a class="btn" href="https://github.com/agentsw0rk/ahornblatt/blob/main/docs/entwickler/README.md">Entwickler (German)</a>
+            <a class="btn" href="https://github.com/agentsw0rk/ahornblatt/blob/main/docs/adr/README.md">ADRs</a>
+            <a class="btn" href="https://github.com/agentsw0rk/ahornblatt/blob/main/docs/features/README.md">Feature catalog</a>
+            <a class="btn" href="https://github.com/agentsw0rk/ahornblatt/tree/main/examples/specs/">Example specs</a>
           </div>
         </div>
       </section>
@@ -669,11 +669,11 @@
 
     <footer>
       <div class="wrap">
-        <p>grauwolf · Apache-2.0 · Run with the pack. Trust no one.</p>
+        <p>ahornblatt · Apache-2.0 · Every leaf verified.</p>
         <p>
-          <a href="https://github.com/agentsw0rk/grauwolf/">GitHub</a> ·
-          <a href="https://github.com/agentsw0rk/grauwolf/releases/tag/v0.1.4">Release 0.1.4</a> ·
-          <a href="https://github.com/agentsw0rk/grauwolf/issues">Issues</a>
+          <a href="https://github.com/agentsw0rk/ahornblatt/">GitHub</a> ·
+          <a href="https://github.com/agentsw0rk/ahornblatt/releases/tag/v0.1.4">Release 0.1.4</a> ·
+          <a href="https://github.com/agentsw0rk/ahornblatt/issues">Issues</a>
         </p>
       </div>
     </footer>

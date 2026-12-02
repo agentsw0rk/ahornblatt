@@ -1,13 +1,13 @@
-# Konfigurationsreferenz: `grauwolf.toml`
+# Konfigurationsreferenz: `ahornblatt.toml`
 
-`grauwolf.toml` wird aus dem Verzeichnis der Spec gelesen. Sie enthält zwei Tabellen: die
+`ahornblatt.toml` wird aus dem Verzeichnis der Spec gelesen. Sie enthält zwei Tabellen: die
 **Tool-Richtlinie** (`[tool_packages]`), die festlegt, welche Tool-Pakete ([Kapitel 3](03-tools.md#vertrauen-die-tool-richtlinie-und-signaturen))
-benutzt werden dürfen. Die Umgebungsvariable `GRAUWOLF_TOOL_POLICY` nennt eine andere Richtliniendatei im
-selben Format; sie gewinnt gegenüber `grauwolf.toml`. Ohne beides ist alles erlaubt und nichts muss
+benutzt werden dürfen. Die Umgebungsvariable `AHORNBLATT_TOOL_POLICY` nennt eine andere Richtliniendatei im
+selben Format; sie gewinnt gegenüber `ahornblatt.toml`. Ohne beides ist alles erlaubt und nichts muss
 signiert sein. Die Richtlinie gilt für jeden Befehl, der Tool-Pakete auflöst (`spec run|chat|serve|mcp|
 resume|build|generate`, `tools lock|pull`; `tools inspect` wendet nur die Positivlisten an). Eine
 Datei, die sich nicht lesen lässt, unbekannte Schlüssel und falsche Typen sind Fehler, die die Datei
-nennen. Ein vollständig kommentiertes Beispiel: [`beispiele/03-richtlinie/grauwolf.toml`](beispiele/03-richtlinie/grauwolf.toml).
+nennen. Ein vollständig kommentiertes Beispiel: [`beispiele/03-richtlinie/ahornblatt.toml`](beispiele/03-richtlinie/ahornblatt.toml).
 
 ## `[tool_packages]`
 
@@ -16,7 +16,7 @@ nennen. Ein vollständig kommentiertes Beispiel: [`beispiele/03-richtlinie/grauw
 | `allowed_registries` | Liste von Text | beliebig | OCI-Registries (`ghcr.io`) oder Präfixe aus Registry und Repository (`ghcr.io/acme`; ganze Pfadteile), die benutzt werden dürfen. Eine leere Liste erlaubt keine |
 | `allowed_git_hosts` | Liste von Text | beliebig | Git-Hosts (`github.com`) oder Host-/Pfad-Präfixe (`github.com/acme`), die benutzt werden dürfen. Eine leere Liste erlaubt keine |
 | `require_signatures` | Wahrheitswert | `false` | Jedes Paket muss eine gültige Signatur tragen, geprüft mit `oci_keys` (OCI) oder `git_allowed_signers` (git). Braucht mindestens einen der beiden Schlüssel |
-| `oci_keys` | Liste von Pfaden | `[]` | PEM-Public-Keys (P-256), die die cosign-kompatiblen Signaturen von OCI-Paketen prüfen; Dateien dürfen mehrere Schlüssel enthalten. Erzeugt mit `grauwolf tools keygen` oder cosign. Relativ zur Richtliniendatei |
+| `oci_keys` | Liste von Pfaden | `[]` | PEM-Public-Keys (P-256), die die cosign-kompatiblen Signaturen von OCI-Paketen prüfen; Dateien dürfen mehrere Schlüssel enthalten. Erzeugt mit `ahornblatt tools keygen` oder cosign. Relativ zur Richtliniendatei |
 | `git_allowed_signers` | Pfad | – | Datei im Format von git `gpg.ssh.allowedSignersFile` (`principals [namespaces="…"] keytype key`): wer Commits und Tags von git-Paketen signieren darf; die Principals werden gegen die E-Mail-Adresse des Committers oder Taggers abgeglichen. Relativ zur Richtliniendatei |
 
 Details und Durchgang: [Vertrauen: die Tool-Richtlinie und Signaturen](03-tools.md#vertrauen-die-tool-richtlinie-und-signaturen).
@@ -24,14 +24,14 @@ Details und Durchgang: [Vertrauen: die Tool-Richtlinie und Signaturen](03-tools.
 ## `[credentials]`
 
 Quellen für Zugangsdaten: Variablen, die aus einer Datei oder aus OpenBao statt aus der Umgebung
-kommen ([Kapitel 12](12-zugangsdaten-aus-openbao.md)). Sie werden aus derselben `grauwolf.toml` gelesen
-oder aus der Datei, die `GRAUWOLF_CREDENTIALS` nennt (diese gewinnt). Relative `file:`-Pfade sind relativ
+kommen ([Kapitel 12](12-zugangsdaten-aus-openbao.md)). Sie werden aus derselben `ahornblatt.toml` gelesen
+oder aus der Datei, die `AHORNBLATT_CREDENTIALS` nennt (diese gewinnt). Relative `file:`-Pfade sind relativ
 zu dieser Datei.
 
 ```toml
 [credentials.openbao]
 address = "https://openbao.internal:8200"
-auth = { spiffe = { audience = "openbao", role = "grauwolf-agents", mount = "jwt" } }
+auth = { spiffe = { audience = "openbao", role = "ahornblatt-agents", mount = "jwt" } }
 refresh = "5m"
 
 [credentials.variables]
@@ -53,8 +53,8 @@ braucht `SPIFFE_ENDPOINT_SOCKET`.
 
 ## Die Richtliniendatei des Identitätsdienstes
 
-Nicht Teil der `grauwolf.toml`: die JSON-Datei, die `grauwolf identity serve` aus
-`GRAUWOLF_IDENTITY_POLICY` liest ([Kapitel 14](14-im-auftrag-von-personen.md#die-richtlinie)). Sie nennt die
+Nicht Teil der `ahornblatt.toml`: die JSON-Datei, die `ahornblatt identity serve` aus
+`AHORNBLATT_IDENTITY_POLICY` liest ([Kapitel 14](14-im-auftrag-von-personen.md#die-richtlinie)). Sie nennt die
 Workloads, die Txn-Tokens im Auftrag von Personen anfordern dürfen – die Agenten am Eingang – und, unter
 `grants`, welche Agenten auf Grants von Personen laufen dürfen und welche Workloads solche Läufe starten
 dürfen.

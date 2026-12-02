@@ -1,6 +1,6 @@
 # ADR-0094: Chat API: `/api/chat` and `/api/signature`
 
-- **Status:** Accepted (User, 2026-11-10: "grauwolf offers both"; 2026-11-11: "do the endpoints /api/chat and /api/signature"; naming without a product name, User 2026-11-11; ADR-0092)
+- **Status:** Accepted (User, 2026-11-10: "ahornblatt offers both"; 2026-11-11: "do the endpoints /api/chat and /api/signature"; naming without a product name, User 2026-11-11; ADR-0092)
 - **Date:** 2026-11-10
 
 ## Context
@@ -21,7 +21,7 @@ sightings only move `firstSeen`/`lastSeen`. An unreadable `signature` is shown a
 signature"; `observations` is required.
 
 ## Decision
-- **Opt-in:** `ServiceConfig` field / env `GRAUWOLF_CHAT_API=1` (or `true`; generated services) and
+- **Opt-in:** `ServiceConfig` field / env `AHORNBLATT_CHAT_API=1` (or `true`; generated services) and
   `spec serve --chat-api` (interpreter), `ServiceConfig::chat_api`. Deployments that use the chat
   API enable it (e.g. AgentWeaver's export); others do not see the routes.
 - **`POST /api/chat`:** a thin layer over the same run as `/run`.
@@ -33,7 +33,7 @@ signature"; `observations` is required.
     answered through this route (no approver: approval-needing calls are refused, as for runs
     without an approver).
   - Authentication as for `/run` (token or users file); such a deployment runs the service with
-    `GRAUWOLF_ALLOW_ANONYMOUS=true` inside the cluster, because its cron jobs send no token.
+    `AHORNBLATT_ALLOW_ANONYMOUS=true` inside the cluster, because its cron jobs send no token.
 - **`GET /api/signature`:** `{"signature": …, "observations": {...}}` in the format above.
   - Never requires a token (it contains no secrets; the poller sends none).
   - `signature`: the JSON of `agent-signature.json`, read once at start from
@@ -65,16 +65,16 @@ signature"; `observations` is required.
   `app/` when they lie next to the spec.
 
 ## Consequences
-- AgentWeaver's runtime tab, cron jobs and signature comparison work for grauwolf harnesses
-  without changes on the AgentWeaver side; its export sets `GRAUWOLF_CHAT_API=1`,
-  `GRAUWOLF_ALLOW_ANONYMOUS=true` and writes `agent-signature.json` and `agent-names.json`.
+- AgentWeaver's runtime tab, cron jobs and signature comparison work for ahornblatt harnesses
+  without changes on the AgentWeaver side; its export sets `AHORNBLATT_CHAT_API=1`,
+  `AHORNBLATT_ALLOW_ANONYMOUS=true` and writes `agent-signature.json` and `agent-names.json`.
 - The signature format belongs to AgentWeaver; a change there needs a change here. Tests use a
   fixture shaped like AgentWeaver's exports and its parser's expectations.
 - `Completion.model` is useful beyond AgentWeaver (events, OpenTelemetry `gen_ai.response.model`).
 
 ## Implementation notes
-- **Where it lives:** the collector is `grauwolf::observations::Observations` (in `grauwolf-server` since ADR-0108 stage 4c; the
-  architecture test forbids `sha2` in domain crates); `grauwolf::chat_api::ChatApi` reads the
+- **Where it lives:** the collector is `ahornblatt::observations::Observations` (in `ahornblatt-server` since ADR-0108 stage 4c; the
+  architecture test forbids `sha2` in domain crates); `ahornblatt::chat_api::ChatApi` reads the
   files and connects it. The server only knows `ChatApiOptions { signature, observations }`.
 - **Keyed by value:** like AgentWeaver's own observer, an entry per distinct value; a value seen
   again only moves `firstSeen`/`lastSeen` (also when other values came in between).
@@ -86,7 +86,7 @@ signature"; `observations` is required.
   `Observations::mcp_tools_observer()` builds and the loader, `external::tools_for_observed` and
   `AppOptions.mcp_tools_observer` pass on (no process-wide hook since ADR-0108 stage 4c).
 - **Streams report the model (2026-11-12):** streamed runs (`/run/stream`, `llm_request_streaming`
-  nodes) record the model the provider reports like any other run. `grauwolf_llm::StreamFrame`
+  nodes) record the model the provider reports like any other run. `ahornblatt_llm::StreamFrame`
   has a variant `Model(String)`, emitted at most once before `End`: OpenAI from the chunk's
   `model`, Anthropic from `message_start.message.model`, Gemini from `modelVersion`, Ollama from
   the `model` of the last line; the default streaming of `LlmClient` replays
@@ -99,7 +99,7 @@ signature"; `observations` is required.
   `run_app_with`, which installs it in every sub-agent it loads; `GeneratedAgent::observed_by`
   sets it to `feature_for(spec name)`, so sub-agents are recorded under their own mapped names
   like in `spec serve --chat-api`. The main agent still gets its feature through `features`.
-- **Live check (2026-11-12):** `grauwolf spec serve --chat-api` with a coordinator and a
+- **Live check (2026-11-12):** `ahornblatt spec serve --chat-api` with a coordinator and a
   translator sub-agent (both `llm_request_streaming`, Ollama `qwen3.5:9b`, `OLLAMA_THINK=false`),
   one `POST /run/stream`: `GET /api/signature` lists `qwen3.5:9b@d63f830f28d5` under both
   `coordinator` and `translator`. Other providers are covered by recorded-response tests, and
@@ -107,6 +107,6 @@ signature"; `observations` is required.
   (`generated_apps_install_the_agent_features_in_their_sub_agents`).
 - **Deviations:** (3) Cached answers (`prompt_cache`) have no reported
   model (the cache stores the answer only), also when streamed.
-- **Names:** no product name in switches and files: `GRAUWOLF_CHAT_API`, `spec serve --chat-api`,
+- **Names:** no product name in switches and files: `AHORNBLATT_CHAT_API`, `spec serve --chat-api`,
   `ServiceConfig::chat_api`, `agent-names.json`.
 

@@ -87,19 +87,19 @@ fn add_dependents(members: &[Member], packages: &mut BTreeMap<String, String>) {
 fn readers_of(path: &str) -> &'static [&'static str] {
     if path.starts_with("docs/user-guide/examples/") || path.starts_with("docs/handbuch/beispiele/")
     {
-        &["grauwolf-host"]
+        &["ahornblatt-host"]
     } else if path.starts_with("studio/web/lib/api/") {
         // The committed OpenAPI description of the studio, compared by its test.
-        &["grauwolf-studio"]
+        &["ahornblatt-studio"]
     } else if path.starts_with("examples/") {
         &[
-            "grauwolf-spec",
-            "grauwolf-interpreter",
-            "grauwolf-generator",
-            "grauwolf-builder-agent",
-            "grauwolf-host",
-            "grauwolf-server",
-            "grauwolf-cli",
+            "ahornblatt-spec",
+            "ahornblatt-interpreter",
+            "ahornblatt-generator",
+            "ahornblatt-builder-agent",
+            "ahornblatt-host",
+            "ahornblatt-server",
+            "ahornblatt-cli",
         ]
     } else {
         &[]

@@ -1,7 +1,7 @@
 # Spec-Referenz
 
 Alle Felder einer Spec (Version 1) mit Typ, Standardwert und einem Link auf das Kapitel, das sie erklärt,
-dazu alle Node-Arten, Bedingungen und Validierungsfehler. `grauwolf spec schema` gibt das vollständige
+dazu alle Node-Arten, Bedingungen und Validierungsfehler. `ahornblatt spec schema` gibt das vollständige
 JSON-Schema aus.
 
 Allgemeine Regeln:
@@ -89,7 +89,7 @@ Die Tools reihen sich in den Namensraum aller anderen Tools ein. Namen, die sich
 kennen lassen (die in `tools` aufgeführten, nach dem Umbenennen), prüft `spec validate`, das nie das
 Netzwerk braucht; die Tools eines Eintrags ohne `tools`, unbekannte Tool-Namen und die ABI-Version werden
 beim Auflösen geprüft (`spec run`, `spec build`, `tools lock`). Das Auflösen schreibt
-`grauwolf.lock` neben die Spec.
+`ahornblatt.lock` neben die Spec.
 
 ### `skills`
 
@@ -101,7 +101,7 @@ Jeder Eintrag nennt genau eine Quelle; ihr Ordner enthält je Skill einen Untero
 | `dir` | Text | – | Lokales Verzeichnis relativ zur Spec (ohne `..`, nicht absolut) |
 | `git` | Text | – | Git-Quelle statt `dir`: Repository-URL (`https://`; `http://` nur für `localhost` und `127.0.0.1`; keine Benutzerinformation, das Token ist `GIT_TOKEN`) |
 | `path` | Text | Wurzel des Repositorys | Nur Git: Ordner mit den Skills im Repository (relativ, ohne `..`) |
-| `rev`, `tag`, `branch` | Text | – | Nur Git, genau eines: ein Commit (7 bis 40 Hex-Zeichen in Kleinbuchstaben), oder ein Tag bzw. Branch, der auf einen Commit aufgelöst und in `grauwolf.lock` (Abschnitt `skills`) gesperrt wird |
+| `rev`, `tag`, `branch` | Text | – | Nur Git, genau eines: ein Commit (7 bis 40 Hex-Zeichen in Kleinbuchstaben), oder ein Tag bzw. Branch, der auf einen Commit aufgelöst und in `ahornblatt.lock` (Abschnitt `skills`) gesperrt wird |
 | `names` | Liste von Namen | alle | Die Skills der Quelle, die verwendet werden (Kleinbuchstaben, Ziffern, `-` und `_`) |
 
 Mit `skills` bekommt der Agent die Tools `load_skill` und `read_skill_file`; die Namen sind im gemeinsamen
@@ -128,7 +128,7 @@ Verzeichnisse, Git-Quellen werden beim Holen geprüft.
 | `max_tool_calls` | ganze Zahl ≥ 0 | unbegrenzt | Tool-Aufrufe pro Lauf einschließlich Forks; darüber hinaus ein Tool-Ergebnis statt einer Ausführung |
 | `max_prompt_tokens` | ganze Zahl ≥ 1 | unbegrenzt | Token pro Anfrage, vorab geschätzt; größere Anfragen werden nicht gesendet (ADR-0087) |
 | `max_tokens` | ganze Zahl ≥ 1 | unbegrenzt | Eingabe- und Ausgabe-Token pro Lauf (wie `--max-tokens`) |
-| `max_cost` | Zahl > 0 | unbegrenzt | Kosten pro Lauf (wie `--max-cost`); ohne Preistabelle ein Ladefehler (erzeugte Agenten: `GRAUWOLF_PRICES`) |
+| `max_cost` | Zahl > 0 | unbegrenzt | Kosten pro Lauf (wie `--max-cost`); ohne Preistabelle ein Ladefehler (erzeugte Agenten: `AHORNBLATT_PRICES`) |
 
 CLI-Optionen haben pro Feld Vorrang. Unmögliche Werte → `InvalidLimit` unter `/limits/<feld>`.
 
@@ -311,7 +311,7 @@ optional; unbekannte Parameter sind ein Fehler.
 | `get_field` | `type`, `field` (beide Pflicht) | `type` → `string` | ein Feld eines benannten Typs als Text |
 | `compress_history` | `value`, `strategy` (Pflicht: `summarize`, `keep_last` oder `facts`), `keep` (≥ 0, Pflicht bei `keep_last` und `facts`) | `value` → `value` | den Verlauf komprimieren (`facts`: ältere Nachrichten als Liste von Fakten), den Wert unverändert durchreichen |
 | `agent` | `agent` (Pflicht: Name eines Eintrags aus `agent_tools`), `input`, `output` (Typnamen, Standard `string`; keine Listen; sie müssen die Typen der Spec des Unteragenten sein) | `input` → `output` | den Unteragenten als Schritt laufen lassen: eigener Verlauf; Nutzungs-, Kosten- und Tool-Aufruf-Zähler, Limits und Freigaben werden mit dem Aufrufer geteilt (ADR-0101) |
-| `decide` | `value`, `kind` (`choice`, `yes_no` oder `score`), `question` (alle Pflicht); `options` (Pflicht bei `choice`: 1–255 `{ name, description? }`, eindeutige Namen), `levels` (Pflicht bei `score`: 1–255 eindeutige Beschreibungen, niedrigste zuerst), `threshold` (`yes_no`, 0–1, Standard 0.5), `yes`, `no` (`yes_no`: was sie bedeuten), `decider` (`system_one` oder `llm`, Standard `llm`), `model` (ein System-One-Checkpoint, oder `provider/id` für `llm`), `temperature` (0–2), `think` (bool; nur `ollama`) – beides nur mit dem Decider `llm`, nur für die Entscheidungsanfrage | `value` → `value` | einen Decider eine Frage zum Wert stellen lassen; der Wert läuft unverändert durch, das Urteil landet im Speicher unter `grauwolf.decision` (ADR-0100) |
+| `decide` | `value`, `kind` (`choice`, `yes_no` oder `score`), `question` (alle Pflicht); `options` (Pflicht bei `choice`: 1–255 `{ name, description? }`, eindeutige Namen), `levels` (Pflicht bei `score`: 1–255 eindeutige Beschreibungen, niedrigste zuerst), `threshold` (`yes_no`, 0–1, Standard 0.5), `yes`, `no` (`yes_no`: was sie bedeuten), `decider` (`system_one` oder `llm`, Standard `llm`), `model` (ein System-One-Checkpoint, oder `provider/id` für `llm`), `temperature` (0–2), `think` (bool; nur `ollama`) – beides nur mit dem Decider `llm`, nur für die Entscheidungsanfrage | `value` → `value` | einen Decider eine Frage zum Wert stellen lassen; der Wert läuft unverändert durch, das Urteil landet im Speicher unter `ahornblatt.decision` (ADR-0100) |
 | `set_model` | `provider`, `id`, `value` (alle Pflicht), `temperature`, `think`, `fallbacks` | `value` → `value` | das Modell für den Rest des Laufs wechseln; `fallbacks` wie bei `model` (ADR-0088) |
 | `store` | `key`, `value` (Pflicht) | `value` → `value` | einen Wert im Speicher des Agenten ablegen |
 | `load` | `key`, `value`, `type` (Pflicht) | `value` → `type` | einen Wert aus dem Speicher holen; die Eingabe wird ignoriert |
@@ -323,7 +323,7 @@ Diese Arten stehen nicht im Katalog, gehören aber zu den Subgraphen ([Kapitel 6
 | `subgraph` | `subgraph` (Pflicht) | wie der Subgraph | einen Subgraphen ausführen |
 | `plan` | `subgraph` (Pflicht, `string` → `string`), `critic` (bool), `max_iterations` (≥ 1, Standard 20) | `string` → `string` | LLM-Planer; jeder Schritt läuft im Subgraphen |
 | `parallel` | `subgraphs` (Pflicht, ≥ 2 mit derselben Signatur), `merge` (Pflicht: `concat` – nur bei Ausgabe `string` –, `index` mit `index`, `llm_select` mit optional `criteria`) | wie die Zweige | Zweige gleichzeitig, danach zusammenführen |
-| `for_each` | `body` (Pflicht: `{ "agent": "<name>" }` oder `{ "subgraph": "<name>" }`), `input` (`array<T>` oder `string`, Standard `array<string>`), `output` (`array<U>` oder `string`, Standard `array<string>`), `max_parallel` (1–16, Standard 1), `on_error` (`fail` oder `skip`, Standard `fail`) | `input` → `output` | den Körper einmal je Element einer JSON-Liste ausführen, jeweils in einem eigenen Fork, höchstens `max_parallel` gleichzeitig; Ergebnisse in der Reihenfolge der Eingabe; bei `skip` bleiben fehlgeschlagene Elemente weg (Ereignis `for_each_item_failed`); Fortschritt je Element unter `grauwolf.for_each.<id>`; eine Text-`input` wird als JSON-Array gelesen (ein Code-Zaun wird ignoriert), eine Text-`output` ist die Liste als JSON-Text (ADR-0101) |
+| `for_each` | `body` (Pflicht: `{ "agent": "<name>" }` oder `{ "subgraph": "<name>" }`), `input` (`array<T>` oder `string`, Standard `array<string>`), `output` (`array<U>` oder `string`, Standard `array<string>`), `max_parallel` (1–16, Standard 1), `on_error` (`fail` oder `skip`, Standard `fail`) | `input` → `output` | den Körper einmal je Element einer JSON-Liste ausführen, jeweils in einem eigenen Fork, höchstens `max_parallel` gleichzeitig; Ergebnisse in der Reihenfolge der Eingabe; bei `skip` bleiben fehlgeschlagene Elemente weg (Ereignis `for_each_item_failed`); Fortschritt je Element unter `ahornblatt.for_each.<id>`; eine Text-`input` wird als JSON-Array gelesen (ein Code-Zaun wird ignoriert), eine Text-`output` ist die Liste als JSON-Text (ADR-0101) |
 | `code` | `input`, `output` (Pflicht: `string`, ein Typ aus `types` oder `array<T>` davon), `code` (Pflicht, oder `code_file`: ein Pfad relativ zur Spec; genau eines von beidem) | `input` → `output` | den Rumpf von `fn run(input: In) -> Result<Out, String>` in der Sandbox ausführen (Tool-ABI v1, Fuel- und Speicherlimits) auf den Wert; `Err(message)` lässt den Node scheitern; eine reine Funktion: kein Verlauf, kein Speicher, keine Tools, kein Modell, keine Uhr und kein Zufall (ADR-0102) |
 | `goap` | `state` (Pflicht), `values`, `actions` (Pflicht, ≥ 1), `goals` (Pflicht, ≥ 1), `input_fact`, `output_fact`, `max_iterations` (≥ 1, Standard 20), `max_search_nodes` (≥ 1, Standard 10000), `max_plan_depth` (≥ 1, Standard 50) | `string` → `string` | Planung über benannte Fakten |
 
@@ -366,7 +366,7 @@ und das Ergebnis des Nodes.
 | `` /tools/<i>: give exactly one of `code` and `code_file` `` | beides angegeben (ohne eines von beiden: `/tools/<i>/code: missing required field`) |
 | `/tool_files/<i>: …`, `/tools/<i>/code_file: …` | Datei fehlt, ist nicht lesbar oder kein JSON |
 | `` /graph/nodes/<i>/params: give exactly one of `code` and `code_file` ``, `…/params/code_file: …` | beides angegeben, oder die Datei fehlt; ebenso unter `…/edges/<i>/when/params` und `…/edges/<i>/transform` sowie in `/subgraphs/<name>/graph` (ADR-0102) |
-| `<spec>: <registry> …`, `<spec>: invalid tool package: …`, `<lockfile> is out of date: …` | Fehler von Tool-Paketen beim Laden einer Spec: Registry nicht erreichbar oder abweisend, Digest stimmt nicht, kein grauwolf-Paket, unbekannte ABI-Version, ein Tool-Name, der nicht existiert oder kollidiert, eine Lockdatei, die nicht passt (siehe [Kapitel 3](03-tools.md#tool-pakete-aus-einer-registry-tool_packages)) |
+| `<spec>: <registry> …`, `<spec>: invalid tool package: …`, `<lockfile> is out of date: …` | Fehler von Tool-Paketen beim Laden einer Spec: Registry nicht erreichbar oder abweisend, Digest stimmt nicht, kein ahornblatt-Paket, unbekannte ABI-Version, ein Tool-Name, der nicht existiert oder kollidiert, eine Lockdatei, die nicht passt (siehe [Kapitel 3](03-tools.md#tool-pakete-aus-einer-registry-tool_packages)) |
 
 ## Validierungsfehler
 

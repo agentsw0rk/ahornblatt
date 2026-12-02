@@ -8,7 +8,7 @@ Ein paar Begriffe:
 
 - **Graph:** der Ablauf eines Agenten. Er beginnt immer bei `start` und endet bei `finish`.
 - **Node:** ein Schritt im Graphen, z. B. „das Modell fragen“ oder „ein Tool ausführen“. Welche Arten es
-  gibt, legt der Node-Katalog von grauwolf fest.
+  gibt, legt der Node-Katalog von ahornblatt fest.
 - **Kante:** ein Pfeil von einem Node zum nächsten. Über Kanten fließen Werte: Der Node `start`
   liefert die Eingabe des Laufs, und was bei `finish` ankommt, ist die Antwort.
 - **Bedingung:** eine Kante kann eine Bedingung (`when`) haben. Sie entscheidet, ob die Kante
@@ -16,7 +16,7 @@ Ein paar Begriffe:
 
 ## Strategien: fertige Abläufe
 
-Eine Strategie ist eine Vorlage, die grauwolf beim Laden der Spec in einen vollständigen Graphen
+Eine Strategie ist eine Vorlage, die ahornblatt beim Laden der Spec in einen vollständigen Graphen
 verwandelt:
 
 ```json
@@ -27,7 +27,7 @@ Es gibt vier Arten: `single_run`, `react`, `verified` und `chat` (für lange Ges
 [Kapitel 7](07-gespraeche-und-wissen.md#lange-gespräche-die-strategie-chat)). `params` ist
 optional; unbekannte Parameter oder Arten sind Fehler, z. B.
 `/strategy: unknown strategy 'loop' (known: single_run, react, verified, chat)`. Den erzeugten
-Graphen zeigt dir jederzeit `grauwolf spec graph <datei>`.
+Graphen zeigt dir jederzeit `ahornblatt spec graph <datei>`.
 
 ### `single_run`: der Tool-Kreislauf
 
@@ -66,7 +66,7 @@ Antwort stattdessen **nebenläufig** laufen, nutzt du `parallel_tools`
 ```
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/04-parallele-tools.json "Was ist 1+2, 3+4 und 5+6?"
+ahornblatt spec run docs/handbuch/beispiele/04-parallele-tools.json "Was ist 1+2, 3+4 und 5+6?"
 ```
 
 Etwa so:
@@ -107,7 +107,7 @@ schädlich, endet der Lauf sofort mit einer Ablehnung als Antwort; sonst geht es
 ```
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/04-moderiert.json "Wie backe ich Brot?"
+ahornblatt spec run docs/handbuch/beispiele/04-moderiert.json "Wie backe ich Brot?"
 ```
 
 Etwa so:
@@ -145,11 +145,11 @@ und hier gekürzt):
 ```
 
 `reasoning_prompt` ist die Aufforderung zum Nachdenken. Lässt du sie weg, gilt die eingebaute
-Aufforderung `Think about the task and plan the next steps. Do not call a tool yet.`, die grauwolf
+Aufforderung `Think about the task and plan the next steps. Do not call a tool yet.`, die ahornblatt
 auf Englisch an das Modell sendet. Eigene Aufforderungen kannst du in jeder Sprache schreiben.
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/04-react.json "Addiere 3, 5 und 9."
+ahornblatt spec run docs/handbuch/beispiele/04-react.json "Addiere 3, 5 und 9."
 ```
 
 Etwa so:
@@ -203,14 +203,14 @@ Bei `verified` prüft das Modell seine fertige Antwort selbst. Ist sie in Ordnun
 
 Das Urteil ist ein strukturierter Wert vom Typ `Verification` mit `correct`, `feedback` und
 `answer`; die Strategie legt diesen Typ selbst an. Ohne `verify_prompt` gilt eine eingebaute
-Prüfaufforderung, die grauwolf auf Englisch sendet: „Judge only the content of the answer below
+Prüfaufforderung, die ahornblatt auf Englisch sendet: „Judge only the content of the answer below
 against the task. You cannot see how the answer was obtained, so do not ask for tool calls or
 working steps. Check the facts and numbers in the answer yourself. Set correct to false only if the
 answer is wrong or leaves part of the task unanswered, and say in feedback exactly what is wrong;
 otherwise set correct to true and leave feedback empty.“
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/04-geprueft.json "Was ist 120 + 35 + 7?"
+ahornblatt spec run docs/handbuch/beispiele/04-geprueft.json "Was ist 120 + 35 + 7?"
 ```
 
 Etwa so:
@@ -298,7 +298,7 @@ Das Modell schreibt einen Absatz und kürzt ihn dann
 ```
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/04-zwei-schritte.json "Wölfe"
+ahornblatt spec run docs/handbuch/beispiele/04-zwei-schritte.json "Wölfe"
 ```
 
 Etwa so:
@@ -312,7 +312,7 @@ Beide Schritte teilen sich denselben Verlauf, deshalb „weiß“ der zweite, wa
 
 ### Typen auf den Kanten
 
-Jeder Wert auf einer Kante hat einen **Typ**, und grauwolf prüft beim Validieren, ob die Typen
+Jeder Wert auf einer Kante hat einen **Typ**, und ahornblatt prüft beim Validieren, ob die Typen
 zusammenpassen. Die eingebauten Typen:
 
 | Typ | Bedeutung |
@@ -432,7 +432,7 @@ eine solche Antwort den Lauf mit `no matching edge` ab, und `spec validate` warn
 Kante.
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/04-tool-kreislauf.json "Was ist 40 plus 2?"
+ahornblatt spec run docs/handbuch/beispiele/04-tool-kreislauf.json "Was ist 40 plus 2?"
 ```
 
 Etwa so:
@@ -526,7 +526,7 @@ deshalb die `answers` der Kanten damit synchron.
 
 ### Was du danach siehst
 
-Das Urteil der letzten Entscheidung wird im Speicher des Agenten unter `grauwolf.decision` abgelegt
+Das Urteil der letzten Entscheidung wird im Speicher des Agenten unter `ahornblatt.decision` abgelegt
 (und ist damit Teil von Checkpoints). Die Ereignisse `decision_starting`, `decision_completed` (mit
 `answer`, `probability`, `confidence` und `model`) und `decision_failed` melden jede Entscheidung –
 nie den bewerteten Wert. OpenTelemetry zeigt jede als Span `decide <node>`
@@ -589,7 +589,7 @@ Verbrauch, Kosten und Grenzen werden geteilt, `max_parallel: 2` ergibt also nich
 Elemente eines Nodes laufen nebenläufig innerhalb einer Task – sie brauchen keine eigenen Threads.
 
 **Fortsetzen.** Jedes fertige Element wird im Fortschritt des Laufs gespeichert (unter
-`grauwolf.for_each.<node id>`). Wird ein Lauf unterbrochen – oder scheitert der Node, oder geht das
+`ahornblatt.for_each.<node id>`). Wird ein Lauf unterbrochen – oder scheitert der Node, oder geht das
 Budget aus – und aus seinem Checkpoint fortgesetzt ([Kapitel 9](09-betrieb.md)), laufen nur die
 fehlenden Elemente; übersprungene Elemente laufen nicht erneut.
 
@@ -634,7 +634,7 @@ Agenten, einer Schleife über eine Liste und einer Entscheidung:
 }
 ```
 
-Starte es mit `grauwolf spec run beispiele/04-ablauf.json "Drei Themen über Tiere"`; mit `--events`
+Starte es mit `ahornblatt spec run beispiele/04-ablauf.json "Drei Themen über Tiere"`; mit `--events`
 erscheinen die Ereignisse jedes Elements. Ein Ablauf kann sich nicht von allein wiederholen, die
 Kanten des Graphen können das aber (mit einer Schrittgrenze, `limits.max_steps`); ein `for_each`-Body
 darf `agent`-, `decide`- und weitere `for_each`-Nodes enthalten, solange kein Body sich selbst enthält.
@@ -728,7 +728,7 @@ Ok(Verdict {
 })
 ```
 
-Mit `grauwolf spec run beispiele/04-code.json "The headphones are great."` geht die Antwort des
+Mit `ahornblatt spec run beispiele/04-code.json "The headphones are great."` geht die Antwort des
 Modells durch `score`, die Kante mit `on_code` wird genommen, und das `transform` macht aus dem
 `Verdict` eine `Reply` – `--events` zeigt die Nodes `judge` und `score`; die Umformung ist Teil der
 Kante und hat deshalb keine eigenen Ereignisse. Eine negative Bewertung nimmt die zweite Kante.
@@ -784,7 +784,7 @@ spec.json:/graph/edges/1/transform/code:1:5: error: mismatched types
 
 Für `spec generate --tool-sources` ([Kapitel 11](11-code-erzeugen.md)) wird jeder Code-Teil als
 Gast-Crate `tools/<name>/` geschrieben, mit einem Eintrag in `tools/tools.json`, der eine `kind`
-(`code`, `condition` oder `transform`) hat; `grauwolf tools build` baut ihn, und sein Bericht mit
+(`code`, `condition` oder `transform`) hat; `ahornblatt tools build` baut ihn, und sein Bericht mit
 `--format json` nennt den Eintrag und seine Art. Die Namen leiten sich vom Node oder der Kante ab:
 
 | Teil | Name |
@@ -807,7 +807,7 @@ Gast-Crate `tools/<name>/` geschrieben, mit einem Eintrag in `tools/tools.json`,
 
 ## Graphen ansehen mit `spec graph`
 
-`grauwolf spec graph docs/handbuch/beispiele/04-tool-kreislauf.json` gibt diesen Mermaid-Text aus:
+`ahornblatt spec graph docs/handbuch/beispiele/04-tool-kreislauf.json` gibt diesen Mermaid-Text aus:
 
 ```mermaid
 flowchart TD
@@ -848,7 +848,7 @@ und reicht seinen Wert unverändert weiter:
 - `"strategy": "facts"` mit `"keep": n` behält die letzten n Nachrichten wörtlich und ersetzt alle
   älteren durch eine Liste von Fakten, die das Modell aus ihnen zieht (eine zusätzliche Anfrage).
   Danach steht die Liste im Verlauf als eine Nachricht `Facts from the
-  conversation so far:` (eine eingebaute Überschrift, die grauwolf auf Englisch sendet) mit je einer
+  conversation so far:` (eine eingebaute Überschrift, die ahornblatt auf Englisch sendet) mit je einer
   Zeile `- …` pro Fakt; bei der nächsten Kürzung geht sie in der neuen Liste auf.
 
 Welche nimmst du? `keep_last` ist kostenlos, vergisst aber alles Ältere. `summarize` behält den
@@ -924,7 +924,7 @@ Zwölf kurze Nachrichten sind etwas anderes als zwölf lange Tool-Ergebnisse. Mi
 }
 ```
 
-grauwolf schätzt die Tokens vor der Anfrage: ein Token je angefangene vier Zeichen, dazu ein
+ahornblatt schätzt die Tokens vor der Anfrage: ein Token je angefangene vier Zeichen, dazu ein
 kleiner Aufschlag je Nachricht und eine Pauschale von 1000 je Anhang. Je nach Sprache und Modell kann
 die Schätzung um etwa ein Viertel abweichen – setze die Schwelle deshalb mit Abstand unter das
 Kontextfenster deines Modells. Wie du eine zu große Anfrage ganz verhinderst, steht in

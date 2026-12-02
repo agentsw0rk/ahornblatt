@@ -1,12 +1,12 @@
 # ADR-0098: Built-in tools `think`, `fetch`, key-value store and `todo`
 
-- **Status:** Accepted (User, 2026-11-11: "close the smaller grauwolf gaps: temperature/think (ADR-0097) and the tools think, fetch, key-value and todo (ADR-0098)"; ADR-0092)
+- **Status:** Accepted (User, 2026-11-11: "close the smaller ahornblatt gaps: temperature/think (ADR-0097) and the tools think, fetch, key-value and todo (ADR-0098)"; ADR-0092)
 - **Date:** 2026-11-10
 
 ## Context
-grauwolf's built-in tools cover files and user input/output (ADR-0046). AgentWeaver offers further
+ahornblatt's built-in tools cover files and user input/output (ADR-0046). AgentWeaver offers further
 built-in tools that agents commonly use: think, fetch, memory (key-value), todo. Without them, many
-AgentWeaver graphs cannot be exported to grauwolf.
+AgentWeaver graphs cannot be exported to ahornblatt.
 
 ## Decision
 New names in `builtin_tools.tools` (same section, same namespace, external tools for interpreter
@@ -48,7 +48,7 @@ and generated code, ADR-0050):
   memory tool (`Stored key: k`, `Key not found: k`, `No keys stored`).
 - `todo`: built-in tools cannot reach the agent storage through `DynTool::call_json`, so `DynTool`
   got two defaulted methods, `state_key()` and `call_with_state(args, &mut Value)`; the agent
-  context runs such a call on its storage entry (`grauwolf.todo`) and keeps the change only if the
+  context runs such a call on its storage entry (`ahornblatt.todo`) and keeps the change only if the
   call succeeds. The storage moved behind a `Mutex` for this; it is part of every checkpoint, so the
   list survives a resume. Task fields are `id`, `title`, `completed`; messages follow AgentWeaver's.
 - Live check (Ollama `qwen3.5:9b`): one run used `fetch` of https://example.com,

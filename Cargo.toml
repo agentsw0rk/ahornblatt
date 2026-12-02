@@ -10,58 +10,58 @@ license = "Apache-2.0"
 repository = ""
 
 [workspace.dependencies]
-grauwolf-prompt = { path = "crates/domain/grauwolf-prompt" }
-grauwolf-llm = { path = "crates/domain/grauwolf-llm" }
-grauwolf-tools = { path = "crates/domain/grauwolf-tools" }
-grauwolf-tools-app = { path = "crates/apps/grauwolf-tools-app" }
-grauwolf-graph = { path = "crates/domain/grauwolf-graph" }
-grauwolf-agents = { path = "crates/domain/grauwolf-agents" }
-grauwolf-spec = { path = "crates/domain/grauwolf-spec" }
-grauwolf-spec-model = { path = "crates/domain/grauwolf-spec-model" }
-grauwolf-strategies = { path = "crates/domain/grauwolf-strategies" }
-grauwolf-interpreter = { path = "crates/domain/grauwolf-interpreter" }
-grauwolf-generator = { path = "crates/domain/grauwolf-generator" }
-grauwolf-builder-agent = { path = "crates/domain/grauwolf-builder-agent" }
-grauwolf-rag = { path = "crates/domain/grauwolf-rag" }
-grauwolf-planner = { path = "crates/domain/grauwolf-planner" }
-grauwolf-llm-http = { path = "crates/adapters/grauwolf-llm-http" }
-grauwolf-openai = { path = "crates/adapters/grauwolf-openai" }
-grauwolf-anthropic = { path = "crates/adapters/grauwolf-anthropic" }
-grauwolf-gemini = { path = "crates/adapters/grauwolf-gemini" }
-grauwolf-bedrock = { path = "crates/adapters/grauwolf-bedrock" }
-grauwolf-ollama = { path = "crates/adapters/grauwolf-ollama" }
-grauwolf-systemone = { path = "crates/adapters/grauwolf-systemone" }
-grauwolf-atlassian = { path = "crates/adapters/grauwolf-atlassian" }
-grauwolf-builtin-tools = { path = "crates/adapters/grauwolf-builtin-tools" }
-grauwolf-tools-git = { path = "crates/adapters/grauwolf-tools-git" }
-grauwolf-tools-web = { path = "crates/adapters/grauwolf-tools-web" }
-grauwolf-tools-command = { path = "crates/adapters/grauwolf-tools-command" }
-grauwolf-store-sql = { path = "crates/adapters/grauwolf-store-sql" }
-grauwolf-store-pgvector = { path = "crates/adapters/grauwolf-store-pgvector" }
-grauwolf-otel = { path = "crates/adapters/grauwolf-otel" }
-grauwolf-a2a = { path = "crates/adapters/grauwolf-a2a" }
-grauwolf-server = { path = "crates/apps/grauwolf-server", default-features = false }
-grauwolf-toolbuild = { path = "crates/adapters/grauwolf-toolbuild" }
-grauwolf-oci = { path = "crates/adapters/grauwolf-oci" }
-grauwolf-git = { path = "crates/adapters/grauwolf-git" }
-grauwolf-toolpkg = { path = "crates/adapters/grauwolf-toolpkg" }
-grauwolf-config = { path = "crates/adapters/grauwolf-config" }
-grauwolf-credentials = { path = "crates/adapters/grauwolf-credentials" }
-grauwolf-k8s = { path = "crates/adapters/grauwolf-k8s" }
-grauwolf-openbao = { path = "crates/adapters/grauwolf-openbao" }
-grauwolf-spiffe = { path = "crates/adapters/grauwolf-spiffe" }
-grauwolf-identity = { path = "crates/adapters/grauwolf-identity" }
-grauwolf-agent-tree = { path = "crates/adapters/grauwolf-agent-tree" }
-grauwolf-egress = { path = "crates/adapters/grauwolf-egress" }
-grauwolf-agent-deploy = { path = "crates/adapters/grauwolf-agent-deploy" }
-grauwolf-cluster-setup = { path = "crates/adapters/grauwolf-cluster-setup" }
-grauwolf-sandbox = { path = "crates/adapters/grauwolf-sandbox" }
-grauwolf-mcp = { path = "crates/adapters/grauwolf-mcp" }
-grauwolf-codegen = { path = "crates/support/grauwolf-codegen" }
-grauwolf-macros = { path = "crates/support/grauwolf-macros" }
-grauwolf-test = { path = "crates/support/grauwolf-test" }
-grauwolf = { path = "crates/apps/grauwolf" }
-grauwolf-host = { path = "crates/apps/grauwolf-host", default-features = false }
+ahornblatt-prompt = { path = "crates/domain/ahornblatt-prompt" }
+ahornblatt-llm = { path = "crates/domain/ahornblatt-llm" }
+ahornblatt-tools = { path = "crates/domain/ahornblatt-tools" }
+ahornblatt-tools-app = { path = "crates/apps/ahornblatt-tools-app" }
+ahornblatt-graph = { path = "crates/domain/ahornblatt-graph" }
+ahornblatt-agents = { path = "crates/domain/ahornblatt-agents" }
+ahornblatt-spec = { path = "crates/domain/ahornblatt-spec" }
+ahornblatt-spec-model = { path = "crates/domain/ahornblatt-spec-model" }
+ahornblatt-strategies = { path = "crates/domain/ahornblatt-strategies" }
+ahornblatt-interpreter = { path = "crates/domain/ahornblatt-interpreter" }
+ahornblatt-generator = { path = "crates/domain/ahornblatt-generator" }
+ahornblatt-builder-agent = { path = "crates/domain/ahornblatt-builder-agent" }
+ahornblatt-rag = { path = "crates/domain/ahornblatt-rag" }
+ahornblatt-planner = { path = "crates/domain/ahornblatt-planner" }
+ahornblatt-llm-http = { path = "crates/adapters/ahornblatt-llm-http" }
+ahornblatt-openai = { path = "crates/adapters/ahornblatt-openai" }
+ahornblatt-anthropic = { path = "crates/adapters/ahornblatt-anthropic" }
+ahornblatt-gemini = { path = "crates/adapters/ahornblatt-gemini" }
+ahornblatt-bedrock = { path = "crates/adapters/ahornblatt-bedrock" }
+ahornblatt-ollama = { path = "crates/adapters/ahornblatt-ollama" }
+ahornblatt-systemone = { path = "crates/adapters/ahornblatt-systemone" }
+ahornblatt-atlassian = { path = "crates/adapters/ahornblatt-atlassian" }
+ahornblatt-builtin-tools = { path = "crates/adapters/ahornblatt-builtin-tools" }
+ahornblatt-tools-git = { path = "crates/adapters/ahornblatt-tools-git" }
+ahornblatt-tools-web = { path = "crates/adapters/ahornblatt-tools-web" }
+ahornblatt-tools-command = { path = "crates/adapters/ahornblatt-tools-command" }
+ahornblatt-store-sql = { path = "crates/adapters/ahornblatt-store-sql" }
+ahornblatt-store-pgvector = { path = "crates/adapters/ahornblatt-store-pgvector" }
+ahornblatt-otel = { path = "crates/adapters/ahornblatt-otel" }
+ahornblatt-a2a = { path = "crates/adapters/ahornblatt-a2a" }
+ahornblatt-server = { path = "crates/apps/ahornblatt-server", default-features = false }
+ahornblatt-toolbuild = { path = "crates/adapters/ahornblatt-toolbuild" }
+ahornblatt-oci = { path = "crates/adapters/ahornblatt-oci" }
+ahornblatt-git = { path = "crates/adapters/ahornblatt-git" }
+ahornblatt-toolpkg = { path = "crates/adapters/ahornblatt-toolpkg" }
+ahornblatt-config = { path = "crates/adapters/ahornblatt-config" }
+ahornblatt-credentials = { path = "crates/adapters/ahornblatt-credentials" }
+ahornblatt-k8s = { path = "crates/adapters/ahornblatt-k8s" }
+ahornblatt-openbao = { path = "crates/adapters/ahornblatt-openbao" }
+ahornblatt-spiffe = { path = "crates/adapters/ahornblatt-spiffe" }
+ahornblatt-identity = { path = "crates/adapters/ahornblatt-identity" }
+ahornblatt-agent-tree = { path = "crates/adapters/ahornblatt-agent-tree" }
+ahornblatt-egress = { path = "crates/adapters/ahornblatt-egress" }
+ahornblatt-agent-deploy = { path = "crates/adapters/ahornblatt-agent-deploy" }
+ahornblatt-cluster-setup = { path = "crates/adapters/ahornblatt-cluster-setup" }
+ahornblatt-sandbox = { path = "crates/adapters/ahornblatt-sandbox" }
+ahornblatt-mcp = { path = "crates/adapters/ahornblatt-mcp" }
+ahornblatt-codegen = { path = "crates/support/ahornblatt-codegen" }
+ahornblatt-macros = { path = "crates/support/ahornblatt-macros" }
+ahornblatt-test = { path = "crates/support/ahornblatt-test" }
+ahornblatt = { path = "crates/apps/ahornblatt" }
+ahornblatt-host = { path = "crates/apps/ahornblatt-host", default-features = false }
 futures-executor = "0.3"
 insta = "1"
 futures-util = "0.3"
@@ -80,7 +80,7 @@ ssh-key = { version = "0.6", default-features = false, features = ["ed25519", "p
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pem", "std"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 toml = { version = "0.8", default-features = false, features = ["parse"] }
-# Edits `grauwolf.toml` keeping the rest of the file (the studio's deployment setup, ADR-0131).
+# Edits `ahornblatt.toml` keeping the rest of the file (the studio's deployment setup, ADR-0131).
 toml_edit = { version = "0.22", default-features = false, features = ["parse", "display"] }
 axum = "0.8"
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }

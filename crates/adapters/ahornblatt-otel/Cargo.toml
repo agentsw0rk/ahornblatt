@@ -1,0 +1,16 @@
+[package]
+name = "ahornblatt-otel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ahornblatt-agents.workspace = true
+ahornblatt-prompt.workspace = true
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }

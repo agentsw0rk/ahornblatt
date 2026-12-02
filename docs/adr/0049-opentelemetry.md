@@ -4,12 +4,12 @@
 - **Date:** 2026-11-08
 
 ## Context
-Agent runs should be exported as OpenTelemetry spans following the GenAI Semantic Conventions, also to Langfuse, W&B Weave and Datadog (F06.9–F06.11). grauwolf already reports all lifecycle points as `AgentEvent` (ADR-0007) and writes them as JSONL with `--events`.
+Agent runs should be exported as OpenTelemetry spans following the GenAI Semantic Conventions, also to Langfuse, W&B Weave and Datadog (F06.9–F06.11). ahornblatt already reports all lifecycle points as `AgentEvent` (ADR-0007) and writes them as JSONL with `--events`.
 
 ## Decision
-- New adapter crate `grauwolf-otel`: `OtelFeature` is a `Feature` that turns the events into spans (API crate `opentelemetry` 0.33, the tracer is passed in):
+- New adapter crate `ahornblatt-otel`: `OtelFeature` is a `Feature` that turns the events into spans (API crate `opentelemetry` 0.33, the tracer is passed in):
   - `invoke_agent <name>` for the run (`gen_ai.operation.name = invoke_agent`, `gen_ai.agent.name`),
-  - `node <path>` per node (`grauwolf.node.path`), nested under the agent,
+  - `node <path>` per node (`ahornblatt.node.path`), nested under the agent,
   - `chat <model>` per LLM call (`gen_ai.operation.name = chat`, `gen_ai.provider.name`, `gen_ai.request.model`, offered tools) under the active node,
   - `execute_tool <name>` per tool call (`gen_ai.tool.name`, `gen_ai.tool.call.id`), matched via the call ID,
   - errors set the span status; planner events become span events.
@@ -21,4 +21,4 @@ Agent runs should be exported as OpenTelemetry spans following the GenAI Semanti
 - LLM calls carry no ID; in parallel branches they are assigned to the most recently started open call and can appear swapped there.
 
 ## Addendum (2026-11-09): setup in the facade
-There is no function `otel::init_from_env()`. The facade sets up the export with `grauwolf::otel::OtelTracing::init(endpoint: Option<&str>)`: without an endpoint according to the standard variables, otherwise to `<endpoint>/v1/traces`. `OtelTracing::feature(agent_name, content)` returns the feature per agent, `shutdown()` sends open spans. With `--otel` the CLI calls `OtelTracing::init(None)`; it records content with `--otel-content`.
+There is no function `otel::init_from_env()`. The facade sets up the export with `ahornblatt::otel::OtelTracing::init(endpoint: Option<&str>)`: without an endpoint according to the standard variables, otherwise to `<endpoint>/v1/traces`. `OtelTracing::feature(agent_name, content)` returns the feature per agent, `shutdown()` sends open spans. With `--otel` the CLI calls `OtelTracing::init(None)`; it records content with `--otel-content`.

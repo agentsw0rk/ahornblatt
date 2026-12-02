@@ -20,63 +20,65 @@ fn package(name: &str, layer: Layer, deps: &[(&str, DependencyKind)]) -> Package
 fn domain_must_not_depend_on_adapters() {
     let packages = [
         package(
-            "grauwolf-llm",
+            "ahornblatt-llm",
             Layer::Domain,
-            &[("grauwolf-openai", DependencyKind::Normal)],
+            &[("ahornblatt-openai", DependencyKind::Normal)],
         ),
-        package("grauwolf-openai", Layer::Adapters, &[]),
+        package("ahornblatt-openai", Layer::Adapters, &[]),
     ];
 
     let violations = check(&packages);
 
     assert_eq!(violations.len(), 1, "{violations:?}");
-    assert!(violations[0].contains("grauwolf-llm") && violations[0].contains("grauwolf-openai"));
+    assert!(
+        violations[0].contains("ahornblatt-llm") && violations[0].contains("ahornblatt-openai")
+    );
 }
 
 #[test]
 fn domain_uses_only_allowed_external_crates_and_the_testkit_only_for_tests() {
     let packages = [
         package(
-            "grauwolf-agents",
+            "ahornblatt-agents",
             Layer::Domain,
             &[
                 ("serde", DependencyKind::Normal),
                 ("tokio", DependencyKind::Normal),
-                ("grauwolf-test", DependencyKind::Normal),
-                ("grauwolf-codegen", DependencyKind::Normal),
+                ("ahornblatt-test", DependencyKind::Normal),
+                ("ahornblatt-codegen", DependencyKind::Normal),
                 ("futures-executor", DependencyKind::Dev),
             ],
         ),
-        package("grauwolf-test", Layer::Support, &[]),
-        package("grauwolf-codegen", Layer::Support, &[]),
+        package("ahornblatt-test", Layer::Support, &[]),
+        package("ahornblatt-codegen", Layer::Support, &[]),
     ];
 
     let violations = check(&packages);
 
     assert_eq!(violations.len(), 2, "{violations:?}");
     assert!(violations.iter().any(|v| v.contains("tokio")));
-    assert!(violations.iter().any(|v| v.contains("grauwolf-test")));
+    assert!(violations.iter().any(|v| v.contains("ahornblatt-test")));
 }
 
 #[test]
 fn support_crates_stay_generic_except_the_testkit_on_domain() {
     let packages = [
         package(
-            "grauwolf-codegen",
+            "ahornblatt-codegen",
             Layer::Support,
-            &[("grauwolf-spec", DependencyKind::Normal)],
+            &[("ahornblatt-spec", DependencyKind::Normal)],
         ),
         package(
-            "grauwolf-test",
+            "ahornblatt-test",
             Layer::Support,
             &[
-                ("grauwolf-llm", DependencyKind::Normal),
-                ("grauwolf-openai", DependencyKind::Normal),
+                ("ahornblatt-llm", DependencyKind::Normal),
+                ("ahornblatt-openai", DependencyKind::Normal),
             ],
         ),
-        package("grauwolf-spec", Layer::Domain, &[]),
-        package("grauwolf-llm", Layer::Domain, &[]),
-        package("grauwolf-openai", Layer::Adapters, &[]),
+        package("ahornblatt-spec", Layer::Domain, &[]),
+        package("ahornblatt-llm", Layer::Domain, &[]),
+        package("ahornblatt-openai", Layer::Adapters, &[]),
     ];
 
     let violations = check(&packages);
@@ -85,12 +87,12 @@ fn support_crates_stay_generic_except_the_testkit_on_domain() {
     assert!(
         violations
             .iter()
-            .any(|v| v.contains("grauwolf-codegen") && v.contains("grauwolf-spec"))
+            .any(|v| v.contains("ahornblatt-codegen") && v.contains("ahornblatt-spec"))
     );
     assert!(
         violations
             .iter()
-            .any(|v| v.contains("grauwolf-test") && v.contains("grauwolf-openai"))
+            .any(|v| v.contains("ahornblatt-test") && v.contains("ahornblatt-openai"))
     );
 }
 
@@ -98,23 +100,23 @@ fn support_crates_stay_generic_except_the_testkit_on_domain() {
 fn adapters_must_not_depend_on_apps() {
     let packages = [
         package(
-            "grauwolf-openai",
+            "ahornblatt-openai",
             Layer::Adapters,
             &[
-                ("grauwolf-llm-http", DependencyKind::Normal),
-                ("grauwolf", DependencyKind::Normal),
+                ("ahornblatt-llm-http", DependencyKind::Normal),
+                ("ahornblatt", DependencyKind::Normal),
             ],
         ),
-        package("grauwolf-llm-http", Layer::Adapters, &[]),
-        package("grauwolf", Layer::Apps, &[]),
+        package("ahornblatt-llm-http", Layer::Adapters, &[]),
+        package("ahornblatt", Layer::Apps, &[]),
     ];
 
     let violations = check(&packages);
 
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert!(
-        violations[0].contains("grauwolf-openai")
-            && violations[0].contains("depend on grauwolf (dependency)")
+        violations[0].contains("ahornblatt-openai")
+            && violations[0].contains("depend on ahornblatt (dependency)")
     );
 }
 
@@ -128,32 +130,32 @@ fn apps(name: &str, deps: &[(&str, DependencyKind)]) -> Package {
 fn the_app_order_is_host_then_server_then_cli_then_nothing_above() {
     let packages = [
         apps(
-            "grauwolf-host",
+            "ahornblatt-host",
             &[
-                ("grauwolf-server", Normal),
-                ("grauwolf-cli", Dev),
-                ("grauwolf", Normal),
+                ("ahornblatt-server", Normal),
+                ("ahornblatt-cli", Dev),
+                ("ahornblatt", Normal),
             ],
         ),
         apps(
-            "grauwolf-server",
+            "ahornblatt-server",
             &[
-                ("grauwolf-host", Normal),
-                ("grauwolf-cli", Normal),
-                ("grauwolf", Dev),
+                ("ahornblatt-host", Normal),
+                ("ahornblatt-cli", Normal),
+                ("ahornblatt", Dev),
             ],
         ),
         apps(
-            "grauwolf-cli",
+            "ahornblatt-cli",
             &[
-                ("grauwolf-host", Normal),
-                ("grauwolf-server", Normal),
-                ("grauwolf", Build),
+                ("ahornblatt-host", Normal),
+                ("ahornblatt-server", Normal),
+                ("ahornblatt", Build),
             ],
         ),
         apps(
-            "grauwolf",
-            &[("grauwolf-host", Normal), ("grauwolf-server", Normal)],
+            "ahornblatt",
+            &[("ahornblatt-host", Normal), ("ahornblatt-server", Normal)],
         ),
     ];
 
@@ -161,12 +163,12 @@ fn the_app_order_is_host_then_server_then_cli_then_nothing_above() {
 
     assert_eq!(violations.len(), 6, "{violations:#?}");
     for edge in [
-        "grauwolf-host (Apps) must not depend on grauwolf-server (dependency)",
-        "grauwolf-host (Apps) must not depend on grauwolf-cli (dev-dependency)",
-        "grauwolf-host (Apps) must not depend on grauwolf (dependency)",
-        "grauwolf-server (Apps) must not depend on grauwolf-cli (dependency)",
-        "grauwolf-server (Apps) must not depend on grauwolf (dev-dependency)",
-        "grauwolf-cli (Apps) must not depend on grauwolf (build-dependency)",
+        "ahornblatt-host (Apps) must not depend on ahornblatt-server (dependency)",
+        "ahornblatt-host (Apps) must not depend on ahornblatt-cli (dev-dependency)",
+        "ahornblatt-host (Apps) must not depend on ahornblatt (dependency)",
+        "ahornblatt-server (Apps) must not depend on ahornblatt-cli (dependency)",
+        "ahornblatt-server (Apps) must not depend on ahornblatt (dev-dependency)",
+        "ahornblatt-cli (Apps) must not depend on ahornblatt (build-dependency)",
     ] {
         assert!(
             violations
@@ -180,18 +182,18 @@ fn the_app_order_is_host_then_server_then_cli_then_nothing_above() {
 #[test]
 fn the_allowed_app_edges_pass() {
     let packages = [
-        apps("grauwolf-host", &[]),
+        apps("ahornblatt-host", &[]),
         apps(
-            "grauwolf-server",
-            &[("grauwolf-host", Normal), ("grauwolf-host", Dev)],
+            "ahornblatt-server",
+            &[("ahornblatt-host", Normal), ("ahornblatt-host", Dev)],
         ),
         apps(
-            "grauwolf-cli",
-            &[("grauwolf-host", Normal), ("grauwolf-server", Normal)],
+            "ahornblatt-cli",
+            &[("ahornblatt-host", Normal), ("ahornblatt-server", Normal)],
         ),
         apps(
-            "grauwolf",
-            &[("grauwolf-host", Normal), ("grauwolf-server", Normal)],
+            "ahornblatt",
+            &[("ahornblatt-host", Normal), ("ahornblatt-server", Normal)],
         ),
     ];
 
@@ -201,23 +203,23 @@ fn the_allowed_app_edges_pass() {
 #[test]
 fn lower_layers_never_depend_on_app_crates_not_even_for_tests() {
     let mut packages = vec![
-        package("grauwolf-llm", Layer::Domain, &[("grauwolf-host", Dev)]),
+        package("ahornblatt-llm", Layer::Domain, &[("ahornblatt-host", Dev)]),
         package(
-            "grauwolf-openai",
+            "ahornblatt-openai",
             Layer::Adapters,
-            &[("grauwolf-server", Normal)],
+            &[("ahornblatt-server", Normal)],
         ),
         package(
-            "grauwolf-test",
+            "ahornblatt-test",
             Layer::Support,
-            &[("grauwolf", Dev), ("grauwolf-cli", Build)],
+            &[("ahornblatt", Dev), ("ahornblatt-cli", Build)],
         ),
     ];
     for name in [
-        "grauwolf-host",
-        "grauwolf-server",
-        "grauwolf-cli",
-        "grauwolf",
+        "ahornblatt-host",
+        "ahornblatt-server",
+        "ahornblatt-cli",
+        "ahornblatt",
     ] {
         packages.push(apps(name, &[]));
     }
@@ -231,18 +233,18 @@ fn lower_layers_never_depend_on_app_crates_not_even_for_tests() {
             .all(|v| v.contains("never depend on the app crates"))
     );
     assert!(violations.iter().any(|v| {
-        v.starts_with("grauwolf-llm (Domain) must not depend on grauwolf-host (dev-dependency)")
+        v.starts_with("ahornblatt-llm (Domain) must not depend on ahornblatt-host (dev-dependency)")
     }));
 }
 
 #[test]
 fn the_facade_may_contain_re_exports_macros_and_features_only() {
     let clean = "//! The fn and struct of docs do not count.\n\
-        pub use grauwolf_agents as agents;\n\
+        pub use ahornblatt_agents as agents;\n\
         #[cfg(feature = \"macros\")]\n\
-        pub use grauwolf_macros::{facade_tool as tool, facade_toolset as toolset};\n";
+        pub use ahornblatt_macros::{facade_tool as tool, facade_toolset as toolset};\n";
     let logic =
-        "pub use grauwolf_agents as agents;\npub fn helper() -> u8 { 1 } // fn in a comment\n";
+        "pub use ahornblatt_agents as agents;\npub fn helper() -> u8 { 1 } // fn in a comment\n";
 
     assert!(facade_logic_violations(&[("src/lib.rs".into(), clean.into())]).is_empty());
     let violations = facade_logic_violations(&[("src/lib.rs".into(), logic.into())]);
@@ -259,34 +261,34 @@ fn domain(name: &str, deps: &[(&str, DependencyKind)]) -> Package {
 #[test]
 fn the_spec_crates_depend_only_downwards() {
     let packages = [
-        domain("grauwolf-graph", &[("grauwolf-spec-model", Normal)]),
+        domain("ahornblatt-graph", &[("ahornblatt-spec-model", Normal)]),
         domain(
-            "grauwolf-spec-model",
+            "ahornblatt-spec-model",
             &[
-                ("grauwolf-strategies", Normal),
-                ("grauwolf-spec", Dev),
-                ("grauwolf-graph", Normal),
+                ("ahornblatt-strategies", Normal),
+                ("ahornblatt-spec", Dev),
+                ("ahornblatt-graph", Normal),
             ],
         ),
         domain(
-            "grauwolf-strategies",
+            "ahornblatt-strategies",
             &[
-                ("grauwolf-spec", Build),
-                ("grauwolf-spec-model", Normal),
-                ("grauwolf-graph", Normal),
+                ("ahornblatt-spec", Build),
+                ("ahornblatt-spec-model", Normal),
+                ("ahornblatt-graph", Normal),
             ],
         ),
-        domain("grauwolf-spec", &[]),
+        domain("ahornblatt-spec", &[]),
     ];
 
     let violations = check(&packages);
 
     assert_eq!(violations.len(), 4, "{violations:#?}");
     for edge in [
-        "grauwolf-graph must not depend on grauwolf-spec-model (Normal)",
-        "grauwolf-spec-model must not depend on grauwolf-strategies (Normal)",
-        "grauwolf-spec-model must not depend on grauwolf-spec (Dev)",
-        "grauwolf-strategies must not depend on grauwolf-spec (Build)",
+        "ahornblatt-graph must not depend on ahornblatt-spec-model (Normal)",
+        "ahornblatt-spec-model must not depend on ahornblatt-strategies (Normal)",
+        "ahornblatt-spec-model must not depend on ahornblatt-spec (Dev)",
+        "ahornblatt-strategies must not depend on ahornblatt-spec (Build)",
     ] {
         assert!(
             violations
@@ -300,22 +302,22 @@ fn the_spec_crates_depend_only_downwards() {
 #[test]
 fn the_allowed_spec_crate_edges_pass() {
     let packages = [
-        domain("grauwolf-graph", &[]),
-        domain("grauwolf-spec-model", &[("grauwolf-graph", Normal)]),
+        domain("ahornblatt-graph", &[]),
+        domain("ahornblatt-spec-model", &[("ahornblatt-graph", Normal)]),
         domain(
-            "grauwolf-strategies",
+            "ahornblatt-strategies",
             &[
-                ("grauwolf-spec-model", Normal),
-                ("grauwolf-graph", Normal),
-                ("grauwolf-spec-model", Dev),
+                ("ahornblatt-spec-model", Normal),
+                ("ahornblatt-graph", Normal),
+                ("ahornblatt-spec-model", Dev),
             ],
         ),
         domain(
-            "grauwolf-spec",
+            "ahornblatt-spec",
             &[
-                ("grauwolf-strategies", Normal),
-                ("grauwolf-spec-model", Normal),
-                ("grauwolf-graph", Normal),
+                ("ahornblatt-strategies", Normal),
+                ("ahornblatt-spec-model", Normal),
+                ("ahornblatt-graph", Normal),
             ],
         ),
     ];
@@ -326,34 +328,34 @@ fn the_allowed_spec_crate_edges_pass() {
 #[test]
 fn the_tools_program_depends_on_no_other_app_crate() {
     let packages = [
-        apps("grauwolf-host", &[]),
-        apps("grauwolf-server", &[("grauwolf-host", Normal)]),
+        apps("ahornblatt-host", &[]),
+        apps("ahornblatt-server", &[("ahornblatt-host", Normal)]),
         apps(
-            "grauwolf-tools-app",
+            "ahornblatt-tools-app",
             &[
-                ("grauwolf-host", Normal),
-                ("grauwolf-server", Dev),
-                ("grauwolf-cli", Build),
-                ("grauwolf", Normal),
+                ("ahornblatt-host", Normal),
+                ("ahornblatt-server", Dev),
+                ("ahornblatt-cli", Build),
+                ("ahornblatt", Normal),
             ],
         ),
-        apps("grauwolf-cli", &[]),
-        apps("grauwolf", &[]),
+        apps("ahornblatt-cli", &[]),
+        apps("ahornblatt", &[]),
     ];
 
     let violations = check(&packages);
 
     assert_eq!(violations.len(), 4, "{violations:#?}");
     for edge in [
-        "grauwolf-tools-app (Apps) must not depend on grauwolf-host (dependency)",
-        "grauwolf-tools-app (Apps) must not depend on grauwolf-server (dev-dependency)",
-        "grauwolf-tools-app (Apps) must not depend on grauwolf-cli (build-dependency)",
-        "grauwolf-tools-app (Apps) must not depend on grauwolf (dependency)",
+        "ahornblatt-tools-app (Apps) must not depend on ahornblatt-host (dependency)",
+        "ahornblatt-tools-app (Apps) must not depend on ahornblatt-server (dev-dependency)",
+        "ahornblatt-tools-app (Apps) must not depend on ahornblatt-cli (build-dependency)",
+        "ahornblatt-tools-app (Apps) must not depend on ahornblatt (dependency)",
     ] {
         assert!(
             violations
                 .iter()
-                .any(|v| v.starts_with(edge) && v.contains("grauwolf-tools")),
+                .any(|v| v.starts_with(edge) && v.contains("ahornblatt-tools")),
             "missing: {edge}\n{violations:#?}"
         );
     }
@@ -362,21 +364,25 @@ fn the_tools_program_depends_on_no_other_app_crate() {
 #[test]
 fn the_cli_may_depend_on_the_tools_program_but_no_lower_layer_may() {
     let packages = [
-        apps("grauwolf-tools-app", &[]),
-        apps("grauwolf-cli", &[("grauwolf-tools-app", Normal)]),
-        apps("grauwolf-host", &[("grauwolf-tools-app", Normal)]),
+        apps("ahornblatt-tools-app", &[]),
+        apps("ahornblatt-cli", &[("ahornblatt-tools-app", Normal)]),
+        apps("ahornblatt-host", &[("ahornblatt-tools-app", Normal)]),
         package(
-            "grauwolf-toolpkg",
+            "ahornblatt-toolpkg",
             Layer::Adapters,
-            &[("grauwolf-tools-app", Dev)],
+            &[("ahornblatt-tools-app", Dev)],
         ),
     ];
 
     let violations = check(&packages);
 
     assert_eq!(violations.len(), 2, "{violations:#?}");
-    assert!(violations.iter().any(|v| v.starts_with("grauwolf-host")));
-    assert!(violations.iter().any(|v| v.starts_with("grauwolf-toolpkg")));
+    assert!(violations.iter().any(|v| v.starts_with("ahornblatt-host")));
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.starts_with("ahornblatt-toolpkg"))
+    );
 }
 
 #[test]
@@ -408,16 +414,16 @@ fn the_dependency_closure_counts_normal_dependencies_only() {
 fn the_operator_program_depends_on_no_other_app_crate_and_nothing_depends_on_it() {
     let packages = [
         apps(
-            "grauwolf-k8-ops-app",
-            &[("grauwolf-host", Normal), ("grauwolf-tools-app", Dev)],
+            "ahornblatt-k8-ops-app",
+            &[("ahornblatt-host", Normal), ("ahornblatt-tools-app", Dev)],
         ),
-        apps("grauwolf-cli", &[("grauwolf-k8-ops-app", Normal)]),
-        apps("grauwolf-host", &[]),
-        apps("grauwolf-tools-app", &[]),
+        apps("ahornblatt-cli", &[("ahornblatt-k8-ops-app", Normal)]),
+        apps("ahornblatt-host", &[]),
+        apps("ahornblatt-tools-app", &[]),
         package(
-            "grauwolf-k8s",
+            "ahornblatt-k8s",
             Layer::Adapters,
-            &[("grauwolf-k8-ops-app", Dev)],
+            &[("ahornblatt-k8-ops-app", Dev)],
         ),
     ];
 
@@ -425,10 +431,10 @@ fn the_operator_program_depends_on_no_other_app_crate_and_nothing_depends_on_it(
 
     assert_eq!(violations.len(), 4, "{violations:#?}");
     for edge in [
-        "grauwolf-k8-ops-app (Apps) must not depend on grauwolf-host (dependency)",
-        "grauwolf-k8-ops-app (Apps) must not depend on grauwolf-tools-app (dev-dependency)",
-        "grauwolf-cli (Apps) must not depend on grauwolf-k8-ops-app (dependency)",
-        "grauwolf-k8s (Adapters) must not depend on grauwolf-k8-ops-app (dev-dependency)",
+        "ahornblatt-k8-ops-app (Apps) must not depend on ahornblatt-host (dependency)",
+        "ahornblatt-k8-ops-app (Apps) must not depend on ahornblatt-tools-app (dev-dependency)",
+        "ahornblatt-cli (Apps) must not depend on ahornblatt-k8-ops-app (dependency)",
+        "ahornblatt-k8s (Adapters) must not depend on ahornblatt-k8-ops-app (dev-dependency)",
     ] {
         assert!(
             violations.iter().any(|v| v.starts_with(edge)),
@@ -441,26 +447,30 @@ fn the_operator_program_depends_on_no_other_app_crate_and_nothing_depends_on_it(
 fn the_studio_may_use_host_and_server_but_nothing_depends_on_it() {
     let packages = [
         apps(
-            "grauwolf-studio",
+            "ahornblatt-studio",
             &[
-                ("grauwolf-host", Normal),
-                ("grauwolf-server", Normal),
-                ("grauwolf-cli", Dev),
+                ("ahornblatt-host", Normal),
+                ("ahornblatt-server", Normal),
+                ("ahornblatt-cli", Dev),
             ],
         ),
-        apps("grauwolf-cli", &[("grauwolf-studio", Normal)]),
-        apps("grauwolf-host", &[]),
-        apps("grauwolf-server", &[]),
-        package("grauwolf-spec", Layer::Domain, &[("grauwolf-studio", Dev)]),
+        apps("ahornblatt-cli", &[("ahornblatt-studio", Normal)]),
+        apps("ahornblatt-host", &[]),
+        apps("ahornblatt-server", &[]),
+        package(
+            "ahornblatt-spec",
+            Layer::Domain,
+            &[("ahornblatt-studio", Dev)],
+        ),
     ];
 
     let violations = check(&packages);
 
     assert_eq!(violations.len(), 3, "{violations:#?}");
     for edge in [
-        "grauwolf-studio (Apps) must not depend on grauwolf-cli (dev-dependency)",
-        "grauwolf-cli (Apps) must not depend on grauwolf-studio (dependency)",
-        "grauwolf-spec (Domain) must not depend on grauwolf-studio (dev-dependency)",
+        "ahornblatt-studio (Apps) must not depend on ahornblatt-cli (dev-dependency)",
+        "ahornblatt-cli (Apps) must not depend on ahornblatt-studio (dependency)",
+        "ahornblatt-spec (Domain) must not depend on ahornblatt-studio (dev-dependency)",
     ] {
         assert!(
             violations.iter().any(|v| v.starts_with(edge)),

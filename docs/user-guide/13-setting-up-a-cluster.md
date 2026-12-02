@@ -1,8 +1,8 @@
-# 13. Setting up a cluster with grauwolf-k8-ops
+# 13. Setting up a cluster with ahornblatt-k8-ops
 
 [Chapter 12](12-credentials-from-openbao.md) explains how an agent gets its credentials from OpenBao
 with its SPIFFE identity, and the [example](../../examples/spire-openbao/README.md) lists the manual
-steps. `grauwolf-k8-ops` does these steps for you: it is a small program (separate from `grauwolf`,
+steps. `ahornblatt-k8-ops` does these steps for you: it is a small program (separate from `ahornblatt`,
 so the Kubernetes client stays out of the agent runtime) that talks to your cluster with your
 kubeconfig and to OpenBao with an admin token. Every command can be run again; it changes only what
 differs and says `created`, `updated` or `unchanged` for each object.
@@ -14,15 +14,15 @@ What it does **not** do: install SPIRE, spire-controller-manager, the SPIFFE CSI
 
 An agent called `reviewer` gets
 
-- a namespace `reviewer` (override with `--namespace`) with the labels `grauwolf.io/agent=reviewer`
-  and `app.kubernetes.io/managed-by=grauwolf-k8-ops`, and the restricted Pod Security Standard
+- a namespace `reviewer` (override with `--namespace`) with the labels `ahornblatt.io/agent=reviewer`
+  and `app.kubernetes.io/managed-by=ahornblatt-k8-ops`, and the restricted Pod Security Standard
   enforced;
 - a service account `reviewer`, so its pods get the SPIFFE ID
-  `spiffe://<trust domain>/ns/reviewer/sa/reviewer` (one `ClusterSPIFFEID` called `grauwolf-agents`
+  `spiffe://<trust domain>/ns/reviewer/sa/reviewer` (one `ClusterSPIFFEID` called `ahornblatt-agents`
   selects all namespaces with the agent label);
 - an OpenBao role and policy `agent-reviewer`: the role accepts exactly that SPIFFE ID, the policy
   only reads `kv/data/agents/reviewer/*` – the agent cannot read another agent's secrets;
-- a ConfigMap `grauwolf-config` with the `[credentials]` section of its `grauwolf.toml`
+- a ConfigMap `ahornblatt-config` with the `[credentials]` section of its `ahornblatt.toml`
   (see [chapter 12](12-credentials-from-openbao.md) and the [configuration reference](reference-config.md)).
 
 The tool never touches a namespace without these labels: `agent add` refuses an existing namespace
@@ -54,8 +54,8 @@ the OIDC discovery provider in `spire-oidc`, OpenBao in `openbao` (service `open
 ## Walkthrough
 
 ```console
-$ grauwolf-k8-ops doctor
-Prerequisites (not installed by grauwolf-k8-ops)
+$ ahornblatt-k8-ops doctor
+Prerequisites (not installed by ahornblatt-k8-ops)
   ok    cluster: reachable, Kubernetes v1.34.1+k3s1
   ok    rights on namespaces: get, list, create, delete allowed (agent add/remove)
   ...
@@ -63,12 +63,12 @@ Prerequisites (not installed by grauwolf-k8-ops)
   ok    OpenBao: reachable, initialized, unsealed (version 2.7.2)
   ok    OpenBao token: valid; may configure the auth method, mount, policies, roles and agent secrets
   warn  OpenBao token policy: working with the root token
-        next: create a restricted one with `grauwolf-k8-ops openbao token`
-Setup (installed by grauwolf-k8-ops)
+        next: create a restricted one with `ahornblatt-k8-ops openbao token`
+Setup (installed by ahornblatt-k8-ops)
   fail  OIDC discovery provider: Deployment spire-oidc/spire-oidc-discovery-provider not found
-        next: run `grauwolf-k8-ops oidc install`
+        next: run `ahornblatt-k8-ops oidc install`
   fail  JWT auth method: auth/jwt/ is not enabled
-        next: run `grauwolf-k8-ops openbao setup`
+        next: run `ahornblatt-k8-ops openbao setup`
 ```
 
 `doctor` changes nothing. It prints one line per check – `ok`, `warn` or `fail` with the reason and,
@@ -81,29 +81,29 @@ exit code is 1 when a check fails; warnings do not count. `--json` prints an arr
 `{section, check, status, reason, hint}`.
 
 ```console
-$ grauwolf-k8-ops oidc install
+$ ahornblatt-k8-ops oidc install
 trust domain agentswork.de, SPIRE 1.15.5; discovery provider in namespace spire-oidc
 Namespace spire-oidc: created
 ...
-$ grauwolf-k8-ops openbao setup
+$ ahornblatt-k8-ops openbao setup
 auth method jwt/ (jwks_url http://spire-oidc-discovery-provider.spire-oidc.svc/keys): created
 KV v2 mount kv/: created
-OpenBao policy grauwolf-k8-ops (what this tool needs, for `openbao token`): created
-$ grauwolf-k8-ops agent add reviewer
+OpenBao policy ahornblatt-k8-ops (what this tool needs, for `openbao token`): created
+$ ahornblatt-k8-ops agent add reviewer
 trust domain agentswork.de; identity spiffe://agentswork.de/ns/reviewer/sa/reviewer
 namespace reviewer: created
 service account reviewer/reviewer: created
-ClusterSPIFFEID grauwolf-agents: created
-ConfigMap reviewer/grauwolf-config: created
+ClusterSPIFFEID ahornblatt-agents: created
+ConfigMap reviewer/ahornblatt-config: created
 OpenBao policy agent-reviewer (reads kv/data/agents/reviewer/*): created
 OpenBao role auth/jwt/role/agent-reviewer (subject spiffe://agentswork.de/ns/reviewer/sa/reviewer): created
-$ grauwolf-k8-ops secret set reviewer jira --variable ATLASSIAN_API_TOKEN
+$ ahornblatt-k8-ops secret set reviewer jira --variable ATLASSIAN_API_TOKEN
 Value for reviewer/jira (hidden):
 secret kv/agents/reviewer/jira#value: stored (version 1, 32 bytes)
-variable ATLASSIAN_API_TOKEN -> openbao:kv/agents/reviewer/jira#value in reviewer/grauwolf-config: updated
-$ grauwolf-k8-ops agent check reviewer --image registry.example.com/grauwolf:1.0
-running Job reviewer/grauwolf-check-3fa9c1 (check of ATLASSIAN_API_TOKEN, image registry.example.com/grauwolf:1.0)
-Job grauwolf-check-3fa9c1: deleted
+variable ATLASSIAN_API_TOKEN -> openbao:kv/agents/reviewer/jira#value in reviewer/ahornblatt-config: updated
+$ ahornblatt-k8-ops agent check reviewer --image registry.example.com/ahornblatt:1.0
+running Job reviewer/ahornblatt-check-3fa9c1 (check of ATLASSIAN_API_TOKEN, image registry.example.com/ahornblatt:1.0)
+Job ahornblatt-check-3fa9c1: deleted
 agent reviewer: resolved ATLASSIAN_API_TOKEN from openbao (32 bytes)
 ```
 
@@ -113,20 +113,20 @@ agent reviewer: resolved ATLASSIAN_API_TOKEN from openbao (32 bytes)
    comes from the SPIRE server's configuration, the one source of truth.
 2. **`openbao setup`** enables the JWT auth method with the provider's `jwks_url` (`--jwks-url`,
    `--bound-issuer` if the SPIRE server sets `jwt_issuer`) and the KV v2 mount, and writes the policy
-   `grauwolf-k8-ops` (see [Working without the root token](#working-without-the-root-token)).
+   `ahornblatt-k8-ops` (see [Working without the root token](#working-without-the-root-token)).
 3. **`agent add <name>`** creates what the model above lists. `--pull-secret <namespace>/<name>`
    copies an existing image pull secret into the agent's namespace and attaches it to the service
    account. It also makes the agent's server token in OpenBao if there is none (kept if present, never
-   printed) and maps `GRAUWOLF_SERVER_TOKEN` to it in the agent's `grauwolf.toml`, which the studio's
+   printed) and maps `AHORNBLATT_SERVER_TOKEN` to it in the agent's `ahornblatt.toml`, which the studio's
    Deploy needs; running it again changes nothing, and on an agent added earlier it adds the
    mapping. `agent list [--json]` shows the agents and their SPIFFE IDs.
 4. **`secret set <agent> <key>`** stores a value at `kv/agents/<agent>/<key>` (field `value`). The
-   value is read from **stdin** (`printf %s "$TOKEN" | grauwolf-k8-ops secret set ...`) or, on a
+   value is read from **stdin** (`printf %s "$TOKEN" | ahornblatt-k8-ops secret set ...`) or, on a
    terminal, from a hidden prompt – never from an argument or the environment, and never printed.
    `--variable NAME` also maps the configuration variable `NAME` to the secret in the agent's
-   ConfigMap; any valid variable name is accepted except those grauwolf reads directly (`PATH`, `HOME`, `SPIFFE_*`, `OTEL_*`, …). For a name that is not one of grauwolf's variables (say `MIRO_TOKEN` for a header `Bearer ${MIRO_TOKEN}`) it prints `note: MIRO_TOKEN is not a variable of grauwolf; the agent reads it only if its spec uses ${MIRO_TOKEN} (or lists it in builtin_tools.command.env)`: if the spec does not use it, the agent refuses to start. `secret list <agent> [--json]` shows keys and versions, never values; `secret delete
+   ConfigMap; any valid variable name is accepted except those ahornblatt reads directly (`PATH`, `HOME`, `SPIFFE_*`, `OTEL_*`, …). For a name that is not one of ahornblatt's variables (say `MIRO_TOKEN` for a header `Bearer ${MIRO_TOKEN}`) it prints `note: MIRO_TOKEN is not a variable of ahornblatt; the agent reads it only if its spec uses ${MIRO_TOKEN} (or lists it in builtin_tools.command.env)`: if the spec does not use it, the agent refuses to start. `secret list <agent> [--json]` shows keys and versions, never values; `secret delete
    <agent> <key>` removes all versions. The studio does the same for a harness's agent in its inspector (Secrets section, see chapter 16), with the OpenBao token stored in the deployment setup.
-5. **`agent check <name> --image <image>`** runs `grauwolf credentials check` as a Job in the agent's
+5. **`agent check <name> --image <image>`** runs `ahornblatt credentials check` as a Job in the agent's
    namespace under the restricted standard (numeric user 65532, seccomp `RuntimeDefault`, all
    capabilities dropped), waits (`--timeout`, default 120 s), prints the log and deletes the Job –
    also when it fails or times out. It checks every variable mapped in the agent's configuration, in
@@ -140,11 +140,11 @@ agent reviewer: resolved ATLASSIAN_API_TOKEN from openbao (32 bytes)
 ## Working without the root token
 
 Everything above works with the root token, but the tool needs far less. `openbao setup` also
-writes the policy `grauwolf-k8-ops`, which allows exactly what the commands do and nothing else:
+writes the policy `ahornblatt-k8-ops`, which allows exactly what the commands do and nothing else:
 the JWT auth method and its configuration (`sys/auth/jwt`, `auth/jwt/config`), the KV mount
 (`sys/mounts/kv`), the policies and roles `agent-*` (and reading its own policy), the secrets below
 `kv/data/agents/*` and `kv/metadata/agents/*`, and the few reads of `doctor` (`sys/health`,
-`sys/capabilities-self`, `auth/token/lookup-self`, the legacy role `grauwolf-agents`). There is no
+`sys/capabilities-self`, `auth/token/lookup-self`, the legacy role `ahornblatt-agents`). There is no
 `sys/*` wildcard, no access to other secrets and no right to create tokens. The paths follow
 `--jwt-mount` and `--kv-mount`.
 
@@ -153,14 +153,14 @@ restricted token, and work with that from then on:
 
 ```console
 $ export OPENBAO_TOKEN=<root token>
-$ grauwolf-k8-ops openbao setup
+$ ahornblatt-k8-ops openbao setup
 ...
-OpenBao policy grauwolf-k8-ops (what this tool needs, for `openbao token`): created
-$ export OPENBAO_TOKEN=$(grauwolf-k8-ops openbao token --ttl 8h)
-token with the policy grauwolf-k8-ops, valid for 8h; use it with `export OPENBAO_TOKEN=...` or --token-file
-$ grauwolf-k8-ops doctor
+OpenBao policy ahornblatt-k8-ops (what this tool needs, for `openbao token`): created
+$ export OPENBAO_TOKEN=$(ahornblatt-k8-ops openbao token --ttl 8h)
+token with the policy ahornblatt-k8-ops, valid for 8h; use it with `export OPENBAO_TOKEN=...` or --token-file
+$ ahornblatt-k8-ops doctor
 ...
-  ok    OpenBao token policy: the token has the policy grauwolf-k8-ops
+  ok    OpenBao token policy: the token has the policy ahornblatt-k8-ops
 ```
 
 `openbao token [--ttl <duration>] [--renewable]` (default `--ttl 8h`) creates a token that has only
@@ -168,46 +168,46 @@ that policy (not even `default`) and prints it on stdout, nothing else, so a com
 captures it; the note goes to stderr. It needs a token that may create tokens (root or an admin
 token) and the policy to exist (`openbao setup`). The token has no parent when the token in use
 may create such tokens (root), so it outlives it; otherwise it is a child of it. `doctor` warns
-`working with the root token` (next step: create a restricted one with `grauwolf-k8-ops openbao
+`working with the root token` (next step: create a restricted one with `ahornblatt-k8-ops openbao
 token`) while the token in use has the policy `root`, and says `ok` for a token with the policy
-`grauwolf-k8-ops`. If the tool's needs change in a later version, run `openbao setup` again with
+`ahornblatt-k8-ops`. If the tool's needs change in a later version, run `openbao setup` again with
 the root token: it updates the policy (the restricted token cannot write it).
 
 ## Running an agent
 
 `agent deploy` takes an agent that has an identity (`agent add`) to a running service
-([ADR-0121](../adr/0121-grauwolf-k8-ops-agent-deploy.md)). The example is
+([ADR-0121](../adr/0121-ahornblatt-k8-ops-agent-deploy.md)). The example is
 [`01-hello.json`](examples/01-hello.json), an agent that talks to an Ollama server in the cluster:
 
 ```console
-$ grauwolf-k8-ops agent deploy reviewer --image registry.example.com/grauwolf:1.0 \
+$ ahornblatt-k8-ops agent deploy reviewer --image registry.example.com/ahornblatt:1.0 \
     --spec examples/01-hello.json --env OLLAMA_HOST=http://ollama.ollama.svc:11434 \
     --host reviewer.example.com
-agent reviewer (namespace reviewer): image registry.example.com/grauwolf:1.0, grauwolf spec serve examples/01-hello.json
-server token kv/agents/reviewer/server-token: created (read it with `grauwolf-k8-ops secret get reviewer server-token --reveal`)
-ConfigMap reviewer/grauwolf-config (GRAUWOLF_SERVER_TOKEN -> the server token): updated
-ConfigMap reviewer/grauwolf-callers (no callers yet): created
-ConfigMap reviewer/grauwolf-agent (1 file(s), 1 KiB): created
+agent reviewer (namespace reviewer): image registry.example.com/ahornblatt:1.0, ahornblatt spec serve examples/01-hello.json
+server token kv/agents/reviewer/server-token: created (read it with `ahornblatt-k8-ops secret get reviewer server-token --reveal`)
+ConfigMap reviewer/ahornblatt-config (AHORNBLATT_SERVER_TOKEN -> the server token): updated
+ConfigMap reviewer/ahornblatt-callers (no callers yet): created
+ConfigMap reviewer/ahornblatt-agent (1 file(s), 1 KiB): created
 Deployment reviewer/reviewer: created
 Service reviewer/reviewer (ports 8080, 8443 mTLS): created
 Ingress reviewer/reviewer (host reviewer.example.com): created
-NetworkPolicy reviewer/grauwolf-mtls-callers (port 8443 from nobody; port 8080 from anywhere): created
+NetworkPolicy reviewer/ahornblatt-mtls-callers (port 8443 from nobody; port 8080 from anywhere): created
 waiting for the rollout and /health (at most 300 s)
 agent reviewer: ready, /health answers ok
 endpoint http://reviewer.reviewer.svc:8080
 mTLS endpoint https://reviewer.reviewer.svc:8443
 host reviewer.example.com
-$ grauwolf-k8-ops agent status reviewer
+$ ahornblatt-k8-ops agent status reviewer
 agent reviewer (namespace reviewer): deployed, ready
 pod reviewer-7d9f-x1: Running, ready, 0 restart(s)
-image registry.example.com/grauwolf:1.0
+image registry.example.com/ahornblatt:1.0
 endpoint http://reviewer.reviewer.svc:8080
 mTLS endpoint https://reviewer.reviewer.svc:8443
 host reviewer.example.com
 server token: exists
-$ grauwolf-k8-ops secret get reviewer server-token --reveal   # the bearer token of the service
-$ grauwolf-k8-ops agent logs reviewer --follow
-$ grauwolf-k8-ops agent undeploy reviewer
+$ ahornblatt-k8-ops secret get reviewer server-token --reveal   # the bearer token of the service
+$ ahornblatt-k8-ops agent logs reviewer --follow
+$ ahornblatt-k8-ops agent undeploy reviewer
 ```
 
 Call the service with `Authorization: Bearer <server token>`, from inside the cluster (the endpoint) or
@@ -226,28 +226,28 @@ What it makes, in the agent's namespace:
   a rollout has a short gap. The pod follows the restricted Pod Security Standard (numeric user 65532, seccomp
   `RuntimeDefault`, all capabilities dropped, no privilege escalation, no service account token),
   mounts the SPIFFE CSI volume (`SPIFFE_ENDPOINT_SOCKET`, `SPIFFE_FETCH_TIMEOUT=2m` for the start-up
-  race) and the ConfigMap `grauwolf-config` as `grauwolf.toml` (`GRAUWOLF_CREDENTIALS` points at it),
+  race) and the ConfigMap `ahornblatt-config` as `ahornblatt.toml` (`AHORNBLATT_CREDENTIALS` points at it),
   and has a startup, readiness and liveness probe on `/health`. `--cpu` and `--memory` set request
   and limit. Without them the pod gets defaults measured on an idle agent (about 0.2 millicores, 4 MiB):
   requests `cpu: 50m`, `memory: 64Mi` and the limit `memory: 256Mi`, no CPU limit. Giving only `--cpu` keeps the
   memory defaults; giving only `--memory` keeps the CPU request and has no CPU limit (the memory limit is the
   value). The init container that makes the writable folders gets the same resources.
-- **What runs.** With `--spec <file>` the image is the grauwolf CLI and the pod runs `grauwolf spec
+- **What runs.** With `--spec <file>` the image is the ahornblatt CLI and the pod runs `ahornblatt spec
   serve` on the spec and its whole agent tree (prompts, skills, sub-agents, knowledge and other
-  files), which `deploy` stores in the ConfigMap `grauwolf-agent` and mounts read-only under
+  files), which `deploy` stores in the ConfigMap `ahornblatt-agent` and mounts read-only under
   `/app/spec`, one plain file each. Without `--spec` the image is a generated service (`spec
   generate --service --dockerfile`) that contains its spec and keeps its own entry point; `--port`
   becomes its `SERVER_PORT`. The container's working directory is `/data`.
 - **Callers by SPIFFE ID** ([ADR-0109](../adr/0109-workload-identity-with-spiffe.md)). The pod always runs
-  with `GRAUWOLF_SPIFFE=1`: next to the HTTP port it has a second container port `mtls` (`--mtls-port`,
-  default 8443, `GRAUWOLF_SPIFFE_PORT`) that requires a client certificate, and
-  `GRAUWOLF_SPIFFE_PUBLIC_URL=https://<name>.<namespace>.svc:<mtls port>`, which its A2A agent card names.
-  The ConfigMap `grauwolf-callers` (made empty, `{}`, if it is missing, and never replaced by a later deploy)
-  is mounted as a **directory** at `/etc/grauwolf/callers`, and `GRAUWOLF_SPIFFE_USERS` points at
+  with `AHORNBLATT_SPIFFE=1`: next to the HTTP port it has a second container port `mtls` (`--mtls-port`,
+  default 8443, `AHORNBLATT_SPIFFE_PORT`) that requires a client certificate, and
+  `AHORNBLATT_SPIFFE_PUBLIC_URL=https://<name>.<namespace>.svc:<mtls port>`, which its A2A agent card names.
+  The ConfigMap `ahornblatt-callers` (made empty, `{}`, if it is missing, and never replaced by a later deploy)
+  is mounted as a **directory** at `/etc/ahornblatt/callers`, and `AHORNBLATT_SPIFFE_USERS` points at
   `callers.json` in it. A directory, not a `subPath` of one file, because only a directory follows an update
   of the ConfigMap, and the service reads the file again when it changes. The probes stay on the HTTP port.
   The ConfigMap is not part of the hash below: `agent allow` and `deny` take effect without a restart.
-  `deploy` also keeps the NetworkPolicy `grauwolf-mtls-callers` at the ports of this deploy; see
+  `deploy` also keeps the NetworkPolicy `ahornblatt-mtls-callers` at the ports of this deploy; see
   [Letting agents call each other](#letting-agents-call-each-other).
 - **The Service** `<name>` (ClusterIP, port `--port`, default 8080, and the port `mtls`) and, with `--host`, an
   **Ingress** for that host. It has no TLS block and no class: the cluster's defaults add them (on the
@@ -256,7 +256,7 @@ What it makes, in the agent's namespace:
   Ingress from an earlier run.
 - **Data.** `/data` is an `emptyDir` by default (lost with the pod); `--data-size 1Gi` makes it a
   PersistentVolumeClaim `<name>-data`, and a generated service then keeps its conversations there
-  (`GRAUWOLF_CONVERSATIONS_DIR`).
+  (`AHORNBLATT_CONVERSATIONS_DIR`).
 - **Writable folders (`--spec`).** The spec folder is read-only, but an agent writes into some of its
   folders. For every **relative** folder of the tree (the root spec and its sub-agents, each relative to
   its own spec) that the agent writes, `deploy` mounts a directory of the data volume at exactly that place
@@ -267,7 +267,7 @@ What it makes, in the agent's namespace:
   `files/<path>` of the data volume, so it survives a restart with `--data-size` and is an `emptyDir`
   without. An init container makes the directories before the agent starts (as the agent's user; a
   directory that kubelet makes for a `subPath` would belong to root and could not be written), with the
-  same restricted settings and the image of the agent, which needs `mkdir`; the grauwolf image has it. The
+  same restricted settings and the image of the agent, which needs `mkdir`; the ahornblatt image has it. The
   output shows a line `writable: …` per folder and `agent status` lists them. Rules:
   an **absolute** path is left as it is and must exist in the image or lie under `/data`, else `deploy`
   warns; a path that **leaves the spec folder** (`..`) is refused; a `root` without a value or `"."` is the
@@ -278,10 +278,10 @@ What it makes, in the agent's namespace:
   spec (put it in a sub folder of its own, such as `state/memory.json`).
 - **`--env NAME=VALUE`** (repeatable) sets values that are **not secret**, such as the Ollama URL. They
   are stored in the Deployment, not in a Secret, and everybody who can read the Deployment sees them.
-  A name that the agent's `grauwolf.toml` maps to OpenBao is refused; a name that is not a configuration
-  variable of grauwolf only draws a warning. Secrets keep going through `secret set --variable`.
+  A name that the agent's `ahornblatt.toml` maps to OpenBao is refused; a name that is not a configuration
+  variable of ahornblatt only draws a warning. Secrets keep going through `secret set --variable`.
 - **The server token.** The first deploy creates 32 random bytes (hex) at
-  `kv/agents/<name>/server-token` and maps `GRAUWOLF_SERVER_TOKEN` to it in `grauwolf.toml`, so the
+  `kv/agents/<name>/server-token` and maps `AHORNBLATT_SERVER_TOKEN` to it in `ahornblatt.toml`, so the
   service requires `Authorization: Bearer <token>` (`/health` stays open). A redeploy and `undeploy` keep it;
   `secret get <name> server-token --reveal` prints it.
 - **`--pull-secret <namespace>/<name>`** copies a pull secret and attaches it to the service account
@@ -309,7 +309,7 @@ folder of its own).
 
 ### From a harness file: `--harness`
 
-A [harness file](11-code-generation.md#a-project-per-harness-grauwolf-harness-generate) can hold the
+A [harness file](11-code-generation.md#a-project-per-harness-ahornblatt-harness-generate) can hold the
 settings of a generated service instead of flags ([ADR-0128](../adr/0128-harness.md)):
 
 ```json
@@ -319,18 +319,19 @@ settings of a generated service instead of flags ([ADR-0128](../adr/0128-harness
 ```
 
 ```console
-$ grauwolf harness generate harnesses/reviewer.harness.json      # build/reviewer/, build and push the image
-$ grauwolf-k8-ops agent deploy --harness harnesses/reviewer.harness.json
+$ ahornblatt harness generate harnesses/reviewer.harness.json      # build/reviewer/, build and push the image
+$ ahornblatt-k8-ops agent deploy --harness harnesses/reviewer.harness.json
 ```
 
 The agent is the harness's name in the cluster (give no name next to `--harness`; see [the name in the cluster](#the-agents-name-in-the-cluster-and-its-owner): `cluster_name`, `[harness] name_prefix`; the harness `name` without them). `replicas` (default 1) is the
 number of pods (strategy `Recreate` for one, `RollingUpdate` for more; more than one is refused with writable
 folders of the spec tree). `resources` (`cpu`, `memory`) and `data_size` take the place of `--cpu`, `--memory` and
 `--data-size`; `ingress` (`host`, `tls_issuer`, `class`) takes the place of `--host`, `--tls-issuer` and
-`--ingress-class`; `egress` (`true`, default `false`) takes the place of `--egress` (the flag next to it is refused; with the
-field `--egress-strict` and the other `--egress-*` options still apply; `--spec` is still needed). `observability` (`otel`, `otel_endpoint`, `otel_content`, `events`; all off without it) takes the place of `--otel`, `--otel-endpoint`, `--otel-content` and `--events` (see [Events in the pod log](#events-in-the-pod-log) and [Traces in Tempo](#traces-in-tempo)). `image`, `port` and `env`
+`--ingress-class`; `egress` (`true`, default `false`) takes the place of `--egress` (the flag next to it is refused; `egress_strict`
+and the `[harness]` keys of [the egress options](#the-egress-options-of-a-harness-and-a-workspace) are defaults that `--egress-strict`
+and the other `--egress-*` options override; `--spec` is still needed). `observability` (`otel`, `otel_endpoint`, `otel_content`, `events`; all off without it) takes the place of `--otel`, `--otel-endpoint`, `--otel-content` and `--events` (see [Events in the pod log](#events-in-the-pod-log) and [Traces in Tempo](#traces-in-tempo)). `image`, `port` and `env`
 take the place of `--image`, `--port` and `--env` (without `image`: `<registry>/<name>:<version>`
-with `[harness] registry` of the nearest `grauwolf.toml`; without `port`: 8080; `image` is an image reference such as `registry.example.com/reviewer:1.0`, without a URL scheme: a value starting with `https://` is refused at `/image`); the values of `env` go through the same checks.
+with `[harness] registry` of the nearest `ahornblatt.toml`; without `port`: 8080; `image` is an image reference such as `registry.example.com/reviewer:1.0`, without a URL scheme: a value starting with `https://` is refused at `/image`); the values of `env` go through the same checks.
 A flag for a setting the harness file sets is refused (`--image: the harness file sets `image`
 already; …`), so every value has one source. All other flags (`--otel`, `--egress`, …)
 work as before. The agent needs its identity first (`agent add reviewer`), as without a harness.
@@ -338,28 +339,28 @@ work as before. The agent needs its identity first (`agent add reviewer`), as wi
 ### The agent's name in the cluster and its owner
 
 Two workspaces or two projects may both have a harness called `agent`. In the cluster the agent's name is its
-identity (label `grauwolf.io/agent`, service account, SPIFFE ID, OpenBao path `agents/<name>` and role
+identity (label `ahornblatt.io/agent`, service account, SPIFFE ID, OpenBao path `agents/<name>` and role
 `agent-<name>`, callers), so by default they would be the same agent
 ([ADR-0128](../adr/0128-harness.md), addendum H12). Two settings keep them apart:
 
 - **The name.** The harness field `cluster_name` sets it. Without it the name is `name_prefix` followed by the
-  harness `name`, where `name_prefix` is `[harness] name_prefix = "acme-"` in the nearest `grauwolf.toml` (written
+  harness `name`, where `name_prefix` is `[harness] name_prefix = "acme-"` in the nearest `ahornblatt.toml` (written
   with its dash: `acme-` + `agent` is `acme-agent`; no prefix: the harness name, as before). The prefix is not applied to
   an explicit `cluster_name`. The optional harness field `namespace` sets the namespace (default: the cluster name, as
   `agent add --namespace` does). The result must be a DNS label of at most 63 characters, and the prefix must be `a-z`,
   `0-9` and `-`, starting with a letter. Only the name *in the cluster* changes: the project folder `build/<name>/`,
   the image (`<registry>/<name>:<version>`) and the Dockerfile keep the harness `name`. `agent add`, `agent deploy`,
   the studio's Deploy, the `k8s/` folder and its README all use the same name.
-- **The owner.** `agent add` and every deploy write the annotation `grauwolf.io/owner` on the agent's namespace:
+- **The owner.** `agent add` and every deploy write the annotation `ahornblatt.io/owner` on the agent's namespace:
   the project repository (normalized, `github.com/<owner>/<repo>`) and the harness file's path, e.g.
   `github.com/acme/agents#harnesses/agent.harness.json`. From the command line the repository is the `origin` of the
   project folder `build/<name>`, else of the git checkout that holds the harness file, and the path is relative to the
-  folder of the nearest `grauwolf.toml` (else the top of the checkout); without a known repository the caller has no
+  folder of the nearest `ahornblatt.toml` (else the top of the checkout); without a known repository the caller has no
   owner. In the studio the owner is the workspace's project repository and the path relative to the workspace.
 
 ```console
-$ grauwolf-k8-ops agent add --harness harnesses/agent.harness.json    # name, namespace and owner from the harness
-$ grauwolf-k8-ops agent add reviewer --owner github.com/acme/agents#harnesses/reviewer.harness.json
+$ ahornblatt-k8-ops agent add --harness harnesses/agent.harness.json    # name, namespace and owner from the harness
+$ ahornblatt-k8-ops agent add reviewer --owner github.com/acme/agents#harnesses/reviewer.harness.json
 ```
 
 What `agent add`, `agent deploy` and the studio's Deploy do, before they write anything:
@@ -369,7 +370,7 @@ What `agent add`, `agent deploy` and the studio's Deploy do, before they write a
 | has no owner | has one | marked with it (this is how agents made before H12 get their mark) |
 | has no owner | has none | nothing to write |
 | has the same owner | – | fine |
-| has another owner | – | refused: `agent agent belongs to github.com/other/x#h.json (annotation grauwolf.io/owner on namespace agent); this is github.com/acme/agents#harnesses/agent.harness.json: pass --adopt to take agent agent over` |
+| has another owner | – | refused: `agent agent belongs to github.com/other/x#h.json (annotation ahornblatt.io/owner on namespace agent); this is github.com/acme/agents#harnesses/agent.harness.json: pass --adopt to take agent agent over` |
 | has an owner | has none | refused as well, and `--adopt` cannot help: give the caller an owner (a harness in a project with a repository, or `agent add --owner`) |
 
 `--adopt` (`agent add`, `agent deploy`) replaces the owner of an agent you take over; its identity, secrets and callers
@@ -387,56 +388,56 @@ not to the cluster and not to OpenBao. The report goes to stderr; if the server 
 a note says that `agent deploy` or `agent add` creates it.
 
 ```console
-$ grauwolf-k8-ops agent deploy --harness harnesses/reviewer.harness.json --render > reviewer.yaml
+$ ahornblatt-k8-ops agent deploy --harness harnesses/reviewer.harness.json --render > reviewer.yaml
 $ kubectl apply -f reviewer.yaml
 ```
 
-The objects are the ones a deploy applies, in its order: the ConfigMaps `grauwolf-config` (with the
-server token only *referenced* in `grauwolf.toml`), `grauwolf-callers` and, with `--spec`,
-`grauwolf-agent`, the PVC with `--data-size`, the Deployment, the Service, the Ingress with a host and the
-NetworkPolicies `grauwolf-mtls-callers` and, with `--egress`, `grauwolf-egress`. No Secret is ever rendered.
-`grauwolf-callers` appears only if the ConfigMap does not exist yet: `agent allow` owns it, so a deploy
+The objects are the ones a deploy applies, in its order: the ConfigMaps `ahornblatt-config` (with the
+server token only *referenced* in `ahornblatt.toml`), `ahornblatt-callers` and, with `--spec`,
+`ahornblatt-agent`, the PVC with `--data-size`, the Deployment, the Service, the Ingress with a host and the
+NetworkPolicies `ahornblatt-mtls-callers` and, with `--egress`, `ahornblatt-egress`. No Secret is ever rendered.
+`ahornblatt-callers` appears only if the ConfigMap does not exist yet: `agent allow` owns it, so a deploy
 (and `kubectl apply` of the output) never replaces existing callers. The namespace, the OpenBao role and
 the SPIFFE registration are made once by `agent add`, which `--render` does not replace. The order of
 keys is fixed, so the output can be committed and compared.
 
-### The folder grauwolf studio writes after a build
+### The folder ahornblatt studio writes after a build
 
-After a successful *Build & push* grauwolf studio ([chapter 16](16-grauwolf-studio.md)) writes the same objects
+After a successful *Build & push* ahornblatt studio ([chapter 16](16-ahornblatt-studio.md)) writes the same objects
 as `--render` into the project as `build/<name>/k8s/`, with the image pinned by its digest (`repository@sha256:…`),
 and publishes the folder with the project. Apply it from the project folder, by hand or with a GitOps tool:
 
 ```console
-$ grauwolf-k8-ops agent add reviewer     # once: namespace, service account, OpenBao role, server token
+$ ahornblatt-k8-ops agent add reviewer     # once: namespace, service account, OpenBao role, server token
 $ kubectl apply -f k8s/
 ```
 
 `agent add` comes first because the folder contains no Namespace and no secret. A new build of the same tag has
 a new digest, so applying the folder again rolls the Deployment out. If the agent was not prepared when the studio
 wrote the folder, the README says it used defaults (namespace = the name, the default configuration): build again
-after `agent add`. `grauwolf-callers` is left out of the folder when it already existed in the cluster.
+after `agent add`. `ahornblatt-callers` is left out of the folder when it already existed in the cluster.
 
 Instead of `kubectl apply` the studio's **Deploy** button applies the same objects itself and follows the rollout in
 its KUBERNETES tab (chapter 16). It applies exactly what `agent deploy` applies (the callers ConfigMap only if
 missing, a hand-edited NetworkPolicy put back) and refuses an agent that `agent add` has not prepared, naming that
-command. The same tab lists, per agent, who may call it (the entries of `grauwolf-callers`, as `agent callers` shows them).
+command. The same tab lists, per agent, who may call it (the entries of `ahornblatt-callers`, as `agent callers` shows them).
 
 ### Calling another harness: `harness:<name>`
 
-An `agent_tools` entry `{ "url": "harness:billing" }` in a spec of this harness calls the harness named `billing` of the same workspace (the `*.harness.json` files below the folder of the nearest `grauwolf.toml`). `grauwolf harness generate` writes the resolved entry into the project: `https://<cluster name>.<namespace>.svc:8443` of the target (H12 identity, so `[harness] name_prefix`, `cluster_name` and `namespace` count; 8443 is the mTLS port every agent deployment uses) and `auth.spiffe` with the target's `/ns/<namespace>/sa/<cluster name>`, completed at start with the trust domain of the caller's own SVID – it is the same cluster, so no trust domain has to be configured. The egress policy of a caller with `egress: true` includes the target's Service. Deploying the caller allows the call automatically (below); see [chapter 8](08-external-tools-and-agents.md#another-harness-of-the-workspace-harnessname).
+An `agent_tools` entry `{ "url": "harness:billing" }` in a spec of this harness calls the harness named `billing` of the same workspace (the `*.harness.json` files below the folder of the nearest `ahornblatt.toml`). `ahornblatt harness generate` writes the resolved entry into the project: `https://<cluster name>.<namespace>.svc:8443` of the target (H12 identity, so `[harness] name_prefix`, `cluster_name` and `namespace` count; 8443 is the mTLS port every agent deployment uses) and `auth.spiffe` with the target's `/ns/<namespace>/sa/<cluster name>`, completed at start with the trust domain of the caller's own SVID – it is the same cluster, so no trust domain has to be configured. The egress policy of a caller with `egress: true` includes the target's Service. Deploying the caller allows the call automatically (below); see [chapter 8](08-external-tools-and-agents.md#another-harness-of-the-workspace-harnessname).
 
-**Automatic call grants (ADR-0128 H13).** `agent deploy --harness` admits the caller at every `harness:` target of its spec tree (the root and its local sub-agents) once the caller's own objects are applied: the target's `grauwolf-callers` gets the caller's SPIFFE ID (user: the caller's name) and its NetworkPolicy `grauwolf-mtls-callers` the caller's namespace – exactly what `agent allow` does. The deploy prints one line per target:
+**Automatic call grants (ADR-0128 H13).** `agent deploy --harness` admits the caller at every `harness:` target of its spec tree (the root and its local sub-agents) once the caller's own objects are applied: the target's `ahornblatt-callers` gets the caller's SPIFFE ID (user: the caller's name) and its NetworkPolicy `ahornblatt-mtls-callers` the caller's namespace – exactly what `agent allow` does. The deploy prints one line per target:
 
 ```
 call grants of agent caller (harness: references):
-  granted: billing allows spiffe://example.org/ns/caller/sa/caller as user caller (ConfigMap billing/grauwolf-callers: created; NetworkPolicy billing/grauwolf-mtls-callers: created)
+  granted: billing allows spiffe://example.org/ns/caller/sa/caller as user caller (ConfigMap billing/ahornblatt-callers: created; NetworkPolicy billing/ahornblatt-mtls-callers: created)
   not granted: tax belongs to github.com/other/agents#tax.harness.json
   pending: shipping is not prepared yet
 ```
 
 - *Owner.* The target's namespace must carry the same project repository as the caller (the part of the owner before `#`); a target without an owner is granted and the line says so. A target of another owner is never changed (`--adopt` does not apply to other agents).
 - *Pending.* A target that is not prepared yet is not touched. When it is prepared (`agent add --harness`, the studio's Prepare) or deployed, it admits every prepared harness of the workspace that references it (the same lines are printed).
-- *Withdrawn.* Remove the `harness:` entry and deploy the caller again: the grants it made automatically at targets of the same owner are removed (`withdrawn: …`). Automatic entries carry the annotation `grauwolf.io/granted-by` on the target's `grauwolf-callers` (`agent callers` shows `granted automatically by harness <path>`); entries made with `agent allow` are never withdrawn, and `agent allow` of an automatic entry turns it into one of them.
+- *Withdrawn.* Remove the `harness:` entry and deploy the caller again: the grants it made automatically at targets of the same owner are removed (`withdrawn: …`). Automatic entries carry the annotation `ahornblatt.io/granted-by` on the target's `ahornblatt-callers` (`agent callers` shows `granted automatically by harness <path>`); entries made with `agent allow` are never withdrawn, and `agent allow` of an automatic entry turns it into one of them.
 - A failing grant is reported on stderr and does not undo the deploy.
 
 
@@ -448,41 +449,43 @@ generated project from your git repository and pushes the image to your registry
 available in the studio; this command works without it.
 
 ```console
-$ grauwolf harness generate harnesses/reviewer.harness.json      # build/reviewer/
+$ ahornblatt harness generate harnesses/reviewer.harness.json      # build/reviewer/
 $ git add build/reviewer && git commit -m "Generate reviewer" && git push
-$ printf '%s' "$GHCR_TOKEN" | grauwolf-k8-ops build secret registry ghcr --server ghcr.io --username arek
-$ grauwolf-k8-ops agent build --harness harnesses/reviewer.harness.json --registry-secret ghcr
+$ printf '%s' "$GHCR_TOKEN" | ahornblatt-k8-ops build secret registry ghcr --server ghcr.io --username arek
+$ ahornblatt-k8-ops agent build --harness harnesses/reviewer.harness.json --registry-secret ghcr
 ...                                                               # Kaniko's log, line by line
 built and pushed ghcr.io/arek/reviewer:0.1.0
-$ grauwolf-k8-ops agent deploy --harness harnesses/reviewer.harness.json
+$ ahornblatt-k8-ops agent deploy --harness harnesses/reviewer.harness.json
 ```
 
 The project folder is `build/<name>` of the working directory (`--project <dir>` names another one).
 It must be committed and pushed: the build clones that commit, so the command refuses a folder with
 uncommitted changes, a commit that is not on the remote, and a remote a cluster cannot clone. The image
 pushed is the harness's `image`, else `<registry>/<name>:<version>` with `[harness] registry` of the
-nearest `grauwolf.toml`; with neither there is nothing to push and the command says so. The Job
-runs in the namespace `grauwolf-builds` (`--namespace`), which the command creates (not at the restricted
+nearest `ahornblatt.toml`; with neither there is nothing to push and the command says so. The Job
+runs in the namespace `ahornblatt-builds` (`--namespace`), which the command creates (not at the restricted
 Pod Security level: Kaniko runs as root), with the Kaniko image of `--kaniko-image`; it is deleted when it
 ends and gives up after `--timeout` seconds (default 1800). Exit code 0 when the image is pushed, 1 when
 Kaniko failed or the time was up.
 
 The builder image that the generated `Dockerfile` starts `FROM` is
-`ghcr.io/agentsw0rk/grauwolf-builder:<version>` unless `grauwolf.toml` names another one, for example
+`ghcr.io/agentsw0rk/ahornblatt-builder:<version>` unless `ahornblatt.toml` names another one, for example
 one you built into your own registry:
 
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/grauwolf-builder:0.1.4"
+builder_image = "registry.example.com/ahornblatt-builder:0.1.4"
 ```
 
-`grauwolf harness generate` and the studio's generate both read it. `registry` and `builder_image` are
+`ahornblatt harness generate` and the studio's generate both read it. `registry` and `builder_image` are
 image references without a URL scheme: `registry = "https://registry.example.com"` is refused with
 `<file>: [harness] registry has no scheme: write registry.example.com without https://`.
 `[harness] name_prefix = "acme-"` is the third key of the section: it goes in front of every harness name to give the agent's name in the cluster ([above](#the-agents-name-in-the-cluster-and-its-owner)); it is not an image reference and has no effect on the image.
 
 **`[harness] ollama_host`** is the fourth key: the address of the Ollama server as the cluster reaches it, a URL such as `http://ollama.ollama.svc:11434` or `http://192.168.178.10:11434` (it keeps its scheme, unlike the image keys; no path; not `localhost`, `127.*` or `::1` – inside a pod that is the pod itself, so `<file>: [harness] ollama_host 'http://localhost:11434' …` is an error). A harness whose spec tree (the root spec and its local sub-agents) uses the `ollama` provider, for a model or for embeddings, gets it as `OLLAMA_HOST` in the pod's environment when `agent deploy --harness` or the studio renders it, and the egress policy of such a harness allows that address. Your own `OLLAMA_HOST` in the harness's `env` always wins (an empty one is refused); the harness file is not rewritten, so changing the default changes every such harness with its next deploy. Without a value anywhere, `agent deploy --harness` prints `the spec uses Ollama but OLLAMA_HOST is not set for the cluster: the agent would reach localhost inside its pod` on stderr; the deploy goes on.
+
+**`[harness] egress_cluster_cidr`, `egress_dns_namespace` and `egress_dns_selector`** describe the cluster for the egress policy ([below](#the-egress-options-of-a-harness-and-a-workspace)): the pod and service ranges as a list of CIDR ranges (`["10.42.0.0/16", "10.43.0.0/16"]`, the k3s ranges without it), the namespace of the DNS pods (`kube-system`) and their label as `key=value` (`k8s-app=kube-dns`). An invalid value is an error naming the file and the key (`[harness] egress_cluster_cidr '10.0.0.0' must be a CIDR range …`).
 
 Credentials are Secrets of the build namespace, made by `build secret` and named with `--registry-secret`
 and `--git-secret` (a Secret that does not exist is an error naming it):
@@ -498,16 +501,16 @@ command again with a new token to replace it (`created`, `updated` or `unchanged
 `agent deploy --events` writes every event of the agent's runs as one JSON line to stderr, so the events
 are in the pod log, where a log collector (Loki, for example) picks them up. It is the cluster side of
 `--events` of `spec serve` ([chapter 9](09-operations.md#events-as-json-lines)): with `--spec` the pod runs
-`grauwolf spec serve … --events`; for an image without `--spec` the generated service gets
-`GRAUWOLF_EVENTS=1` ([chapter 11](11-code-generation.md#as-an-http-service---service)), which also covers its
+`ahornblatt spec serve … --events`; for an image without `--spec` the generated service gets
+`AHORNBLATT_EVENTS=1` ([chapter 11](11-code-generation.md#as-an-http-service---service)), which also covers its
 sub-agents. Events carry the input and the output of the agent, prompts and tool arguments: they may
 contain personal data, and the pod log is no place for secrets.
 
 ```console
-$ grauwolf-k8-ops agent deploy reviewer --image registry.example.com/grauwolf:1.0 --events
+$ ahornblatt-k8-ops agent deploy reviewer --image registry.example.com/ahornblatt:1.0 --events
 …
 events: on, JSON lines on stderr (the pod log)
-$ grauwolf-k8-ops agent logs reviewer --events-only | jq -c '{event, path}'
+$ ahornblatt-k8-ops agent logs reviewer --events-only | jq -c '{event, path}'
 {"event":"agent_starting","path":null}
 …
 ```
@@ -515,12 +518,12 @@ $ grauwolf-k8-ops agent logs reviewer --events-only | jq -c '{event, path}'
 - **Like every other option, it is on only while it is given.** A deploy without `--events` removes the flag
   or the variable again; the setting is part of the pod template, so the pod restarts exactly when you
   turn it on or off.
-- **`--env GRAUWOLF_EVENTS=…`** is refused together with `--events`; without `--events` it passes like any
+- **`--env AHORNBLATT_EVENTS=…`** is refused together with `--events`; without `--events` it passes like any
   other `--env`.
 - **`agent logs --events-only`** prints only the lines that are JSON events (they start with
   `{"event":`), without the other log lines; `agent logs` itself is unchanged.
 - **`agent status`** shows `events: on` or `events: off`; `status --json` has `events` (`true`/`false`).
-- Images built with an older grauwolf do not know `GRAUWOLF_EVENTS` and ignore it; build the image again.
+- Images built with an older ahornblatt do not know `AHORNBLATT_EVENTS` and ignore it; build the image again.
 
 ### Traces in Tempo
 
@@ -536,35 +539,35 @@ With `--otel` the pod exports its traces ([chapter 9](09-operations.md#opentelem
 OTLP/HTTP. That is how you see in a Grafana Tempo which agent called which, and who the caller was:
 
 ```console
-$ grauwolf-k8-ops agent deploy reviewer --image registry.example.com/grauwolf:1.0 \
+$ ahornblatt-k8-ops agent deploy reviewer --image registry.example.com/ahornblatt:1.0 \
     --spec examples/01-hello.json --otel
-agent reviewer (namespace reviewer): image registry.example.com/grauwolf:1.0, grauwolf spec serve examples/01-hello.json
+agent reviewer (namespace reviewer): image registry.example.com/ahornblatt:1.0, ahornblatt spec serve examples/01-hello.json
 tracing: on, OTLP/HTTP to http://lgtm.lgtm.svc:4318
 …
-$ grauwolf-k8-ops agent status reviewer
+$ ahornblatt-k8-ops agent status reviewer
 …
 tracing: on (http://lgtm.lgtm.svc:4318)
 ```
 
 | Option | Meaning |
 |---|---|
-| `--otel` | The pod runs `grauwolf spec serve … --otel` with `OTEL_EXPORTER_OTLP_ENDPOINT=<endpoint>` and `OTEL_SERVICE_NAME=<agent name>`. For an image without `--spec`, the service gets `GRAUWOLF_OTEL=1` in its environment instead of the flag. |
+| `--otel` | The pod runs `ahornblatt spec serve … --otel` with `OTEL_EXPORTER_OTLP_ENDPOINT=<endpoint>` and `OTEL_SERVICE_NAME=<agent name>`. For an image without `--spec`, the service gets `AHORNBLATT_OTEL=1` in its environment instead of the flag. |
 | `--otel-endpoint <url>` | The OTLP/HTTP base URL of the collector; the SDK adds `/v1/traces`. Default `http://lgtm.lgtm.svc:4318`: the port `otel-http` of a Service `lgtm` in the namespace `lgtm`, as a Grafana LGTM stack (Loki, Grafana, Tempo, Mimir) is often installed. Pass your own URL when the collector is somewhere else; `--help` shows the default. |
-| `--otel-content` | Also record prompts, answers and tool arguments and results in the spans (an image: `GRAUWOLF_OTEL_CONTENT=1`). They may contain personal data. |
+| `--otel-content` | Also record prompts, answers and tool arguments and results in the spans (an image: `AHORNBLATT_OTEL_CONTENT=1`). They may contain personal data. |
 
 - **Like every other option, tracing is on only while it is given.** A deploy without `--otel` removes the
   flag and both variables again. The settings are part of the pod template, so the pod restarts exactly
   when you turn tracing on or off or change the endpoint or `--otel-content`, and not on a repeat.
 - **`--env` and the reserved variables.** With `--otel`, `--env OTEL_EXPORTER_OTLP_ENDPOINT=…`, `--env
-  OTEL_SERVICE_NAME=…`, `--env GRAUWOLF_OTEL=…` and `--env GRAUWOLF_OTEL_CONTENT=…` are refused (use
+  OTEL_SERVICE_NAME=…`, `--env AHORNBLATT_OTEL=…` and `--env AHORNBLATT_OTEL_CONTENT=…` are refused (use
   `--otel-endpoint`; the service name is the agent's name). Without
   `--otel` they pass like any other `--env`, and `OTEL_EXPORTER_OTLP_HEADERS` always does: it is stored in
   the Deployment like every `--env` value, so it is no place for a secret.
 - **An image without `--spec`** works too: a generated service (`spec generate --service`) has no flags,
-  so `--otel` sets `GRAUWOLF_OTEL=1` (and with `--otel-content` `GRAUWOLF_OTEL_CONTENT=1`) in its
+  so `--otel` sets `AHORNBLATT_OTEL=1` (and with `--otel-content` `AHORNBLATT_OTEL_CONTENT=1`) in its
   environment ([chapter 11](11-code-generation.md#as-an-http-service---service)). Images built with an
-  older grauwolf do not know the variable and ignore it, so they export nothing; build the image again.
-- **The network.** The NetworkPolicy `grauwolf-mtls-callers` only restricts *ingress* (its `policyTypes` is
+  older ahornblatt do not know the variable and ignore it, so they export nothing; build the image again.
+- **The network.** The NetworkPolicy `ahornblatt-mtls-callers` only restricts *ingress* (its `policyTypes` is
   `Ingress`), so the pod's way out to the collector is not touched by it. If your cluster has a default
   deny of egress of its own, allow the collector's port there.
 - **`status`** shows `tracing: on (<endpoint>)` (with `, with contents` if `--otel-content` is on) or
@@ -576,14 +579,14 @@ tracing: on (http://lgtm.lgtm.svc:4318)
 **What you see in Tempo.** Each request to the agent is a trace with the span `invoke_agent reviewer`
 (the service is the agent's name), below it `node …`, `chat <model>` and `execute_tool …` spans. When
 another agent called over SPIFFE ([next section](#letting-agents-call-each-other)), the `invoke_agent`
-span has the attribute `grauwolf.caller` with the caller's SPIFFE ID. In Grafana's Explore with the
+span has the attribute `ahornblatt.caller` with the caller's SPIFFE ID. In Grafana's Explore with the
 Tempo data source, TraceQL finds those calls:
 
 ```
-{ span.grauwolf.caller = "spiffe://agentswork.de/ns/coordinator/sa/coordinator" }
+{ span.ahornblatt.caller = "spiffe://agentswork.de/ns/coordinator/sa/coordinator" }
 ```
 
-Without a filter, `{ resource.service.name = "reviewer" && span.grauwolf.caller != nil }` lists every
+Without a filter, `{ resource.service.name = "reviewer" && span.ahornblatt.caller != nil }` lists every
 call that came from another agent.
 
 **One trace from caller to callee.** A call from one agent to another is one trace, not two: the
@@ -598,7 +601,7 @@ reach from one to the other:
 { resource.service.name = "coordinator" } >> { resource.service.name = "reviewer" }
 ```
 
-`grauwolf.caller` is still on `invoke_agent reviewer`, so the search above works as before. An agent
+`ahornblatt.caller` is still on `invoke_agent reviewer`, so the search above works as before. An agent
 without `--otel` neither sends nor continues a trace; its callees then start traces of their own.
 
 ## Limiting what an agent may reach (egress)
@@ -607,12 +610,12 @@ A harness switches the policy on with `egress: true`: `agent deploy --harness` t
 field is refused), and the studio's Deploy and `build/<name>/k8s/` include the policy. Without the field nothing changes.
 
 Everything an agent may reach follows from its spec: the model hosts, the MCP servers and remote
-agents, the `fetch` hosts, Jira, git, OpenBao. `grauwolf spec egress` lists these destinations, and
-`agent deploy --egress` turns them into a NetworkPolicy `grauwolf-egress`, so that a `fetch` to a
+agents, the `fetch` hosts, Jira, git, OpenBao. `ahornblatt spec egress` lists these destinations, and
+`agent deploy --egress` turns them into a NetworkPolicy `ahornblatt-egress`, so that a `fetch` to a
 host that is not in the spec, or a direct connection attempt, is blocked by the cluster.
 
 ```sh
-grauwolf spec egress reviewer.json
+ahornblatt spec egress reviewer.json
 ```
 
 ```text
@@ -641,7 +644,7 @@ spec file for a sub-agent), `phase` and `from_env`; `spec generate --dockerfile`
 
 With `agent deploy --egress` (needs `--spec`), `deploy` resolves `from_env` with what it knows: the
 `--env` values, the OpenBao address of the agent's configuration and the `--otel-endpoint`. It then
-writes the NetworkPolicy `grauwolf-egress` for the agent's pods:
+writes the NetworkPolicy `ahornblatt-egress` for the agent's pods:
 
 | Destination | Rule |
 |---|---|
@@ -659,6 +662,22 @@ to every address outside the cluster's pod and service ranges (`--cluster-cidr`,
 With `--egress-strict` they are left out and **blocked**; deploy says which. Matching names needs a
 policy engine that knows FQDNs or an egress gateway.
 
+### The egress options of a harness and a workspace
+
+Where each option lives:
+
+| Option | Harness file | `ahornblatt.toml` `[harness]` | Flag of `agent deploy` |
+|---|---|---|---|
+| Egress on | `"egress": true` | | `--egress` (refused next to the file) |
+| Strict | `"egress_strict": true` (needs `egress`) | | `--egress-strict` |
+| Cluster ranges | | `egress_cluster_cidr = ["10.0.0.0/8"]` | `--cluster-cidr` (repeatable) |
+| DNS pods | | `egress_dns_namespace`, `egress_dns_selector` | `--egress-dns-namespace`, `--egress-dns-selector` |
+
+Strict belongs to the harness (one agent may be allowed to talk to a SaaS, another not), the ranges and the DNS pods to the
+cluster, so to the workspace. The file and the keys are defaults; a flag overrides them, and the ahornblatt studio's Deploy uses
+the same defaults, so a studio deploy and `agent deploy --harness` render the same NetworkPolicy `ahornblatt-egress`.
+Older tools reject a harness file with `egress_strict` (`unknown field`); they ignore the `[harness]` keys and use the k3s defaults.
+
 More limits:
 
 - **Ports of external `fetch` hosts.** The list and the policy assume 443 (and 80 with `allow_http`) for
@@ -668,16 +687,16 @@ More limits:
   policy controller. On k3s, a new pod was unrestricted for a few seconds after it started, until the
   controller had applied the rules: a probe started right away reached `example.com:80` and other hosts
   the policy blocks, the same probe after 20 seconds did not. So the first seconds of a pod may not be
-  covered. This is a property of the cluster's policy controller, not of grauwolf; do not start work that
+  covered. This is a property of the cluster's policy controller, not of ahornblatt; do not start work that
   must not leave the cluster in that window.
 
 ```sh
-grauwolf-k8-ops agent deploy reviewer --image registry.example.com/grauwolf:1.0 \
+ahornblatt-k8-ops agent deploy reviewer --image registry.example.com/ahornblatt:1.0 \
   --spec reviewer.json --env OLLAMA_HOST=http://10.1.2.3:11434 --egress
 ```
 
 ```text
-NetworkPolicy reviewer/grauwolf-egress (4 destinations, 1 only port-restricted): created
+NetworkPolicy reviewer/ahornblatt-egress (4 destinations, 1 only port-restricted): created
 note: egress: peer.team port 8080 is port 9090 of its pods: the policy allows 9090
 warning: egress: 1 external destination(s) can only be restricted by port, not by name (NetworkPolicies match addresses): acme.atlassian.net:443; `--egress-strict` leaves them out
 ```
@@ -685,7 +704,7 @@ warning: egress: 1 external destination(s) can only be restricted by port, not b
 The policy is part of what `deploy` keeps in sync: a redeploy updates it, one without `--egress`
 deletes it, `agent undeploy` removes it and `agent remove` removes it with the namespace. It is not in
 the pod template, so changing it restarts nothing. It applies to the agent's pods only; the
-`grauwolf-mtls-callers` policy (who may call the agent) stays separate. A destination whose address
+`ahornblatt-mtls-callers` policy (who may call the agent) stays separate. A destination whose address
 comes from OpenBao (a mapped variable) or that no `--env` names stays unknown: `deploy` warns and no
 rule allows it. A cluster that does not enforce NetworkPolicies ignores the policy; `doctor` checks that.
 
@@ -706,17 +725,17 @@ reviewer. The agents run in the namespaces `reviewer` and `coordinator` and the 
 1. **Create both agents** (identity, namespace, OpenBao role; see the walkthrough above):
 
    ```console
-   $ grauwolf-k8-ops agent add reviewer
-   $ grauwolf-k8-ops agent add coordinator
+   $ ahornblatt-k8-ops agent add reviewer
+   $ ahornblatt-k8-ops agent add coordinator
    ```
 
 2. **Let the coordinator call the reviewer:**
 
    ```console
-   $ grauwolf-k8-ops agent allow reviewer --from coordinator
+   $ ahornblatt-k8-ops agent allow reviewer --from coordinator
    agent reviewer (namespace reviewer) allows spiffe://agentswork.de/ns/coordinator/sa/coordinator as user coordinator: created
-   ConfigMap reviewer/grauwolf-callers: created
-   NetworkPolicy reviewer/grauwolf-mtls-callers (port 8443 from namespace coordinator; port 8080 from anywhere): created
+   ConfigMap reviewer/ahornblatt-callers: created
+   NetworkPolicy reviewer/ahornblatt-mtls-callers (port 8443 from namespace coordinator; port 8080 from anywhere): created
    ```
 
 3. **Write the coordinator's spec.** The entry in `agent_tools` has the reviewer's service address on the
@@ -739,16 +758,16 @@ reviewer. The agents run in the namespaces `reviewer` and `coordinator` and the 
    [Running an agent](#running-an-agent)):
 
    ```console
-   $ grauwolf-k8-ops agent deploy reviewer --image registry.example.com/grauwolf:1.0 \
+   $ ahornblatt-k8-ops agent deploy reviewer --image registry.example.com/ahornblatt:1.0 \
        --spec examples/13-reviewer.json --env OLLAMA_HOST=http://ollama.ollama.svc:11434
-   $ grauwolf-k8-ops agent deploy coordinator --image registry.example.com/grauwolf:1.0 \
+   $ ahornblatt-k8-ops agent deploy coordinator --image registry.example.com/ahornblatt:1.0 \
        --spec examples/13-coordinator.json --env OLLAMA_HOST=http://ollama.ollama.svc:11434
    ```
 
    If the coordinator's spec did not fit (no `auth`, a wrong ID, `http://` or port 8080, or no `allow`), the
    deploy of the coordinator would print a warning for each problem, for example
    `warning: coordinator: agent_tools.reviewer (agent reviewer) calls agent reviewer, which has not allowed coordinator (…)
-   (run `grauwolf-k8-ops agent allow reviewer --from coordinator`)`; the deploy goes on.
+   (run `ahornblatt-k8-ops agent allow reviewer --from coordinator`)`; the deploy goes on.
 
 5. **Call the coordinator** from inside the cluster with its server token (`secret get coordinator
    server-token --reveal`), as in [Running an agent](#running-an-agent):
@@ -765,38 +784,38 @@ reviewer. The agents run in the namespaces `reviewer` and `coordinator` and the 
    its own conversations, memory and approvals there, and the reviewer's `agent_starting` event has the
    field `caller` with `spiffe://agentswork.de/ns/coordinator/sa/coordinator`
    ([chapter 9](09-operations.md#agents-calling-agents-with-spiffe)): in the `agent` events of
-   `/run/stream`, with `spec serve --events`, and as the attribute `grauwolf.caller` of the span
+   `/run/stream`, with `spec serve --events`, and as the attribute `ahornblatt.caller` of the span
    `invoke_agent` with OpenTelemetry. Deploy both agents with `--otel` to see the call as one trace in Tempo
-   ([Traces in Tempo](#traces-in-tempo)): `{ span.grauwolf.caller = "spiffe://agentswork.de/ns/coordinator/sa/coordinator" }`.
+   ([Traces in Tempo](#traces-in-tempo)): `{ span.ahornblatt.caller = "spiffe://agentswork.de/ns/coordinator/sa/coordinator" }`.
    `agent deploy` starts `spec serve` without `--events`, so `agent logs` does not show the events.
 
 7. **Counter-checks.** `agent deny reviewer --from coordinator` and the next call fails: with the
    NetworkPolicy enforced the connection times out, otherwise the reviewer answers `403`. A caller
-   that was never allowed gets the same. `grauwolf-k8-ops doctor` lists the callers, the policy and
+   that was never allowed gets the same. `ahornblatt-k8-ops doctor` lists the callers, the policy and
    the coordinator's calls (below).
 
 ### The commands
 
 ```console
-$ grauwolf-k8-ops agent allow reviewer --from coordinator
+$ ahornblatt-k8-ops agent allow reviewer --from coordinator
 agent reviewer (namespace reviewer) allows spiffe://agentswork.de/ns/coordinator/sa/coordinator as user coordinator: created
-ConfigMap reviewer/grauwolf-callers: created
-NetworkPolicy reviewer/grauwolf-mtls-callers (port 8443 from namespace coordinator; port 8080 from anywhere): created
-$ grauwolf-k8-ops agent callers reviewer
+ConfigMap reviewer/ahornblatt-callers: created
+NetworkPolicy reviewer/ahornblatt-mtls-callers (port 8443 from namespace coordinator; port 8080 from anywhere): created
+$ ahornblatt-k8-ops agent callers reviewer
 agent reviewer (namespace reviewer): 1 caller(s)
   spiffe://agentswork.de/ns/coordinator/sa/coordinator  user coordinator  agent coordinator  network policy: admitted
-NetworkPolicy reviewer/grauwolf-mtls-callers: matches
-$ grauwolf-k8-ops agent deny reviewer --from coordinator
+NetworkPolicy reviewer/ahornblatt-mtls-callers: matches
+$ ahornblatt-k8-ops agent deny reviewer --from coordinator
 ```
 
 - **`agent allow <target> --from <caller> [--as <user>]`** writes the caller's SPIFFE ID
   (`spiffe://<trust domain>/ns/<caller namespace>/sa/<caller>`, the trust domain comes from the SPIRE
-  server as everywhere in the tool) into the ConfigMap `grauwolf-callers` in the target's namespace, key
+  server as everywhere in the tool) into the ConfigMap `ahornblatt-callers` in the target's namespace, key
   `callers.json`: `{ "<SPIFFE ID>": "<user>" }`. The user is the caller's name unless `--as` says
   otherwise; it is the user of the calls in the target's conversations, memory and approvals. Both agents
   must exist (`agent add`). The command is repeatable and says `created`, `updated` or `unchanged`.
-- **The NetworkPolicy `grauwolf-mtls-callers`** is kept in step with the map. It selects the pods
-  labelled `grauwolf.io/agent=<target>` and has two ingress rules: the HTTP port (8080) from anywhere (the
+- **The NetworkPolicy `ahornblatt-mtls-callers`** is kept in step with the map. It selects the pods
+  labelled `ahornblatt.io/agent=<target>` and has two ingress rules: the HTTP port (8080) from anywhere (the
   Ingress, the probes, people with tokens) and the mTLS port (8443) only from the namespaces of the
   callers (`kubernetes.io/metadata.name`). With no callers there is no rule for the mTLS port at all: a
   rule without `from` would admit everybody. A policy that was changed by hand is put right by the next
@@ -805,7 +824,7 @@ $ grauwolf-k8-ops agent deny reviewer --from coordinator
   a caller that no longer exists. It is repeatable too.
 - **`agent remove <name>`** also takes the agent out of the callers and NetworkPolicies of the other agents
   that allowed it, so no entry dangles: the confirmation lists them, and the output says
-  `ConfigMap <ns>/grauwolf-callers: <name> removed from the callers of <other>`.
+  `ConfigMap <ns>/ahornblatt-callers: <name> removed from the callers of <other>`.
 - **`agent callers <target> [--json]`** lists the IDs with their users, the agent each belongs to
   (`no such agent` for a dangling entry), whether the policy admits its namespace, and whether the policy
   `matches`, `differs` from what the callers ask for, or is `missing`.
@@ -816,7 +835,7 @@ $ grauwolf-k8-ops agent deny reviewer --from coordinator
   its token only when it starts, so the new one is in use after the next restart or deploy, and callers with the old
   one are refused from then on. The token is not printed (`secret get <agent> server-token --reveal` reads it).
 - **`agent user add <agent> <user>`** gives a person a token for the agent's HTTP port (chapter 9, *User tokens*).
-  The token (`gw_` and 128 random bits) is **printed once**; the ConfigMap `grauwolf-users` keeps only its SHA-256.
+  The token (`gw_` and 128 random bits) is **printed once**; the ConfigMap `ahornblatt-users` keeps only its SHA-256.
   A user that has a token is refused: remove it first. **`agent user list <agent>`** shows names only and
   **`agent user remove <agent> <user>`** takes the user away. A running agent of a release that watches its users
   file takes the change within seconds; an agent on an older image after its next restart or deploy. `agent deploy`
@@ -833,7 +852,7 @@ another agent set up with this tool, `deploy` prints a warning, never an error, 
 - the target has not allowed this caller (`agent allow`; only for entries that carry `auth.spiffe`).
 
 `doctor` shows the same per deployed agent as the line `agent <name>: caller spec`, read from the agent's
-`grauwolf-agent` ConfigMap; an agent deployed from an image without `--spec` has no such ConfigMap, and the
+`ahornblatt-agent` ConfigMap; an agent deployed from an image without `--spec` has no such ConfigMap, and the
 line says that its calls are not checked. Further lines per agent: `callers` (the ConfigMap exists and
 parses; a warning for each entry that names an agent that no longer exists or another trust domain) and
 `NetworkPolicy` (it matches the callers). **`doctor` cannot tell whether the cluster enforces
@@ -841,13 +860,13 @@ NetworkPolicies**: the API accepts them either way, and a network plugin that ig
 reach the mTLS port (the service itself still answers `403` to a caller it does not know, and refuses a pod
 without a certificate). So it ends with the warning `NetworkPolicy enforcement`; to be sure, start a pod
 in a namespace that no agent allows and try the port, `nc -zv -w 3 <agent>.<namespace>.svc 8443` must time out,
-or run the live check: `grauwolf-k8-ops doctor --live`.
+or run the live check: `ahornblatt-k8-ops doctor --live`.
 
 **The live check (`doctor --live`).** Unlike every other `doctor` check it writes to the cluster, so it
 only runs when you ask for it. It measures what the API cannot say: for every deployed agent that has
-the `grauwolf-mtls-callers` policy it starts a short-lived pod that is not an allowed caller and tries the
-agent's mTLS port and its http port. The pod runs in the namespace `grauwolf-netpol-check` (labels
-`app.kubernetes.io/managed-by=grauwolf-k8-ops` and `grauwolf.io/component=netpol-check`, restricted Pod
+the `ahornblatt-mtls-callers` policy it starts a short-lived pod that is not an allowed caller and tries the
+agent's mTLS port and its http port. The pod runs in the namespace `ahornblatt-netpol-check` (labels
+`app.kubernetes.io/managed-by=ahornblatt-k8-ops` and `ahornblatt.io/component=netpol-check`, restricted Pod
 Security, never an agent's namespace); one Job runs `nc -z -w 3` from `busybox:1.36` (`--probe-image`
 chooses another image that has `sh` and `nc`), with a pod that passes the restricted standard (numeric
 non-root user, seccomp `RuntimeDefault`, no capabilities, no service account token) and a deadline of
@@ -869,13 +888,13 @@ refuses it.
 
 ## Acting on behalf of people
 
-`grauwolf-k8-ops identity install` runs the identity service of
+`ahornblatt-k8-ops identity install` runs the identity service of
 [ADR-0111](../adr/0111-delegation-with-transaction-tokens.md) in namespace `identity`, with its own
 SPIFFE identity and an OpenBao Transit key that signs the Txn-Tokens; `agent deploy --identity`
 connects an agent to it, `identity allow <agent>` lets an entry agent request tokens for people.
-[Chapter 14](14-acting-on-behalf-of-people.md#in-a-cluster-with-grauwolf-k8-ops) explains it, and
+[Chapter 14](14-acting-on-behalf-of-people.md#in-a-cluster-with-ahornblatt-k8-ops) explains it, and
 [`examples/delegation/`](../../examples/delegation/README.md) walks through it with Entra Local and
-`grauwolf login`. After an update of `grauwolf-k8-ops` run `openbao setup` again: its policy now
+`ahornblatt login`. After an update of `ahornblatt-k8-ops` run `openbao setup` again: its policy now
 covers the identity service.
 
 ## Changing the trust domain
@@ -888,7 +907,7 @@ starts with an empty database and a new CA, because the CA of a trust domain can
 Everything that still names the old domain and is not part of the change **stops working**.
 
 ```console
-$ grauwolf-k8-ops trust-domain set agentswork.de --consumers trust-domain-consumers.toml
+$ ahornblatt-k8-ops trust-domain set agentswork.de --consumers trust-domain-consumers.toml
 ```
 
 Without `--apply` this only prints the plan and changes nothing:
@@ -916,7 +935,7 @@ it cancels), then does these steps in this order:
    no secret value is in it. The file is created readable by its owner only.
 2. **Configuration** is rewritten as the plan showed.
 3. **The server's data is recreated**: the StatefulSet is scaled to 0 (the replica count is kept in
-   the annotation `grauwolf.io/trust-domain-replicas` meanwhile), the tool waits until its pod is
+   the annotation `ahornblatt.io/trust-domain-replicas` meanwhile), the tool waits until its pod is
    gone, deletes the PVC of the data volume, scales back and waits until it is ready.
 4. **It waits** until the bundle ConfigMap (the `k8sbundle` notifier's; name and namespace from the
    server configuration, default `spire-bundle`) has a CA with the URI SAN `spiffe://<new>`. Only
@@ -982,8 +1001,8 @@ the old domain in the cluster before you apply (`kubectl get configmaps -A -o ya
 trust domain the cluster had before that `set` (the backup's `from`).
 
 ```
-$ grauwolf-k8-ops trust-domain restore trust-domain-backup-20261114T153000Z.json
-$ grauwolf-k8-ops trust-domain restore trust-domain-backup-20261114T153000Z.json --apply
+$ ahornblatt-k8-ops trust-domain restore trust-domain-backup-20261114T153000Z.json
+$ ahornblatt-k8-ops trust-domain restore trust-domain-backup-20261114T153000Z.json --apply
 ```
 
 Options: `--apply`, `--yes`, `--backup <file>` (where the backup of the current state goes) and
@@ -1045,7 +1064,7 @@ and run `restore` again, or restart the workloads and write the roles (`openbao_
 Run `doctor`: its hints name the command that fixes the line. Typical cases: *the trust domain is
 not the same everywhere* (the SPIRE server's value is the reference; if a `trust-domain set` was interrupted, run it again to
 finish it), *an agent's role is bound to another subject* (`agent add <name>` again), *the legacy shared
-role `grauwolf-agents`* (from the example: it lets its agents read all agents' secrets; per-agent roles replace it).
+role `ahornblatt-agents`* (from the example: it lets its agents read all agents' secrets; per-agent roles replace it).
 
 A call to another agent or an MCP server with the wrong `auth.spiffe` fails like this:
 
@@ -1053,18 +1072,18 @@ A call to another agent or an MCP server with the wrong `auth.spiffe` fails like
 A2A over HTTP: TLS handshake with https://reviewer.reviewer.svc:8443/.well-known/agent-card.json failed: the server is spiffe://agentswork.de/ns/reviewer/sa/reviewer, expected spiffe://agentswork.de/ns/intruder/sa/intruder; the call was not executed
 ```
 
-Set `auth.spiffe.id` to the identity the message names (`grauwolf-k8-ops agent list` shows it).
+Set `auth.spiffe.id` to the identity the message names (`ahornblatt-k8-ops agent list` shows it).
 "no connection … (refused or given up …)" instead means the port is not reachable: the agent is not
-deployed, or a NetworkPolicy keeps the caller out (`grauwolf-k8-ops agent callers <target>`).
+deployed, or a NetworkPolicy keeps the caller out (`ahornblatt-k8-ops agent callers <target>`).
 
 ## Limits of this stage
 
 - `trust-domain restore` restores only what a backup of `trust-domain set` holds (ConfigMap data, roles); it cannot bring back the SPIRE server's old database and CA.
 - The program is not part of the container images yet.
-- `trust-domain set` and `restore` rewrite the roles of agents, not the role `grauwolf-identity` of the identity service: run `identity install` again afterwards (it binds the role to the current trust domain).
+- `trust-domain set` and `restore` rewrite the roles of agents, not the role `ahornblatt-identity` of the identity service: run `identity install` again afterwards (it binds the role to the current trust domain).
 - What an agent may use its identity for besides calling agents and MCP servers (`fetch.auth`, `git.auth`, `workload_api`) is configured in the spec ([chapter 3](03-tools.md)); `agent deploy` does not change for it, but the pod needs the SPIFFE socket as for every identity use. [`examples/test-git-server/`](../../examples/test-git-server/README.md) has a test git server to try `git.auth` on your cluster.
 - One replica only; `agent deploy` does not scale, set up autoscaling or manage TLS.
-- A repeated run compares with what the tool applied last (the annotation `grauwolf.io/applied-hash`
+- A repeated run compares with what the tool applied last (the annotation `ahornblatt.io/applied-hash`
   on each object), so it does not notice an edit made by hand to an object it manages; `doctor`
   checks the parts that matter for access (role, policy, labels).
 

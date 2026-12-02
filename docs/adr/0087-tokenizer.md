@@ -4,10 +4,10 @@
 - **Date:** 2026-11-09
 
 ## Context
-grauwolf so far knows token counts only after a request (ADR-0067). History can be compressed only by the number of messages (`on_history_longer`), and the budget applies only once the tokens are already consumed. How large a request will be is not visible beforehand.
+ahornblatt so far knows token counts only after a request (ADR-0067). History can be compressed only by the number of messages (`on_history_longer`), and the budget applies only once the tokens are already consumed. How large a request will be is not visible beforehand.
 
 ## Decision
-- **Port** `Tokenizer` in `grauwolf-prompt`: `count(text) -> u64`; `count_prompt(tokenizer, prompt)` counts all messages (text, tool calls as JSON, tool results) plus a fixed surcharge per message (4) and per attachment (1000).
+- **Port** `Tokenizer` in `ahornblatt-prompt`: `count(text) -> u64`; `count_prompt(tokenizer, prompt)` counts all messages (text, tool calls as JSON, tool results) plus a fixed surcharge per message (4) and per attachment (1000).
 - **Built in:** `EstimatingTokenizer`: one token per started 4 characters. An estimate without dependencies, precise enough for decisions of the kind "roughly this large"; exact tokenizers (e.g., for OpenAI) can be plugged in via the same port.
 - **Context:** `AgentContext::with_tokenizer(..)` (default: estimate) and `prompt_tokens()`.
 - **Compression:** condition `on_history_tokens_above { tokens }`: passes the value on when the history has more tokens; in the catalog, in the interpreter and in the generator.

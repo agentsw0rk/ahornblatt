@@ -11,19 +11,19 @@ The crates involved:
 
 | Crate | Layer | Purpose |
 |---|---|---|
-| `grauwolf-tools` | domain | Contract `Tool`/`DynTool`, `ToolRegistry`, `ToolShelf`, ports `ToolRuntime` and `ToolFactory` |
-| `grauwolf-toolbuild` | adapters | Tool code from specs → WASM module (`ToolBuilder`) |
-| `grauwolf-oci` | adapters | General OCI distribution client: registry access, credentials, image layout (section 4.10) |
-| `grauwolf-toolpkg` | adapters | Tool packages on top of it: format, pack, cache, lockfile (section 4.10) |
-| `grauwolf-sandbox` | adapters | `SandboxRuntime`: runs WASM modules in wasmtime |
-| `grauwolf-git` | adapters | Shared libgit2 adapter: transport and token auth |
-| `grauwolf-mcp`, `grauwolf-builtin-tools`, `grauwolf-tools-git`, `grauwolf-tools-web`, `grauwolf-a2a` | adapters | Tools from outside |
-| `grauwolf` (facade) | apps | puts it all together: `external`, `tools_dir`, `self_tools`, `loader` |
+| `ahornblatt-tools` | domain | Contract `Tool`/`DynTool`, `ToolRegistry`, `ToolShelf`, ports `ToolRuntime` and `ToolFactory` |
+| `ahornblatt-toolbuild` | adapters | Tool code from specs → WASM module (`ToolBuilder`) |
+| `ahornblatt-oci` | adapters | General OCI distribution client: registry access, credentials, image layout (section 4.10) |
+| `ahornblatt-toolpkg` | adapters | Tool packages on top of it: format, pack, cache, lockfile (section 4.10) |
+| `ahornblatt-sandbox` | adapters | `SandboxRuntime`: runs WASM modules in wasmtime |
+| `ahornblatt-git` | adapters | Shared libgit2 adapter: transport and token auth |
+| `ahornblatt-mcp`, `ahornblatt-builtin-tools`, `ahornblatt-tools-git`, `ahornblatt-tools-web`, `ahornblatt-a2a` | adapters | Tools from outside |
+| `ahornblatt` (facade) | apps | puts it all together: `external`, `tools_dir`, `self_tools`, `loader` |
 
 ## 4.1 The contract: `Tool` and `DynTool`
 
 A **tool** is a function that the model can call with JSON arguments and that returns text.
-`grauwolf-tools` knows two forms of it:
+`ahornblatt-tools` knows two forms of it:
 
 - **`Tool`** is typed: arguments (`Args`) and result (`Output`) are Rust types. The JSON schema
   the model gets to see is derived from `Args` via `schemars`.
@@ -49,7 +49,7 @@ pub trait DynTool: Send + Sync {
 Through a blanket implementation, every `Tool` is automatically a `DynTool`: `call_json`
 deserializes the arguments (error → `ToolError::InvalidArgs`), calls `call` and serializes
 `Output` as JSON. That is why an `f64` result yields the text `"5.0"` and a `String` result
-`"\"Hello world\""` (with quotes). The `ToolDescriptor` (from `grauwolf-prompt`) contains
+`"\"Hello world\""` (with quotes). The `ToolDescriptor` (from `ahornblatt-prompt`) contains
 `name`, `description` and `parameters` (the JSON schema).
 
 **Tools with a state.** A tool that must remember something across calls and checkpoints (the
@@ -59,7 +59,7 @@ first time). The `AgentContext` runs such a call under the storage lock and keep
 only if the call succeeds; since the storage is part of every `ContextSnapshot`, the state survives
 a resume. Without a context, `call_json` is all that is used.
 
-A complete typed tool, based on `crates/domain/grauwolf-tools/tests/registry.rs`:
+A complete typed tool, based on `crates/domain/ahornblatt-tools/tests/registry.rs`:
 
 ```rust
 struct Add;
@@ -78,12 +78,12 @@ impl Tool for Add {
 }
 ```
 
-It is shorter with the `#[tool]` macro from `grauwolf-macros` (see [Chapter 3](03-rust-api.md));
+It is shorter with the `#[tool]` macro from `ahornblatt-macros` (see [Chapter 3](03-rust-api.md));
 it generates exactly this implementation from a function and takes the description from the
 doc comment.
 
 You implement `DynTool` directly when the schema is only known at runtime – that is what
-sandbox, MCP and agent tools do. Example based on `crates/domain/grauwolf-interpreter/tests/tool_approval.rs`:
+sandbox, MCP and agent tools do. Example based on `crates/domain/ahornblatt-interpreter/tests/tool_approval.rs`:
 
 ```rust
 struct Upper;
@@ -107,7 +107,7 @@ impl DynTool for Upper {
 ### Errors are result text
 
 `ToolError` has three variants: `UnknownTool`, `InvalidArgs` and `Execution`. A tool error
-does **not** end the run. `AgentContext::execute_tool` (in `grauwolf-agents`, `context.rs`) turns
+does **not** end the run. `AgentContext::execute_tool` (in `ahornblatt-agents`, `context.rs`) turns
 every error into a result text `Error: …` and returns it to the model so that it can correct
 itself (F03.8, ADR-0027). The same applies to a tool that is not allowed in the active subgraph
 ("Error: tool 'x' is not available in this section") and to a call that an interceptor
@@ -120,7 +120,7 @@ builder; `tool(..)` takes a tool by value, `shared(..)` an already shared `Arc<d
 for example from a `ToolRuntime`:
 
 ```rust
-// based on crates/domain/grauwolf-tools/tests/registry.rs
+// based on crates/domain/ahornblatt-tools/tests/registry.rs
 let registry = ToolRegistry::builder().tool(Add).build();
 
 let result = block_on(registry.call("add", json!({ "a": 2, "b": 3 }))).unwrap();
@@ -149,8 +149,8 @@ registry with `with_shelf`, `descriptors()` and `call()` also see its tools – 
 the registry, for example in parallel branches:
 
 ```rust
-// crates/domain/grauwolf-tools/tests/registry.rs
-let shelf = grauwolf_tools::ToolShelf::default();
+// crates/domain/ahornblatt-tools/tests/registry.rs
+let shelf = ahornblatt_tools::ToolShelf::default();
 let registry = ToolRegistry::builder().build().with_shelf(shelf.clone());
 let fork = registry.clone();
 
@@ -195,7 +195,7 @@ reports `InterpreterError::MissingToolRuntime`; if the artifact for a tool is mi
 
 ## 4.4 From spec code to a WASM module: `ToolBuilder`
 
-In the user guide, tool code is a function body in the spec. `grauwolf-toolbuild` turns it into a
+In the user guide, tool code is a function body in the spec. `ahornblatt-toolbuild` turns it into a
 WASM module. This is how `ToolBuilder::build(&ToolSpec)` proceeds:
 
 ```mermaid
@@ -218,7 +218,7 @@ flowchart TD
 
 For every tool a small `cdylib` crate is created. Its `src/lib.rs` embeds the code from the spec
 in a fixed function and adds the ABI exports (abridged from `guest_source` in
-`crates/adapters/grauwolf-toolbuild/src/lib.rs`):
+`crates/adapters/ahornblatt-toolbuild/src/lib.rs`):
 
 ```rust
 use serde_json::Value;
@@ -238,7 +238,7 @@ The only dependency is `serde_json`; release profile with `opt-level = "s"` and 
 Because the spec code starts on line 6 (`CODE_FIRST_LINE`), the builder maps compiler messages
 to lines **in the tool code** (`CodeDiagnostic { level, message, line, column }`, F13.9). The
 facade turns this into `<file>:/tools/<i>/code:<line>:<column>: error: …` (`build_error` in
-`crates/apps/grauwolf-host/src/loader.rs`).
+`crates/apps/ahornblatt-host/src/loader.rs`).
 
 ### Code of graphs: `build_code` (ADR-0102)
 
@@ -255,7 +255,7 @@ macros), `type In`/`type Out`, and `fn tool(args)`, which converts the JSON, cal
 (`panic = "abort"`), which the sandbox reports like an exhausted fuel limit: as an error of the
 call, never as `false`.
 
-At run time, `grauwolf_agents::code::CodeModule` wraps a module loaded through `ToolRuntime`;
+At run time, `ahornblatt_agents::code::CodeModule` wraps a module loaded through `ToolRuntime`;
 `code_node`, `code_condition` and `code_transform` turn it into the engine functions
 (`NodeFn`, `ConditionFn`, `TransformFn`). The interpreter finds the module of a piece by the
 pointer of its code (`AgentSpec::graph_pointer`), generated code calls the same functions with
@@ -263,7 +263,7 @@ modules embedded by `include_bytes!`.
 
 ### Usage
 
-Based on the test `crates/adapters/grauwolf-toolbuild/tests/build.rs` (abridged) – build and
+Based on the test `crates/adapters/ahornblatt-toolbuild/tests/build.rs` (abridged) – build and
 run directly in the sandbox:
 
 ```rust
@@ -297,7 +297,7 @@ assert_eq!(block_on(sandboxed.call_json(json!({ "a": 2, "b": 3 }))).unwrap(), "5
 - **Cache:** artifacts live under `<cache>/artifacts/<hash>.wasm`. The key is a hash of the
   template version (`GUEST_TEMPLATE_VERSION = "abi-v1.0"`), tool name, code, argument schema and
   the output of `rustc --version`. If none of these changes, nothing is rebuilt. `cached(tool)`
-  queries the cache without building. The CLI uses `.grauwolf/tools` by default (`--cache`).
+  queries the cache without building. The CLI uses `.ahornblatt/tools` by default (`--cache`).
 - **Without a toolchain:** the key contains `rustc --version`. Where there is no `rustc` (the image
   of a generated service) the file `<cache>/toolchain` stands in for it; `export_toolchain(dir)`
   writes it (ADR-0115, section 4.12).
@@ -348,7 +348,7 @@ randomness** – by construction. Tools with capabilities (e.g. HTTP) would need
 WASI components; the `ToolRuntime` port would stay the same.
 
 A minimal module following ABI v1, written directly as WAT (the WASM text format), from
-`crates/adapters/grauwolf-sandbox/tests/abi.rs`:
+`crates/adapters/ahornblatt-sandbox/tests/abi.rs`:
 
 ```wat
 (module
@@ -361,7 +361,7 @@ A minimal module following ABI v1, written directly as WAT (the WASM text format
 
 ## 4.6 The sandbox: `SandboxRuntime`
 
-`grauwolf-sandbox` implements `ToolRuntime` with wasmtime:
+`ahornblatt-sandbox` implements `ToolRuntime` with wasmtime:
 
 - `instantiate` compiles the module and **rejects every module with imports**
   (`tool '…' imports … – tool ABI v1 allows no imports (ADR-0029)`).
@@ -372,7 +372,7 @@ A minimal module following ABI v1, written directly as WAT (the WASM text format
   model.
 
 ```rust
-// crates/adapters/grauwolf-sandbox/tests/abi.rs
+// crates/adapters/ahornblatt-sandbox/tests/abi.rs
 let runtime = SandboxRuntime::with_limits(Limits { fuel: 100_000, ..Limits::default() }).unwrap();
 let tool = runtime.instantiate(&artifact("loop", ENDLESS), descriptor("loop")).unwrap();
 
@@ -382,7 +382,7 @@ assert!(error.to_string().contains("compute budget"));
 
 **Limits of a package (ADR-0124).** `ToolRuntime::instantiate_limited(artifact, descriptor,
 &ToolLimits)` loads a tool whose package asks for limits (`memory_mib`, `fuel`, `time_ms` in
-`grauwolf-tools.json`); the default implementation ignores them, `SandboxRuntime` applies
+`ahornblatt-tools.json`); the default implementation ignores them, `SandboxRuntime` applies
 `Limits::stricter` – per limit the smaller of host and package, so a package can only lower them.
 `Limits.time` (default `None`) is a wall-clock limit per call, built on wasmtime's epoch
 interruption: the engine is created with `epoch_interruption(true)`, every store gets a deadline
@@ -390,11 +390,11 @@ interruption: the engine is created with `epoch_interruption(true)`, every store
 that advances the epoch every 5 ms and ends with the engine (`EngineWeak`). An expired deadline
 traps with `Trap::Interrupt` (`ran longer than its time limit (N ms)`). The interpreter loads package
 tools with `instantiate_limited` and `ResolvedTool.limits`; the generator emits
-`runtime.instantiate_limited(…, &grauwolf_tools::ToolLimits { … })` for package tools that have
+`runtime.instantiate_limited(…, &ahornblatt_tools::ToolLimits { … })` for package tools that have
 limits (`generate_lib_limited`) and leaves the rest of the generated code as it was.
 
 Note: the sandbox runs the call synchronously; the future is already complete when it
-is returned. `grauwolf-sandbox` has its own `rust-version` 1.97 because wasmtime requires it
+is returned. `ahornblatt-sandbox` has its own `rust-version` 1.97 because wasmtime requires it
 (the rest of the workspace stays at 1.85).
 
 ## 4.7 Tools from outside
@@ -407,7 +407,7 @@ missing, loading fails with `InterpreterError::MissingExternalTool`.
 
 ### One namespace, one table of built-in groups (ADR-0117)
 
-All tools of an agent share one namespace (ADR-0025). `grauwolf-spec-model` lists it:
+All tools of an agent share one namespace (ADR-0025). `ahornblatt-spec-model` lists it:
 `AgentSpec::tool_namespace()` returns a `ToolNamespace` with one `ToolEntry { name, origin,
 pointer }` per tool – `ToolOrigin` is `Own`, `Mcp`, `McpResource`, `Knowledge`, `Memory`,
 `Builtin`, `Skill`, `SubAgent`, `Package`, `SelfBuild` or `CodePiece`, `pointer` is the JSON pointer
@@ -420,7 +420,7 @@ external origins.
 
 Everything that asks "is this name taken" uses it: the spec checks call one rule
 (`Rules::check_tool_collisions`) that reports `DuplicateToolName { name, other_origin,
-other_pointer }` at the later declaration, `tools_of` in `grauwolf-toolpkg` takes the names of
+other_pointer }` at the later declaration, `tools_of` in `ahornblatt-toolpkg` takes the names of
 everything but the package tools from it, and so does the tools directory of `provisioning`
 (`tools_dir::taken_names`). A new tool source is a new `ToolOrigin` and one block in
 `ToolNamespace::of`.
@@ -433,14 +433,14 @@ own `group_feature` mapping, the host its `cfg`-gated builders, both exhaustive 
 `BuiltinGroup`. A new group is a row, a `BuiltinGroup` variant, an arm in the host's `build` and an
 arm in the generator's `group_feature`; the compiler finds the places.
 
-`grauwolf::provisioning` provides them (ADR-0050, ADR-0114) – for the loader, the CLI, the server
+`ahornblatt::provisioning` provides them (ADR-0050, ADR-0114) – for the loader, the CLI, the server
 and generated crates alike: `ProvisionedAgent::new(&spec, base_dir, options)` starts the MCP
 servers, indexes the knowledge, opens the memory, builds the built-in groups and the skills and
 asks the supplier for the sub-agents, and `agent.tools_for(user)` returns the resulting tools (see
 [Provisioning](03-rust-api.md#provisioning-everything-a-run-needs)). The per-kind constructors
 behind it are private building blocks of the host.
 
-**MCP** (`grauwolf-mcp`, ADR-0036/0051): `McpClient::spawn(command, args)` starts a server as a
+**MCP** (`ahornblatt-mcp`, ADR-0036/0051): `McpClient::spawn(command, args)` starts a server as a
 process (stdio), `McpClient::connect_http(url, headers)` connects via Streamable HTTP and
 `McpClient::connect_sse(url, headers)` via the older HTTP+SSE transport (ADR-0112).
 `Arc<McpClient>::tools()` returns all server tools as `DynTool`, `resource_tools(prefix)` the
@@ -448,12 +448,12 @@ two tools `<prefix>_list_resources` and `<prefix>_read_resource`. Provisioning
 takes only the tools declared in the spec; the server lives as long as its tools live.
 
 ```rust
-// based on crates/adapters/grauwolf-mcp/tests/stdio.rs
+// based on crates/adapters/ahornblatt-mcp/tests/stdio.rs
 let client = McpClient::spawn("python3", &[script.to_str().unwrap().to_owned()]).await.unwrap();
 assert_eq!(client.call_tool("upper", json!({ "text": "hello" })).await.unwrap(), "HELLO");
 ```
 
-**Built-in tools** (`grauwolf-builtin-tools`, ADR-0046): `FileTools::new(root)?.tools(names)`
+**Built-in tools** (`ahornblatt-builtin-tools`, ADR-0046): `FileTools::new(root)?.tools(names)`
 returns `read_file`, `list_directory`, `write_file`, `edit_file`, `search_files`, which only work
 below the root. `UserTools::new(io).tools(names)` returns `say_to_user` and `ask_user` via the
 `UserIo` port (`say`, `ask`); `ConsoleUserIo` uses stderr/stdin. Your own front ends (web, chat)
@@ -463,7 +463,7 @@ implement `UserIo` and pass it through with `AgentLoader::with_user_io`.
 `Arc<InterpretedAgent>::into_tool(name, description)`, a remote one via A2A with
 `Arc<A2aClient>::tool(name, description)`. Which sub-agents there are is decided by the prepared
 agent tree ([section 4.12](#412-the-prepared-agent-tree-adr-0115)); `AgentLoader` in
-`crates/apps/grauwolf-host/src/loader.rs` loads each of its nodes once; details on A2A in
+`crates/apps/ahornblatt-host/src/loader.rs` loads each of its nodes once; details on A2A in
 [Chapter 8](08-server-and-protocols.md).
 
 ## 4.8 Tools at runtime: tools directory and self-made tools
@@ -476,7 +476,7 @@ builds with the `ToolBuilder` (cache!) and instantiates in the sandbox. Unusable
 anything; they end up in `skipped` with a reason:
 
 ```rust
-// based on crates/apps/grauwolf-host/tests/tools_dir.rs (abridged)
+// based on crates/apps/ahornblatt-host/tests/tools_dir.rs (abridged)
 let tools = ToolsDir::new(&dir, ToolBuilder::new(cache), vec!["add".to_owned()]).unwrap();
 
 let loaded = tools.load().await;   // LoadedTools { tools, skipped }
@@ -514,18 +514,18 @@ sequenceDiagram
   LLM->>Ctx: x{...}  (offered from the next request on)
 ```
 
-- `CreateTool` (`crates/domain/grauwolf-interpreter/src/self_tools.rs`) checks the arguments and
+- `CreateTool` (`crates/domain/ahornblatt-interpreter/src/self_tools.rs`) checks the arguments and
   puts the factory's result on the run's `ToolShelf`. Every run gets a fresh shelf
   (`Interpreter::equip`). If the model writes the whole function `fn tool(...)` instead of just the
   body, `as_body` appends the call `tool(args)`.
-- `BuildingToolFactory` (`crates/apps/grauwolf-host/src/self_tools.rs`) is the real factory: build with
+- `BuildingToolFactory` (`crates/apps/ahornblatt-host/src/self_tools.rs`) is the real factory: build with
   `ToolBuilder` in `tokio::task::spawn_blocking`, instance in the sandbox; with `with_save_dir(dir)`
   it writes `<name>.json` and `<name>.rs` into the tools directory. So it needs a
   tokio runtime.
 - Without a factory, the interpreter rejects a spec with `self_tools` (`MissingToolFactory`).
 
 For tests without a compiler, a fake factory is enough
-(`crates/domain/grauwolf-interpreter/tests/self_tools.rs`):
+(`crates/domain/ahornblatt-interpreter/tests/self_tools.rs`):
 
 ```rust
 struct FakeFactory;
@@ -543,7 +543,7 @@ let agent = Interpreter::new(executor)
 
 The real factory reports compile errors as text with a position, e.g.
 `tool '…' does not compile:` followed by `line 1, column 14: error: …` (test `builds_working_code_and_reports_compile_errors_as_text` in
-`crates/apps/grauwolf-host/tests/self_tools.rs`). Where building is allowed (`enabled`, `self_tools` per
+`crates/apps/ahornblatt-host/tests/self_tools.rs`). Where building is allowed (`enabled`, `self_tools` per
 subgraph) is described in the [user guide, Chapter 10](../user-guide/10-self-made-tools.md).
 
 ## 4.9 Approvals: `ApprovalGate`
@@ -558,7 +558,7 @@ Some tools should only run after consent (ADR-0061). The mechanism consists of t
 3. You pass the approver (`ToolApprover`) per run in `RunExtras.approver`:
 
 ```rust
-// based on crates/domain/grauwolf-interpreter/tests/tool_approval.rs (abridged)
+// based on crates/domain/ahornblatt-interpreter/tests/tool_approval.rs (abridged)
 let approver: ToolApprover = Arc::new(move |call| {
     let decision = if call.args["text"] == "hello" {
         ToolDecision::Proceed
@@ -585,20 +585,20 @@ have no approver and therefore refuse tools that require approval.
 A tool package is a set of ready-built tools shared through an OCI registry. Three crates share
 the work, along the layer rules:
 
-- `grauwolf-tools` (domain) has the **format**: `PackageManifest` is `grauwolf-tools.json` (format
+- `ahornblatt-tools` (domain) has the **format**: `PackageManifest` is `ahornblatt-tools.json` (format
   version, name, version, `abi: 1`, per tool name, description, `args` and the file name of its
   module). `from_json` validates (`PackageError`: unknown format or ABI version, no tools, names,
   module names that are not plain file names). `ResolvedTool` is what the rest of the system gets:
   definition plus verified `ToolArtifact`.
-- `grauwolf-spec` (domain) has `tool_packages` (`ToolPackageSpec`) and the reference syntax
+- `ahornblatt-spec` (domain) has `tool_packages` (`ToolPackageSpec`) and the reference syntax
   (`OciReference::parse`). Validation never needs the network.
-- `grauwolf-oci` (adapter) is the general OCI client (registry access, credentials, image layout); `grauwolf-toolpkg` (adapter) adds the package format, cache, lockfile and resolution on top of it. `grauwolf-git` (adapter) is the shared libgit2 adapter (own smart-HTTP transport with token auth, `fetch_files`: one commit into a scratch bare repository, files read from its tree); `grauwolf-toolpkg` and `grauwolf-tools-git` build on it.
+- `ahornblatt-oci` (adapter) is the general OCI client (registry access, credentials, image layout); `ahornblatt-toolpkg` (adapter) adds the package format, cache, lockfile and resolution on top of it. `ahornblatt-git` (adapter) is the shared libgit2 adapter (own smart-HTTP transport with token auth, `fetch_files`: one commit into a scratch bare repository, files read from its tree); `ahornblatt-toolpkg` and `ahornblatt-tools-git` build on it.
 
 ```mermaid
 flowchart LR
   registry["registry<br/>manifest + blobs"]
   cache["cache<br/>packages/sha256-&lt;hex&gt;/<br/>manifest.json, blobs/&lt;hex&gt;"]
-  resolver["spec run / generate:<br/>PackageResolver::resolve<br/>lockfile grauwolf.lock"]
+  resolver["spec run / generate:<br/>PackageResolver::resolve<br/>lockfile ahornblatt.lock"]
   resolved["Vec&lt;ResolvedTool&gt;"]
   interp["Interpreter::with_package_tools"]
   gen["GenerateOptions::package_tools"]
@@ -607,7 +607,7 @@ flowchart LR
   resolved --> gen
 ```
 
-**Package as OCI artifact:** manifest with `artifactType` `application/vnd.grauwolf.tools.v1`,
+**Package as OCI artifact:** manifest with `artifactType` `application/vnd.ahornblatt.tools.v1`,
 config blob = the package JSON (`…tools.config.v1+json`), one layer per module
 (`…tools.module.v1+wasm`, annotation `org.opencontainers.image.title` = file name), optionally a
 source layer (`…tools.source.v1.tar+gzip`). OCI image manifests and (deprecated) artifact
@@ -620,19 +620,19 @@ and we need exact control over what is a trusted answer (digest checks, media ty
 plain http only for local registries). The client does `GET /v2/<repo>/manifests/<ref>` and
 `GET /v2/<repo>/blobs/<digest>`; on `401` it follows `WWW-Authenticate: Bearer realm=…,service=…,
 scope=…` to the token endpoint (anonymous or with the basic credentials of
-`GRAUWOLF_REGISTRY_AUTH` or the Docker configuration), keeps the token and retries once; a bare
+`AHORNBLATT_REGISTRY_AUTH` or the Docker configuration), keeps the token and retries once; a bare
 bearer token in the credentials is sent directly. Every manifest and blob is checked against its digest (and the
 `Docker-Content-Digest` header) before it is used.
 
 **Cache and lock:** `PackageCache` stores the manifest and the blobs under
 `<tool cache>/packages/sha256-<hex>/`, written atomically (temporary folder, rename), and verifies
 everything again on every load; a damaged entry is an error. `PackageResolver::resolve` looks up
-each `oci` reference *as written* in `grauwolf.lock`: a locked entry is fetched by digest (from the
+each `oci` reference *as written* in `ahornblatt.lock`: a locked entry is fetched by digest (from the
 cache without any request), a missing one is resolved through the registry and recorded, entries no
 longer in the spec are dropped. `with_locked(true)` turns every change into an error before any
 request. The module hashes in the lock are compared with the package on every resolve.
 
-**Wiring:** `grauwolf::packages::resolve_tools` is the one entry point (the facade has the Cargo
+**Wiring:** `ahornblatt::packages::resolve_tools` is the one entry point (the facade has the Cargo
 feature `packages`). `AgentLoader` calls it once per load, `spec build` and `spec generate` call it
 in the CLI. The interpreter instantiates the tools through the tool runtime like spec tools but
 offers *all* of them (they are not part of `external_tools()`, because the names of a package
@@ -643,7 +643,7 @@ offline.
 
 **Credentials:** `RegistryAuth::credential(registry)` is async and fallible and is only called when
 a `401` challenge arrives (or for a static bearer token). Sources in this order:
-`GRAUWOLF_REGISTRY_AUTH`, then `DockerConfig` (`docker.rs`; `RegistryAuth::from_env` loads
+`AHORNBLATT_REGISTRY_AUTH`, then `DockerConfig` (`docker.rs`; `RegistryAuth::from_env` loads
 `default_config_path()`, i.e. `$DOCKER_CONFIG/config.json` or `~/.docker/config.json`):
 `credHelpers.<registry>`, `credsStore`, then `auths` (`auth` as base64, `identitytoken`).
 Registry names are normalized like Docker (`docker.io` ↔ `https://index.docker.io/v1/`). A helper
@@ -652,63 +652,63 @@ is `docker-credential-<name> get` with the registry on stdin, searched in `PATH`
 environment), with a 20 s timeout and on a blocking thread; its output is parsed and never put
 into an error. Tests use a temporary config and a fake helper script in a temporary directory.
 
-**Pack and push:** `grauwolf_toolpkg::setup::pack_folder` (re-exported as `grauwolf::packages::pack_folder`) reads `grauwolf-tools.json`
+**Pack and push:** `ahornblatt_toolpkg::setup::pack_folder` (re-exported as `ahornblatt::packages::pack_folder`) reads `ahornblatt-tools.json`
 (`PackageManifest::from_source_json`) and `src/<tool>.rs`, builds each tool with `ToolBuilder` and
-hands manifest, modules and the optional source layer to `PackedPackage::new` in `grauwolf-toolpkg`.
+hands manifest, modules and the optional source layer to `PackedPackage::new` in `ahornblatt-toolpkg`.
 `PackedPackage` holds the manifest bytes, its digest and the blobs by digest; `write_layout` and
 `read_layout` (digests verified) map it to an OCI image layout directory. The source layer comes
 from `source_archive`: a ustar archive with fixed mtime, uid and gid in a gzip stream of stored
 deflate blocks, written by hand (no `tar`/`flate2`), so the same folder gives the same digests.
-`RegistryClient::push` (in `grauwolf-oci`, taking the `OciImage` that `PackedPackage` derefs to) sends `HEAD` per blob, monolithic `POST` + `PUT ?digest=` uploads and the
+`RegistryClient::push` (in `ahornblatt-oci`, taking the `OciImage` that `PackedPackage` derefs to) sends `HEAD` per blob, monolithic `POST` + `PUT ?digest=` uploads and the
 manifest `PUT` (scope `repository:<repo>:push,pull`) and refuses an upload `Location` on another
 host. `TestRegistry` implements these endpoints with an optional token challenge; the example
-`serve_empty_registry` (an example of `grauwolf-oci`) serves an empty one for live checks.
+`serve_empty_registry` (an example of `ahornblatt-oci`) serves an empty one for live checks.
 
-**Testing:** `grauwolf_toolpkg::testing::TestRegistry` (feature `test-registry`, which forwards to
-`grauwolf-oci`; it wraps `grauwolf_oci::testing::TestRegistry`) is an in-memory
+**Testing:** `ahornblatt_toolpkg::testing::TestRegistry` (feature `test-registry`, which forwards to
+`ahornblatt-oci`; it wraps `ahornblatt_oci::testing::TestRegistry`) is an in-memory
 registry on 127.0.0.1 with the subset of the API above, an optional token challenge and
 `TestPackage` to store packages; `PONG_MODULE` is a tiny WAT module of ABI v1 that the sandbox
-accepts as a module. The CLI tests (`crates/apps/grauwolf-cli/tests/tool_packages.rs`) run the
+accepts as a module. The CLI tests (`crates/apps/ahornblatt-cli/tests/tool_packages.rs`) run the
 whole path from the outside against it.
 
 ### Git sources (ADR-0107 stage 3)
 
-An entry `{ "git", "path"?, "rev" | "tag" | "branch" }` is a `GitSource` (`grauwolf-spec-model`,
+An entry `{ "git", "path"?, "rev" | "tag" | "branch" }` is a `GitSource` (`ahornblatt-spec-model`,
 `GitSource::from_entry`; `lock_key()` is the key `git+<url>[//<path>]@<rev | tag:<t> | branch:<b>`).
 `PackageResolver::with_git(token, builder)` enables them. Resolution of one entry:
 
 1. The commit is known from the lock, or from a full 40-hex `rev`: look up
    `<cache>/packages/git-<commit>[-<16 hex of sha256(path)>]/` (same verified format as an OCI
    entry, `PackageCache::load_git`); a hit needs no network and no toolchain.
-2. Otherwise `grauwolf_git::fetch_files` fetches the commit (shallow first, then the branch and tag
+2. Otherwise `ahornblatt_git::fetch_files` fetches the commit (shallow first, then the branch and tag
    tips) into a bare scratch repository and returns the commit id and the files
-   `grauwolf-tools.json` and `src/**` of the folder.
+   `ahornblatt-tools.json` and `src/**` of the folder.
 3. `pack_sources` (shared with `tools pack`) builds every module from the sources through the
    trait `ModuleBuilder`, which the host implements with `ToolBuilder` (adapters do not depend on
    each other); the result is stored in the cache and recorded in `Lockfile.git`
    (`LockedGit { commit, modules }`). Module hashes are compared with the lock on every resolve.
 
 Prebuilt `.wasm` files in the folder are ignored: rebuilds are not bit-identical across toolchains,
-so only the sources are trusted. Tests use `grauwolf_git::testing::TestGitServer` (smart-HTTP
+so only the sources are trusted. Tests use `ahornblatt_git::testing::TestGitServer` (smart-HTTP
 upload-pack over a bare repository built with libgit2, feature `test-git-server`) and a fake
-`ModuleBuilder` (`crates/adapters/grauwolf-toolpkg/tests/git.rs`); the real build is covered by the
-slow test `crates/apps/grauwolf-host/tests/git_packages.rs`. `tools pull|inspect` accept a git reference (the lock key,
+`ModuleBuilder` (`crates/adapters/ahornblatt-toolpkg/tests/git.rs`); the real build is covered by the
+slow test `crates/apps/ahornblatt-host/tests/git_packages.rs`. `tools pull|inspect` accept a git reference (the lock key,
 `GitSource::parse_reference`): `PackageResolver::pull_git` is `git_package` without a lockfile,
 `inspect_git` fetches only the commit and the manifest, never builds, and checks the signature
 (`GitSignatureStatus`) against the policy signers or `--allowed-signers`
-(`crates/adapters/grauwolf-toolpkg/tests/git_inspect.rs`, `crates/apps/grauwolf-cli/tests/tool_packages_git.rs`). Signed commits and tags: see the next section.
+(`crates/adapters/ahornblatt-toolpkg/tests/git_inspect.rs`, `crates/apps/ahornblatt-cli/tests/tool_packages_git.rs`). Signed commits and tags: see the next section.
 
 ### Policy and signatures (ADR-0107 stage 4)
 
-`Policy` (`grauwolf-toolpkg`) wraps the `ToolPolicy` rules (`grauwolf-tools`, pure parsing of the
+`Policy` (`ahornblatt-toolpkg`) wraps the `ToolPolicy` rules (`ahornblatt-tools`, pure parsing of the
 `[tool_packages]` table) with the loaded material: `Policy::load(path)` reads the policy file and
 the files it names relative to itself (`oci_keys`: PEM public keys; `git_allowed_signers`: an
-`AllowedSigners` of `grauwolf-git`); `Policy::new(..)` / `with_git_signers` build one in code.
+`AllowedSigners` of `ahornblatt-git`); `Policy::new(..)` / `with_git_signers` build one in code.
 `PackageResolver::with_policy(policy)` makes `pull` and `git_package` apply it first, before the
-cache, the lockfile or the network; the host loads it (`GRAUWOLF_TOOL_POLICY`, else
-`grauwolf.toml` next to the spec). Violations are `PackageFetchError::Policy`.
+cache, the lockfile or the network; the host loads it (`AHORNBLATT_TOOL_POLICY`, else
+`ahornblatt.toml` next to the spec). Violations are `PackageFetchError::Policy`.
 
-- **OCI:** `grauwolf-oci::cosign` has `SigningKey`/`PublicKey` (ECDSA P-256, PEM) and the
+- **OCI:** `ahornblatt-oci::cosign` has `SigningKey`/`PublicKey` (ECDSA P-256, PEM) and the
   cosign simple-signing payload (layer media type `application/vnd.dev.cosign.simplesigning.v1+json`,
   annotation `dev.cosignproject.cosign/signature`); the registry client reads and pushes the
   signature image under the tag `sha256-<hex>.sig`. `pull` with `require_signatures` verifies the
@@ -716,43 +716,43 @@ cache, the lockfile or the network; the host loads it (`GRAUWOLF_TOOL_POLICY`, e
   the cache entry (`signatures.json`), are tried first and fetched when they do not satisfy the
   policy (not under `--locked` for an entry cached earlier). `PackageResolver::inspect` returns a
   `SignatureStatus` for `tools inspect`.
-- **Git:** `grauwolf-git::sshsig` reads the SSH signature out of the raw commit (`gpgsig` header)
+- **Git:** `ahornblatt-git::sshsig` reads the SSH signature out of the raw commit (`gpgsig` header)
   or tag object and checks it against `AllowedSigners` (`verify_objects`; namespace `git`, principals
   against committer/tagger e-mail). `fetch_files` returns the raw objects in `Fetched::objects`.
   `git_package` checks them **before building**, stores them next to the cache entry
   (`commit.object`, `tag.object`), tries fresh objects, then stored ones, then (not under
   `--locked`) fetches them again with `Wanted::Tag`/`Wanted::Commit`, requiring the same commit.
   Tests: `tests/policy.rs`, `tests/signatures.rs` (OCI, test registry) and `tests/git_signatures.rs`
-  (`grauwolf_git::testing::TestSigner`, `commit_files_signed`, `tag_signed`) in
-  `crates/adapters/grauwolf-toolpkg`.
+  (`ahornblatt_git::testing::TestSigner`, `commit_files_signed`, `tag_signed`) in
+  `crates/adapters/ahornblatt-toolpkg`.
 
-### The lean program `grauwolf-tools` (ADR-0118)
+### The lean program `ahornblatt-tools` (ADR-0118)
 
 The tool commands (`build`, `pack`, `push`, `pull`, `inspect`, `lock`, `keygen`, `validate`, `new`,
 `catalog`) live in
-the app crate `grauwolf-tools-app` (library `grauwolf_tools_app`, binary `grauwolf-tools`); `grauwolf
+the app crate `ahornblatt-tools-app` (library `ahornblatt_tools_app`, binary `ahornblatt-tools`); `ahornblatt
 tools …` delegates to the same `ToolsCommand` and `run_tools`, so there is one implementation. To
 keep the program free of the agent runtime, everything the commands need sits below the host:
 
-- `grauwolf-config` holds the `Env` port, `RegistryConfig` and the table `VARIABLES` (the host's
+- `ahornblatt-config` holds the `Env` port, `RegistryConfig` and the table `VARIABLES` (the host's
   `config` re-exports them, the table test in the host still checks it against `Config` and the
   CLI reference);
-- `grauwolf_toolpkg::setup` holds the resolver constructors, `load_policy`, `lock_path`, the key
-  helpers, `pack_folder`, `load_packed` and `push_package*` (`grauwolf::packages` re-exports it);
-- `grauwolf_toolpkg::tree_lock::lock_tree` locks the tool packages and git skills of every node of
-  an agent tree into one `grauwolf.lock`. `AgentTree::resolve` (`grauwolf-agent-tree`) calls it after its read
-  phase and applies the result (localised skill directories); `grauwolf-tools lock` reads the tree
+- `ahornblatt_toolpkg::setup` holds the resolver constructors, `load_policy`, `lock_path`, the key
+  helpers, `pack_folder`, `load_packed` and `push_package*` (`ahornblatt::packages` re-exports it);
+- `ahornblatt_toolpkg::tree_lock::lock_tree` locks the tool packages and git skills of every node of
+  an agent tree into one `ahornblatt.lock`. `AgentTree::resolve` (`ahornblatt-agent-tree`) calls it after its read
+  phase and applies the result (localised skill directories); `ahornblatt-tools lock` reads the tree
   with the same `AgentTree::read` and calls the same function. The one check it skips is the
-  provider check (`ReadOptions::providers`, `None`: the program runs no agents); `grauwolf tools
+  provider check (`ReadOptions::providers`, `None`: the program runs no agents); `ahornblatt tools
   lock` passes a locker over the host's tree with the providers, so output and lockfile are the
-  same in both programs (test `grauwolf-cli/tests/lock_equality.rs`).
+  same in both programs (test `ahornblatt-cli/tests/lock_equality.rs`).
 
 `validate <folder>` (`validate::check_folder`) reads the manifest as `pack` does and runs
-`grauwolf_toolbuild::guest_crate` on every `src/<tool>.rs` (forbidden constructs, F13.15) without a
+`ahornblatt_toolbuild::guest_crate` on every `src/<tool>.rs` (forbidden constructs, F13.15) without a
 toolchain. `xtask check-arch` forbids dependencies of the program on the host, server, CLI and
 facade; `tests/workspace_architecture.rs` keeps its closure of normal dependencies at most 75% of
 the CLI's (`arch::normal_dependency_count`; measured 61%, a host dependency would be about 98%).
-Tests: `crates/apps/grauwolf-tools-app/tests/commands.rs` starts the binary for every command (the
+Tests: `crates/apps/ahornblatt-tools-app/tests/commands.rs` starts the binary for every command (the
 cargo builds are `#[ignore = "slow: …"]`). Images: `docker/tools.Dockerfile` (Rust slim with the
 WASM target, the program as entry point), CI job in `.github/workflows/images.yml` (pushed on tags
 only, per architecture on native runners; not run locally), the builder image contains the program next to the CLI, and
@@ -760,14 +760,14 @@ only, per architecture on native runners; not run locally), the builder image co
 
 ### Package metadata and the tool catalog (ADR-0124)
 
-**Metadata.** `PackageManifest` (grauwolf-tools) has optional `description`, `license`, `authors`,
+**Metadata.** `PackageManifest` (ahornblatt-tools) has optional `description`, `license`, `authors`,
 `source` and per tool `limits` (`ToolLimits`, 0 refused) and `capabilities` (must be empty under ABI
 v1: `PackageError::UnsupportedCapabilities`). All are skipped when unset, so a manifest without them
-serializes – and hashes – as before. `grauwolf_toolpkg::package_annotations(&manifest, &BuildInfo)`
+serializes – and hashes – as before. `ahornblatt_toolpkg::package_annotations(&manifest, &BuildInfo)`
 turns it into OCI annotations (`org.opencontainers.image.title|version|description|licenses|authors|
-created|source|revision`, `vnd.grauwolf.tools.abi|built-with|rustc`); `setup::pack_folder` fills
+created|source|revision`, `vnd.ahornblatt.tools.abi|built-with|rustc`); `setup::pack_folder` fills
 `BuildInfo` from `SOURCE_DATE_EPOCH` (else the clock), `ToolBuilder::rustc_version()` and
-`grauwolf_git::checkout_of(dir)` (remote `origin` without credentials, `HEAD` commit) and calls
+`ahornblatt_git::checkout_of(dir)` (remote `origin` without credentials, `HEAD` commit) and calls
 `PackedPackage::with_annotations`. `Layout::parse` keeps the annotations, `Package.annotations`
 carries them; packages without annotations pull as before.
 
@@ -775,15 +775,15 @@ carries them; packages without annotations pull as before.
 
 | Crate | Layer | What |
 |---|---|---|
-| `grauwolf-tools::catalog` | domain | `CatalogIndex`, `CatalogEntry`, `CatalogTool`, `CatalogSignature`; `upsert`, `remove`, `list`, `search`, `find`, `compare_versions`; no IO, no crypto |
-| `grauwolf-oci` | adapter | `RegistryClient::tags`, `repositories` (`/v2/_catalog`, `None` if not offered), `push_if` (`If-Match` / `If-None-Match`, `OciError::Conflict` on `412`); `TestRegistry::honour_conditional_writes`, `offer_catalog`, `interfere_with_next_put` |
-| `grauwolf-toolpkg::catalog` | adapter | `CatalogStore` (`read`, `update`, `signature`), `catalog_entry`, `is_tool_package`, `entry_verdict`, `catalog_reference` |
-| `grauwolf-tools-app::catalog`, `::new` | app | the commands `catalog …`, `push` integration, `new` with its `templates/` |
+| `ahornblatt-tools::catalog` | domain | `CatalogIndex`, `CatalogEntry`, `CatalogTool`, `CatalogSignature`; `upsert`, `remove`, `list`, `search`, `find`, `compare_versions`; no IO, no crypto |
+| `ahornblatt-oci` | adapter | `RegistryClient::tags`, `repositories` (`/v2/_catalog`, `None` if not offered), `push_if` (`If-Match` / `If-None-Match`, `OciError::Conflict` on `412`); `TestRegistry::honour_conditional_writes`, `offer_catalog`, `interfere_with_next_put` |
+| `ahornblatt-toolpkg::catalog` | adapter | `CatalogStore` (`read`, `update`, `signature`), `catalog_entry`, `is_tool_package`, `entry_verdict`, `catalog_reference` |
+| `ahornblatt-tools-app::catalog`, `::new` | app | the commands `catalog …`, `push` integration, `new` with its `templates/` |
 
 **Index format.** One OCI image manifest with `artifactType`
-`application/vnd.grauwolf.catalog.v1+json`, the empty config (`application/vnd.oci.empty.v1+json`,
+`application/vnd.ahornblatt.catalog.v1+json`, the empty config (`application/vnd.oci.empty.v1+json`,
 `{}`) and one layer of the artifact type holding the index JSON, by default at
-`<registry>/grauwolf-catalog:latest`:
+`<registry>/ahornblatt-catalog:latest`:
 
 ```json
 {
@@ -828,7 +828,7 @@ computed on every read and never written.
 4. otherwise `push_if` with `If-Match: "<digest>"` (or `If-None-Match: *` for a new index); a
    `412` → start over;
 5. check the write. Honouring registry: read the manifest back and compare the digest. Ignoring
-   registry: wait `settle` (random 300–1000 ms, `with_settle`, env `GRAUWOLF_TOOLS_CATALOG_SETTLE_MS`
+   registry: wait `settle` (random 300–1000 ms, `with_settle`, env `AHORNBLATT_TOOLS_CATALOG_SETTLE_MS`
    in the app), read the index again and ask `present(&index)` – *our change* is in (entry with
    our digest, or entry gone), never a whole-index digest, since others may add to it – else start
    over;
@@ -837,7 +837,7 @@ computed on every read and never written.
 Because `change` is applied to a freshly read index every round (add = upsert, remove = remove,
 sync = replace the entries), a retry never loses another writer's entry it has seen. What remains
 on registries without conditional writes is a writer that overwrites after our check;
-`catalog sync` repairs that, and chapter 15 advises one writer at a time there. Tests: `grauwolf-toolpkg/tests/catalog.rs` lets the test
+`catalog sync` repairs that, and chapter 15 advises one writer at a time there. Tests: `ahornblatt-toolpkg/tests/catalog.rs` lets the test
 registry play the other writer just before a conditional and just after an unconditional `PUT`,
 and checks the bound.
 
@@ -849,23 +849,23 @@ check it against the policy's `oci_keys` plus `--key` and refuse the whole catal
 `require_signatures` unless it is valid.
 
 **Where the catalog is.** `--catalog` (registry host or full reference, `catalog_reference`), else
-`GRAUWOLF_TOOLS_CATALOG` (`RegistryConfig::tools_catalog`), else – for `catalog add` and `push` –
+`AHORNBLATT_TOOLS_CATALOG` (`RegistryConfig::tools_catalog`), else – for `catalog add` and `push` –
 the default catalog of the package's registry. `push` adds by default (`--no-catalog`).
 
-**`new`.** `grauwolf-tools-app/templates/` holds the files of the scaffold (`{{name}}`, `{{tool}}`,
+**`new`.** `ahornblatt-tools-app/templates/` holds the files of the scaffold (`{{name}}`, `{{tool}}`,
 `{{crate}}` are replaced): the manifest, the example tool, a test crate (`Cargo.toml.template`,
 `tests/support/build.rs` wraps each code body in a block in `OUT_DIR`, `tests/<tool>.rs` `include!`s it as
-a function body; its `Cargo.toml` has an empty `[workspace]` table, so the package builds on its own even inside another Cargo workspace), README, `.gitignore` and the workflow for the `grauwolf-tools` image (which has
+a function body; its `Cargo.toml` has an empty `[workspace]` table, so the package builds on its own even inside another Cargo workspace), README, `.gitignore` and the workflow for the `ahornblatt-tools` image (which has
 `git` since ADR-0124, for `checkout_of` and `SOURCE_DATE_EPOCH` in CI). Tests:
-`grauwolf-tools-app/tests/new.rs` (the slow one packs the scaffold and runs its `cargo test
+`ahornblatt-tools-app/tests/new.rs` (the slow one packs the scaffold and runs its `cargo test
 --offline`).
 
 ## 4.11 Skills (ADR-0103)
 
-`grauwolf_builtin_tools::SkillLibrary::load(&[SkillRoot { dir, names }])` reads and checks skill
+`ahornblatt_builtin_tools::SkillLibrary::load(&[SkillRoot { dir, names }])` reads and checks skill
 folders (`SKILL.md` with front matter, unique names, 1 MiB per file, no symlink out of the folder)
 and offers `tools()` (`load_skill`, `read_skill_file`, read-only) and `prompt_block()`. The host
-(`grauwolf_host::skills`) turns the `skills` section into roots – git sources through
+(`ahornblatt_host::skills`) turns the `skills` section into roots – git sources through
 `PackageResolver::resolve_skills` (lockfile section `skills`, cache entry
 `packages/skills-<commit>…`, policy and signatures like git packages), done by the resolve phase of
 the agent tree, which swaps them for the cache directories ([section 4.12](#412-the-prepared-agent-tree-adr-0115)) –
@@ -876,8 +876,8 @@ texts, and the interpreter and the generated code append them with `Prompt::exte
 
 ## 4.12 The prepared agent tree (ADR-0115)
 
-A spec and the specs of its local sub-agents form a tree. `grauwolf-agent-tree` (re-exported as
-`grauwolf_host::agent_tree`, which adds `read` with the host's checks) is the one place that walks
+A spec and the specs of its local sub-agents form a tree. `ahornblatt-agent-tree` (re-exported as
+`ahornblatt_host::agent_tree`, which adds `read` with the host's checks) is the one place that walks
 it; `spec validate`, `spec build`, `tools lock`, the `AgentLoader` and
 `spec generate --dockerfile` all use it, so they agree on what a tree is.
 
@@ -886,13 +886,13 @@ root in memory; the host calls `agent_tree::read(file)` with its `read_options()
 no network. Every spec is read once (`read_spec`, so `code_file` and `tool_files` are inlined) and
 validated; the result is `AgentTree { nodes }`, node 0 the root. An `AgentNode` has its `spec`,
 `file`, `relative` path (to the root's directory), `children` (`Child::Local { name, node }` or
-`Child::Remote { name, url }`) and `companions` (`grauwolf_generator::companion_paths`, only paths
+`Child::Remote { name, url }`) and `companions` (`ahornblatt_generator::companion_paths`, only paths
 below the spec's directory). The rules: a node is identified by its canonical path, so a sub-spec
 under two parents is one node (diamond); a cycle is an error naming the chain; a sub-spec that is
 absolute or outside the root's directory is an error; `Child::Remote` (A2A) is a leaf; the types of
 `agent` nodes are checked against the children's signatures; unknown providers and broken local
 skill directories are errors – the provider check is an option (`ReadOptions::providers`: the host
-passes its built-in providers, `grauwolf-tools` none), the skill directory check is on in both.
+passes its built-in providers, `ahornblatt-tools` none), the skill directory check is on in both.
 All errors come together as `<file>:<pointer>: <message>`
 (`ReadErrors`). Validation never needs the network.
 
@@ -905,7 +905,7 @@ policy** (the root's): each node resolves against its view of the lockfile
 writes). The key format: the entries of the root keep their keys (a lockfile of a spec without
 sub-agents is unchanged); the entries of any other node are `<relative spec path>#<key>`, e.g.
 `agents/writer.json#git+https://host/repo.git//tools@v1`. Entries that no node claims fall into
-the root's view and count as stale under `--locked`. A `grauwolf.lock` next to a sub-spec is not
+the root's view and count as stale under `--locked`. A `ahornblatt.lock` next to a sub-spec is not
 used and gives a warning. A tree without packages and git skills never touches the lockfile.
 
 **Callers.** The loader (`prepare_tree`) reads and resolves, then builds the agent of node 0 with
@@ -917,14 +917,14 @@ root (`resolve_root: false`).
 
 **Copy into an image** – `tree.copy_into(app, builder)`: per node the companions and the resolved
 git skills (`skills-git/<index>`), per node but the root its spec document (code and tool files
-inlined, git skills replaced), and in `app/.grauwolf/tools` the cache entries of the sub-agents:
+inlined, git skills replaced), and in `app/.ahornblatt/tools` the cache entries of the sub-agents:
 `artifacts/<hash>.wasm`, the shared `Cargo.lock` (so `prepare()` has nothing to do), the file
 `toolchain` (stands in for `rustc --version` in the cache key, section 4.4) and the package
-entries (`packages/…`) their lock entries name, together with `grauwolf.lock`. The generated
+entries (`packages/…`) their lock entries name, together with `ahornblatt.lock`. The generated
 service loads sub-agents from there, `--locked`, without network, toolchain or git. The tool
 policy applies at image build time.
 
-Tests: `grauwolf-agent-tree/tests/` (`read.rs`, `resolve.rs` for lockfile, policy and diamonds,
+Tests: `ahornblatt-agent-tree/tests/` (`read.rs`, `resolve.rs` for lockfile, policy and diamonds,
 `copy.rs`, `git_skills.rs`), the host's `tests/agent_tree.rs` (its provider and skill checks, the
 copy loaded offline), `tests/loader.rs` (diamond provisioned once).
 
@@ -937,12 +937,12 @@ copy loaded offline), `tests/loader.rs` (diamond provisioned once).
 - Spec code is built with `ToolBuilder` into a core WASM module following ABI v1: code check,
   `prepare()` + offline, time limit, optional wrapper, content-addressed cache.
 - `SandboxRuntime` runs modules without imports in fresh instances with fuel and memory limits.
-- Tool packages from registries and git repositories (`tool_packages`) are pulled or built by `grauwolf-toolpkg`, verified by digest or commit (and, under the tool policy, by signature), cached, pinned in `grauwolf.lock` and handed to the interpreter as `ResolvedTool`s.
+- Tool packages from registries and git repositories (`tool_packages`) are pulled or built by `ahornblatt-toolpkg`, verified by digest or commit (and, under the tool policy, by signature), cached, pinned in `ahornblatt.lock` and handed to the interpreter as `ResolvedTool`s.
 - External tools (MCP, built-in, sub-agents) come in via `with_tools`; only declared ones are
   offered. `ToolsDir` and `BuildingToolFactory` provide tools at runtime.
-- Built-in tools are adapters behind provisioning (`grauwolf::provisioning`): the light tools (files, key-value, to-do, think, user
-  I/O) in `grauwolf-builtin-tools` (feature `builtin`), the `fetch` tool in `grauwolf-tools-web`
-  (feature `fetch`), the `run_command` tool in `grauwolf-tools-command` (feature `command`, ADR-0099: kept out
+- Built-in tools are adapters behind provisioning (`ahornblatt::provisioning`): the light tools (files, key-value, to-do, think, user
+  I/O) in `ahornblatt-builtin-tools` (feature `builtin`), the `fetch` tool in `ahornblatt-tools-web`
+  (feature `fetch`), the `run_command` tool in `ahornblatt-tools-command` (feature `command`, ADR-0099: kept out
   of the light crate because it is the only one that spawns processes; `tokio::process` with
   `process_group(0)`, output readers per stream with a byte cap, `SIGKILL` to the negative pid on
   timeout and after the exit so no leftover keeps the pipes open; the environment is `env_clear`ed
@@ -950,12 +950,12 @@ copy loaded offline), `tests/loader.rs` (diamond provisioned once).
   approval is not the tool's business: the interpreter adds `run_command` to the approval-required
   tools when the spec's shell mode asks for it (`CommandSpec::needs_approval`), so the
   `ApprovalGate` of ADR-0061 rejects it without an approver, the CLI's `console_approver` asks on the
-  console and the service's `/approvals` asks remotely), the git tools in `grauwolf-tools-git` (feature `git`; on libgit2 (`git2`, no `git` program): blocking calls in `spawn_blocking` under a lock per
+  console and the service's `/approvals` asks remotely), the git tools in `ahornblatt-tools-git` (feature `git`; on libgit2 (`git2`, no `git` program): blocking calls in `spawn_blocking` under a lock per
   directory; `http`/`https` remotes go through an own smart-HTTP transport on reqwest
   (`git_transport.rs`, registered once per process, settings per call in a thread-local) that
   follows no redirect – libgit2's own HTTP code crashes on some redirects – and sends the token
   only to the host of the repository URL; git2 is built without `https`, so no OpenSSL),
-  Jira and Confluence in `grauwolf-atlassian` (feature `atlassian`; REST, results `HTTP <status>\n<body>`). A spec that uses the tools of a group whose feature is not compiled in is refused when the tools are built (`this build has no git tools (feature `git`)`), and the generator enables the features a spec needs for the facade of a generated crate. Credentials
+  Jira and Confluence in `ahornblatt-atlassian` (feature `atlassian`; REST, results `HTTP <status>\n<body>`). A spec that uses the tools of a group whose feature is not compiled in is refused when the tools are built (`this build has no git tools (feature `git`)`), and the generator enables the features a spec needs for the facade of a generated crate. Credentials
   are read when the tools are built, so a missing one fails before the run (ADR-0104).
 - Approvals are an interceptor (`ApprovalGate`) plus a `ToolApprover` per run.
 

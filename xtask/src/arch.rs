@@ -65,26 +65,26 @@ pub const DOMAIN_EXTERNAL_ALLOWLIST: &[&str] = &[
 ];
 
 /// Test kit that domain crates may only use as a dev dependency.
-const TESTKIT: &str = "grauwolf-test";
+const TESTKIT: &str = "ahornblatt-test";
 
 /// The facade: the public API (re-exports, macros, features), no layer of its own in the app order.
-pub const FACADE: &str = "grauwolf";
+pub const FACADE: &str = "ahornblatt";
 /// Composition root; the lowest of the app crates.
-pub const HOST: &str = "grauwolf-host";
+pub const HOST: &str = "ahornblatt-host";
 /// HTTP surface; depends on the host.
-pub const SERVER: &str = "grauwolf-server";
+pub const SERVER: &str = "ahornblatt-server";
 /// Command line; depends on host and server.
-pub const CLI: &str = "grauwolf-cli";
+pub const CLI: &str = "ahornblatt-cli";
 
 /// The lean program for building and distributing tools (ADR-0118); the package is not called
-/// `grauwolf-tools` because the domain crate has that name. Beside the host: the CLI may depend on
+/// `ahornblatt-tools` because the domain crate has that name. Beside the host: the CLI may depend on
 /// it, it depends on no other app crate.
-pub const TOOLS_APP: &str = "grauwolf-tools-app";
-/// The operator program `grauwolf-k8-ops` (ADR-0120): a sibling of the tool program.
-pub const K8S_OPS_APP: &str = "grauwolf-k8-ops-app";
-/// grauwolf studio (ADR-0126): the visual editor's backend. It may compose the host and the
+pub const TOOLS_APP: &str = "ahornblatt-tools-app";
+/// The operator program `ahornblatt-k8-ops` (ADR-0120): a sibling of the tool program.
+pub const K8S_OPS_APP: &str = "ahornblatt-k8-ops-app";
+/// ahornblatt studio (ADR-0126): the visual editor's backend. It may compose the host and the
 /// server like the CLI; no app crate depends on it.
-pub const STUDIO: &str = "grauwolf-studio";
+pub const STUDIO: &str = "ahornblatt-studio";
 
 /// The app crates that no other layer may depend on, in any kind of dependency.
 const APP_CRATES: &[&str] = &[HOST, SERVER, CLI, FACADE, TOOLS_APP, K8S_OPS_APP, STUDIO];
@@ -105,15 +105,15 @@ const APP_ORDER: &[(&str, &[&str])] = &[
 ];
 
 /// Spec model: the data types of the spec DSL; depends on no other spec crate.
-pub const SPEC_MODEL: &str = "grauwolf-spec-model";
+pub const SPEC_MODEL: &str = "ahornblatt-spec-model";
 /// Strategy templates; depend only on the spec model (and the node catalog).
-pub const STRATEGIES: &str = "grauwolf-strategies";
+pub const STRATEGIES: &str = "ahornblatt-strategies";
 /// Loading with strategy expansion and validation; the top of the spec crates.
-pub const SPEC: &str = "grauwolf-spec";
+pub const SPEC: &str = "ahornblatt-spec";
 /// Node catalog; the base of the spec crates.
-const GRAPH: &str = "grauwolf-graph";
+const GRAPH: &str = "ahornblatt-graph";
 
-/// Rule of the spec crates (ADR-0108 stage 6): for each crate the grauwolf crates of the spec group
+/// Rule of the spec crates (ADR-0108 stage 6): for each crate the ahornblatt crates of the spec group
 /// it must not depend on, for every kind of dependency. Order: graph -> spec-model -> strategies
 /// -> spec; nothing depends on a crate above it.
 const SPEC_ORDER: &[(&str, &[&str])] = &[
@@ -123,7 +123,7 @@ const SPEC_ORDER: &[(&str, &[&str])] = &[
 ];
 
 /// Keywords that mark logic in the facade; it may only contain re-exports (and macros re-exported
-/// from `grauwolf-macros`, features and documentation).
+/// from `ahornblatt-macros`, features and documentation).
 const FACADE_LOGIC_KEYWORDS: &[&str] = &[
     "fn",
     "struct",
@@ -204,9 +204,9 @@ fn app_violation(package: &Package, dependency: &Dependency) -> Option<String> {
             format!(
                 "{edge}: rule app order host -> server -> cli (the facade `{FACADE}` is only the \
                  public API on top); an app crate depends only on those below it; \
-                 `grauwolf-tools` ({TOOLS_APP}) depends on no other app crate (ADR-0118) and \
-                 only the CLI may depend on it; `grauwolf-k8-ops` ({K8S_OPS_APP}, ADR-0120) \
-                 depends on no other app crate and nothing depends on it; grauwolf studio \
+                 `ahornblatt-tools` ({TOOLS_APP}) depends on no other app crate (ADR-0118) and \
+                 only the CLI may depend on it; `ahornblatt-k8-ops` ({K8S_OPS_APP}, ADR-0120) \
+                 depends on no other app crate and nothing depends on it; ahornblatt studio \
                  ({STUDIO}, ADR-0126) may use the host and the server, and nothing depends on it"
             )
         });
@@ -261,7 +261,7 @@ fn strip_strings(line: &str) -> String {
 
 /// Reads the sources of the facade and returns the violations of its no-logic rule.
 pub fn facade_violations() -> Result<Vec<String>, String> {
-    let src = workspace_root()?.join("crates/apps/grauwolf/src");
+    let src = workspace_root()?.join("crates/apps/ahornblatt/src");
     let mut sources = Vec::new();
     let mut stack = vec![src.clone()];
     while let Some(dir) = stack.pop() {

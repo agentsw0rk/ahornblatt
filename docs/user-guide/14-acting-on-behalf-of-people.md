@@ -32,9 +32,9 @@ Exchanging the Txn-Token for tokens of external systems (Jira as Anna) is a late
 
 | Term | What it is |
 |---|---|
-| **Person's token** | An Entra access token the person obtained by signing in (here: with `grauwolf login`). Its audience (`aud`) is the application ID of the "grauwolf identity API", its scope (`scp`) contains `access_as_user`. Only the identity service verifies it. |
+| **Person's token** | An Entra access token the person obtained by signing in (here: with `ahornblatt login`). Its audience (`aud`) is the application ID of the "ahornblatt identity API", its scope (`scp`) contains `access_as_user`. Only the identity service verifies it. |
 | **Txn-Token** | A JWT (ES256, JOSE `typ` `txntoken+jwt`) signed by the identity service. `sub` is the person's Entra object ID (`oid`), `aud` the trust domain, `txn` the ID of the chain, `req_wl` the entry agent's SPIFFE ID. It lives 15 minutes and can be renewed up to `chain_exp`, 8 hours after the entry. It travels in the header `Txn-Token`. |
-| **Identity service** | `grauwolf identity serve`, one per trust domain. It exchanges people's tokens for Txn-Tokens, renews them, and publishes the keys that verify them. The signing key stays in OpenBao Transit. |
+| **Identity service** | `ahornblatt identity serve`, one per trust domain. It exchanges people's tokens for Txn-Tokens, renews them, and publishes the keys that verify them. The signing key stays in OpenBao Transit. |
 | **Entry agent** | The agent a person calls with her token (`Authorization: Bearer`). It exchanges the token with its own workload identity. Only entry agents need an entry in the policy. |
 | **Hop** | A call from one agent to the next (A2A, MCP over HTTP, `fetch` to a host with `auth`). It carries the Txn-Token; the target verifies it and runs for the person. |
 | **Policy** | The identity service's file of agents (SPIFFE IDs or prefixes) that may request Txn-Tokens on behalf of people: `identity allow` / `identity deny`. |
@@ -45,7 +45,7 @@ The parts and who trusts whom:
 ```mermaid
 flowchart LR
   person(["Person, e.g. Alice"])
-  cli["grauwolf login<br/>or another client"]
+  cli["ahornblatt login<br/>or another client"]
   entra["Entra ID or Entra Local<br/>issuer and JWKS"]
   subgraph k8s ["Cluster: one trust domain"]
     spire["SPIRE<br/>SVIDs for every workload"]
@@ -78,11 +78,11 @@ flowchart LR
 
 | Prerequisite | How to check it |
 |---|---|
-| A cluster with SPIRE (server, agents, spire-controller-manager), the SPIFFE CSI driver and the OIDC discovery provider ([chapter 13](13-setting-up-a-cluster.md#what-you-need)) | `grauwolf-k8-ops doctor`: all lines ok |
-| OpenBao initialized and unsealed, `grauwolf-k8-ops openbao setup` done – and **run again with an admin token after every update of `grauwolf-k8-ops`**, so the restricted policy `grauwolf-k8-ops` covers the Transit mount and the role `grauwolf-identity` | `doctor`; `identity install` with the restricted token fails with a permission error otherwise |
-| An identity provider: Entra ID or Entra Local, with the three application registrations "grauwolf identity API", "grauwolf CLI" and "grauwolf identity service" ([step 1](#1-register-the-applications)) | the IDs are printed by `examples/delegation/entra-local-apps.sh`, or shown in the Azure portal |
+| A cluster with SPIRE (server, agents, spire-controller-manager), the SPIFFE CSI driver and the OIDC discovery provider ([chapter 13](13-setting-up-a-cluster.md#what-you-need)) | `ahornblatt-k8-ops doctor`: all lines ok |
+| OpenBao initialized and unsealed, `ahornblatt-k8-ops openbao setup` done – and **run again with an admin token after every update of `ahornblatt-k8-ops`**, so the restricted policy `ahornblatt-k8-ops` covers the Transit mount and the role `ahornblatt-identity` | `doctor`; `identity install` with the restricted token fails with a permission error otherwise |
+| An identity provider: Entra ID or Entra Local, with the three application registrations "ahornblatt identity API", "ahornblatt CLI" and "ahornblatt identity service" ([step 1](#1-register-the-applications)) | the IDs are printed by `examples/delegation/entra-local-apps.sh`, or shown in the Azure portal |
 | **The cluster reaches the issuer's JWKS host** from inside a pod: DNS resolves it to an address that is reachable from the pods | a probe pod (below) gets the JWKS; see the pitfall [503 "the identity service is not available"](#503-the-identity-service-is-not-available) |
-| An image pull secret, if the grauwolf image comes from a registry that needs credentials | `kubectl get secret -n <namespace> <name>`; you pass it as `--pull-secret <namespace>/<name>` |
+| An image pull secret, if the ahornblatt image comes from a registry that needs credentials | `kubectl get secret -n <namespace> <name>`; you pass it as `--pull-secret <namespace>/<name>` |
 | The agents are set up for agent-to-agent calls with SPIFFE ([chapter 13](13-setting-up-a-cluster.md#letting-agents-call-each-other)): `agent add`, `agent allow`, and `agent_tools` entries with `auth.spiffe` on the mTLS port | a call of the coordinator with its server token reaches the reviewer; `doctor` lists the callers |
 | The model backend is reachable from the agents (e.g. `OLLAMA_HOST`) | `agent deploy` waits for `/health`; a test call answers |
 
@@ -110,7 +110,7 @@ flowchart TD
   s3 --> s4["4. agent add and agent allow"]
   s4 --> s5["5. agent deploy --identity"]
   s5 --> s6["6. identity allow for the entry agent"]
-  s6 --> s7["7. grauwolf login"]
+  s6 --> s7["7. ahornblatt login"]
   s7 --> s8["8. call the entry agent"]
   s8 --> s9["9. verify in the events"]
   s9 -- "something fails" --> fix["Troubleshooting and pitfalls"]
@@ -131,26 +131,26 @@ export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=...   # optional: stores the ser
 `ENTRA_URL` comes from the environment, else from `.env` at the repository root (template: `.env.example`); the script reads only that one line of the file and stops with a message if neither has it.
 
 It creates the three applications only if missing and prints their IDs, then an `identity install`
-and a `grauwolf login` command with the values filled in:
+and a `ahornblatt login` command with the values filled in:
 
 ```text
-grauwolf identity API      <api id>  (api://grauwolf-identity, scope access_as_user)
-grauwolf CLI               <cli id>
-grauwolf identity service  <service id>
+ahornblatt identity API      <api id>  (api://ahornblatt-identity, scope access_as_user)
+ahornblatt CLI               <cli id>
+ahornblatt identity service  <service id>
 ```
 
 With a real Entra ID, register the same three applications in the Azure portal
 ([below](#entra-local-and-a-real-entra-id)). Either way, **give both audiences: the application ID (a
-GUID) of "grauwolf identity API" (what v2.0 tokens carry in `aud`) and its `api://…` URI (v1.0 tokens, Entra Local's token generator)**.
+GUID) of "ahornblatt identity API" (what v2.0 tokens carry in `aud`) and its `api://…` URI (v1.0 tokens, Entra Local's token generator)**.
 
 ### 2. Install the identity service
 
 ```sh
-grauwolf-k8-ops identity install --image registry.example.com/grauwolf:<version> \
+ahornblatt-k8-ops identity install --image registry.example.com/ahornblatt:<version> \
   --pull-secret default/registry \
   --tenant 11111111-1111-1111-1111-111111111111 \
   --issuer https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0 \
-  --audience <api id> --audience api://grauwolf-identity \
+  --audience <api id> --audience api://ahornblatt-identity \
   --jwks-url <jwks_uri printed by the script>
 ```
 
@@ -160,31 +160,31 @@ then come from the issuer's OpenID discovery). The command prints one line per o
 
 ```text
 identity service: ready, /health answers ok
-mTLS endpoint https://grauwolf-identity.identity.svc:8443 (agents: `grauwolf-k8-ops agent deploy <agent> --identity`)
-keys http://grauwolf-identity.identity.svc:8080/api/identity/jwks.json
-no agent may act on behalf of people yet: `grauwolf-k8-ops identity allow <agent>`
+mTLS endpoint https://ahornblatt-identity.identity.svc:8443 (agents: `ahornblatt-k8-ops agent deploy <agent> --identity`)
+keys http://ahornblatt-identity.identity.svc:8080/api/identity/jwks.json
+no agent may act on behalf of people yet: `ahornblatt-k8-ops identity allow <agent>`
 ```
 
-What it creates is listed in [In a cluster with grauwolf-k8-ops](#in-a-cluster-with-grauwolf-k8-ops).
+What it creates is listed in [In a cluster with ahornblatt-k8-ops](#in-a-cluster-with-ahornblatt-k8-ops).
 
 ### 3. Check it
 
 ```sh
-grauwolf-k8-ops identity status
-grauwolf-k8-ops doctor
+ahornblatt-k8-ops identity status
+ahornblatt-k8-ops doctor
 ```
 
 `identity status` must say `installed, ready`, show the SPIFFE ID
-`spiffe://<trust domain>/ns/identity/sa/grauwolf-identity`, the settings, the policy (`0 caller(s)`
-so far) and `OpenBao role grauwolf-identity: exists, policy grauwolf-identity: exists, Transit key
-transit/keys/grauwolf-identity: …`. `doctor` has a line `identity service`.
+`spiffe://<trust domain>/ns/identity/sa/ahornblatt-identity`, the settings, the policy (`0 caller(s)`
+so far) and `OpenBao role ahornblatt-identity: exists, policy ahornblatt-identity: exists, Transit key
+transit/keys/ahornblatt-identity: …`. `doctor` has a line `identity service`.
 
 ### 4. Create the agents and let them call each other
 
 ```sh
-grauwolf-k8-ops agent add coordinator
-grauwolf-k8-ops agent add reviewer
-grauwolf-k8-ops agent allow reviewer --from coordinator
+ahornblatt-k8-ops agent add coordinator
+ahornblatt-k8-ops agent add reviewer
+ahornblatt-k8-ops agent allow reviewer --from coordinator
 ```
 
 The coordinator's spec calls the reviewer on the mTLS port with `auth.spiffe`, as in
@@ -197,22 +197,22 @@ passed on.
 The target first, then the caller:
 
 ```sh
-grauwolf-k8-ops agent deploy reviewer --image registry.example.com/grauwolf:<version> \
+ahornblatt-k8-ops agent deploy reviewer --image registry.example.com/ahornblatt:<version> \
   --spec docs/user-guide/examples/13-reviewer.json \
   --env OLLAMA_HOST=http://ollama.ollama.svc:11434 --identity --events
-grauwolf-k8-ops agent deploy coordinator --image registry.example.com/grauwolf:<version> \
+ahornblatt-k8-ops agent deploy coordinator --image registry.example.com/ahornblatt:<version> \
   --spec docs/user-guide/examples/13-coordinator.json \
   --env OLLAMA_HOST=http://ollama.ollama.svc:11434 --identity --events --host coordinator.example.com
 ```
 
-`--identity` sets `GRAUWOLF_IDENTITY_URL` and `GRAUWOLF_IDENTITY_SPIFFE_ID`; `--events` writes the
+`--identity` sets `AHORNBLATT_IDENTITY_URL` and `AHORNBLATT_IDENTITY_SPIFFE_ID`; `--events` writes the
 events to the pod log for step 9; `--host` makes an Ingress for the person's call. `agent status
-coordinator` then shows `identity: on (https://grauwolf-identity.identity.svc:8443)`.
+coordinator` then shows `identity: on (https://ahornblatt-identity.identity.svc:8443)`.
 
 ### 6. Allow the entry agent
 
 ```sh
-grauwolf-k8-ops identity allow coordinator
+ahornblatt-k8-ops identity allow coordinator
 ```
 
 ```text
@@ -225,20 +225,20 @@ service after about a minute (see [Changing the policy](#changing-the-policy)).
 ### 7. Sign in
 
 ```sh
-grauwolf login --authority https://entra.example.com \
+ahornblatt login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
-  --client-id <cli id> --scope api://grauwolf-identity/access_as_user
+  --client-id <cli id> --scope api://ahornblatt-identity/access_as_user
 ```
 
 It prints an address and a code (`To sign in, open … in a browser and enter the code ….`); sign in
 there, e.g. as `alice@entralocal.dev`. It ends with `logged in as … at tenant …; tokens cached in
-…/login.json`. `grauwolf login --status` shows who is signed in and how long the token is valid.
+…/login.json`. `ahornblatt login --status` shows who is signed in and how long the token is valid.
 
 ### 8. Call the entry agent
 
 ```sh
 curl -sS https://coordinator.example.com/run \
-  -H "Authorization: Bearer $(grauwolf login --print-token)" \
+  -H "Authorization: Bearer $(ahornblatt login --print-token)" \
   -H 'content-type: application/json' -d '{"input": "Review: the sky is green."}'
 ```
 
@@ -250,8 +250,8 @@ server's proxy removes the `Authorization` header
 ### 9. Verify
 
 ```sh
-grauwolf-k8-ops agent logs coordinator --events-only
-grauwolf-k8-ops agent logs reviewer --events-only
+ahornblatt-k8-ops agent logs coordinator --events-only
+ahornblatt-k8-ops agent logs reviewer --events-only
 ```
 
 Look at the `agent_starting` lines:
@@ -276,10 +276,10 @@ a minute) Alice's call gets `403` with "delegation refused: …" in the body.
 ```mermaid
 sequenceDiagram
   participant person as Person
-  participant cli as grauwolf CLI
+  participant cli as ahornblatt CLI
   participant entra as Entra
   participant cache as login.json
-  person->>cli: grauwolf login
+  person->>cli: ahornblatt login
   cli->>entra: POST …/oauth2/v2.0/devicecode, client_id, scope plus offline_access
   entra-->>cli: device code, user code, verification address
   cli-->>person: open the address and enter the code
@@ -290,7 +290,7 @@ sequenceDiagram
   end
   entra-->>cli: access token and refresh token
   cli->>cache: write with mode 0600
-  person->>cli: grauwolf login --print-token
+  person->>cli: ahornblatt login --print-token
   alt more than 60 s left
     cli->>cache: read
   else less than 60 s left
@@ -318,7 +318,7 @@ sequenceDiagram
   ids->>ids: policy: may this agent act for people?
   ids->>entra: keys, cached and fetched again for an unknown kid
   ids->>ids: signature RS256, tid, iss, aud, exp, nbf, scp
-  ids->>bao: transit/sign/grauwolf-identity, token from the JWT-SVID login
+  ids->>bao: transit/sign/ahornblatt-identity, token from the JWT-SVID login
   bao-->>ids: signature
   ids-->>coord: Txn-Token: sub = oid, txn, req_wl, exp in 15 min, chain_exp in 8 h
   coord->>coord: verify it with jwks.json, run with user = oid
@@ -356,7 +356,7 @@ The decisions of an agent with an identity service, in the order the code takes 
 
 ```mermaid
 flowchart TD
-  req(["request"]) --> t0{"Txn-Token or Grauwolf-Grant header, agent without GRAUWOLF_IDENTITY_URL?"}
+  req(["request"]) --> t0{"Txn-Token or Ahornblatt-Grant header, agent without AHORNBLATT_IDENTITY_URL?"}
   t0 -- yes --> r401a["401: this agent accepts no Txn-Token and no grant"]
   t0 -- no --> tg{"both headers?"}
   tg -- yes --> r400["400: either a Txn-Token or a grant"]
@@ -374,7 +374,7 @@ flowchart TD
   w0 -- "Workload API down" --> r503c["503: the workload identity service is not available"]
   w0 -- yes --> w1{"in the callers file?"}
   w1 -- no --> r403b["403: authenticated but not allowed to call this agent"]
-  w1 -- yes --> g0{"Grauwolf-Grant header?"}
+  w1 -- yes --> g0{"Ahornblatt-Grant header?"}
   g0 -- yes --> g1{"grant entry at the identity service<br/>(grant, caller as trigger, own identity)"}
   g1 -- "not reachable, OpenBao or Entra not reachable" --> r503g["503: the identity service is not available"]
   g1 -- "wrong trigger or agent, outside the grants policy (403)" --> r403g["403: delegation refused: the reason"]
@@ -404,8 +404,8 @@ flowchart TD
 | `Txn-Token` manipulated, expired, for another trust domain, signed by another key | `401` `delegation refused: Txn-Token …` |
 | `Txn-Token` from a caller without SPIFFE identity (shared token, user token, anonymous, a person's token) | `403` |
 | `Txn-Token` from an unmapped SPIFFE ID | `403` (as without a token) |
-| `Txn-Token` to an agent without `GRAUWOLF_IDENTITY_URL` | `401` |
-| `Grauwolf-Grant` from a mapped SPIFFE caller | see [what a grant run is answered](#what-a-grant-run-is-answered) |
+| `Txn-Token` to an agent without `AHORNBLATT_IDENTITY_URL` | `401` |
+| `Ahornblatt-Grant` from a mapped SPIFFE caller | see [what a grant run is answered](#what-a-grant-run-is-answered) |
 
 A `403` of the identity service's policy reaches the caller as `403` at the agent (a refused person's token stays `401`); the body names
 the reason (`… may not request tokens on behalf of people`). `gw_` user tokens
@@ -432,8 +432,8 @@ their own credentials in stage 1. The Txn-Token never reaches the model, the log
 
 ## The identity service
 
-`grauwolf identity serve` runs once per trust domain, as its own deployment from the CLI image
-([CLI reference](reference-cli.md#grauwolf-identity-serve)). It needs a workload identity
+`ahornblatt identity serve` runs once per trust domain, as its own deployment from the CLI image
+([CLI reference](reference-cli.md#ahornblatt-identity-serve)). It needs a workload identity
 (`SPIFFE_ENDPOINT_SOCKET`) and serves:
 
 | Endpoint | Who | Purpose |
@@ -450,14 +450,14 @@ The signing key stays in **OpenBao Transit** (an `ecdsa-p256` key); the service 
 with its JWT-SVID and never holds the key. Its configuration:
 
 ```sh
-GRAUWOLF_IDENTITY_TENANT=11111111-1111-1111-1111-111111111111
-GRAUWOLF_IDENTITY_ISSUER=https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0
-GRAUWOLF_IDENTITY_AUDIENCE=22222222-2222-2222-2222-222222222222,api://grauwolf-identity   # application ID and URI of the API, comma-separated
-GRAUWOLF_IDENTITY_PUBLIC_URL=https://grauwolf-identity.identity.svc:8443   # iss of the Txn-Tokens
-GRAUWOLF_IDENTITY_POLICY=/etc/grauwolf/identity-policy.json
-GRAUWOLF_IDENTITY_TRANSIT_KEY=grauwolf-identity
-GRAUWOLF_IDENTITY_OPENBAO_ADDR=https://openbao.openbao.svc:8200
-GRAUWOLF_IDENTITY_OPENBAO_ROLE=grauwolf-identity
+AHORNBLATT_IDENTITY_TENANT=11111111-1111-1111-1111-111111111111
+AHORNBLATT_IDENTITY_ISSUER=https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0
+AHORNBLATT_IDENTITY_AUDIENCE=22222222-2222-2222-2222-222222222222,api://ahornblatt-identity   # application ID and URI of the API, comma-separated
+AHORNBLATT_IDENTITY_PUBLIC_URL=https://ahornblatt-identity.identity.svc:8443   # iss of the Txn-Tokens
+AHORNBLATT_IDENTITY_POLICY=/etc/ahornblatt/identity-policy.json
+AHORNBLATT_IDENTITY_TRANSIT_KEY=ahornblatt-identity
+AHORNBLATT_IDENTITY_OPENBAO_ADDR=https://openbao.openbao.svc:8200
+AHORNBLATT_IDENTITY_OPENBAO_ROLE=ahornblatt-identity
 ```
 
 All variables and their defaults are in the [CLI reference](reference-cli.md#environment-variables).
@@ -503,36 +503,36 @@ An agent takes part in delegation with two variables, next to its SPIFFE setting
 
 | Variable | Meaning |
 |---|---|
-| `GRAUWOLF_IDENTITY_URL` | The identity service. `https://` means mTLS with the agent's X.509-SVID; `http://` means a JWT-SVID as bearer |
-| `GRAUWOLF_IDENTITY_SPIFFE_ID` | The service's SPIFFE ID: checked over `https://` (default: any ID of the own trust domain), the JWT-SVID audience over `http://` (required there) |
+| `AHORNBLATT_IDENTITY_URL` | The identity service. `https://` means mTLS with the agent's X.509-SVID; `http://` means a JWT-SVID as bearer |
+| `AHORNBLATT_IDENTITY_SPIFFE_ID` | The service's SPIFFE ID: checked over `https://` (default: any ID of the own trust domain), the JWT-SVID audience over `http://` (required there) |
 
-`GRAUWOLF_IDENTITY_URL` needs `GRAUWOLF_SPIFFE`: a Txn-Token is only accepted from SPIFFE callers
-and the agent talks to the identity service with its own identity. Without `GRAUWOLF_SPIFFE` the
-start fails with `GRAUWOLF_IDENTITY_URL needs GRAUWOLF_SPIFFE`, in `spec serve` and in generated
+`AHORNBLATT_IDENTITY_URL` needs `AHORNBLATT_SPIFFE`: a Txn-Token is only accepted from SPIFFE callers
+and the agent talks to the identity service with its own identity. Without `AHORNBLATT_SPIFFE` the
+start fails with `AHORNBLATT_IDENTITY_URL needs AHORNBLATT_SPIFFE`, in `spec serve` and in generated
 services alike.
 
 ```sh
-GRAUWOLF_SPIFFE=1
-GRAUWOLF_SPIFFE_USERS=/etc/grauwolf/callers.json     # the coordinator is mapped here
-GRAUWOLF_IDENTITY_URL=https://grauwolf-identity.identity.svc:8443
-GRAUWOLF_IDENTITY_SPIFFE_ID=spiffe://agentswork.de/ns/identity/sa/grauwolf-identity
-grauwolf spec serve reviewer.json --addr 0.0.0.0:8080
+AHORNBLATT_SPIFFE=1
+AHORNBLATT_SPIFFE_USERS=/etc/ahornblatt/callers.json     # the coordinator is mapped here
+AHORNBLATT_IDENTITY_URL=https://ahornblatt-identity.identity.svc:8443
+AHORNBLATT_IDENTITY_SPIFFE_ID=spiffe://agentswork.de/ns/identity/sa/ahornblatt-identity
+ahornblatt spec serve reviewer.json --addr 0.0.0.0:8080
 ```
 
-## In a cluster with grauwolf-k8-ops
+## In a cluster with ahornblatt-k8-ops
 
-`grauwolf-k8-ops` ([chapter 13](13-setting-up-a-cluster.md)) sets all of this up, as in the
+`ahornblatt-k8-ops` ([chapter 13](13-setting-up-a-cluster.md)) sets all of this up, as in the
 [steps above](#step-by-step-setup). `identity install` makes, repeatably:
 
 | Where | What |
 |---|---|
-| Namespace `identity` | restricted Pod Security Standard, label `grauwolf.io/component=identity` (it is not an agent) |
-| SPIRE | `ClusterSPIFFEID grauwolf-identity`: the service is `spiffe://<trust domain>/ns/identity/sa/grauwolf-identity` |
-| Service account `grauwolf-identity` | with `--pull-secret <namespace>/<name>` the secret is copied into namespace `identity` and attached to it; an equal secret that is already there (e.g. cloned by Kyverno) is left untouched |
-| Deployment and Service `grauwolf-identity` | the CLI image running `grauwolf identity serve`, HTTP port 8080 (health, keys, configuration) and mTLS port 8443; every setting as a `GRAUWOLF_IDENTITY_*` variable |
-| ConfigMap `grauwolf-identity-policy` | the policy (`policy.json`), mounted as a directory and not part of the pod hash: a change applies without a restart, once the kubelet has synced it (about 60–90 s) |
-| NetworkPolicies | `grauwolf-identity-ingress`: the mTLS port only from namespaces with the label `grauwolf.io/agent`, the HTTP port from anywhere; `grauwolf-egress`: DNS, OpenBao, and the keys host (`--jwks-url`, else the issuer) – an external host name only by port, to all addresses outside the cluster ranges (`--cluster-cidr`) |
-| OpenBao | the mount `transit/`, the key `grauwolf-identity` (`ecdsa-p256`, `--transit-key`; created if missing, never replaced or rotated), a policy that may only sign with it and read its public keys, and a JWT role bound to the service's SPIFFE ID |
+| Namespace `identity` | restricted Pod Security Standard, label `ahornblatt.io/component=identity` (it is not an agent) |
+| SPIRE | `ClusterSPIFFEID ahornblatt-identity`: the service is `spiffe://<trust domain>/ns/identity/sa/ahornblatt-identity` |
+| Service account `ahornblatt-identity` | with `--pull-secret <namespace>/<name>` the secret is copied into namespace `identity` and attached to it; an equal secret that is already there (e.g. cloned by Kyverno) is left untouched |
+| Deployment and Service `ahornblatt-identity` | the CLI image running `ahornblatt identity serve`, HTTP port 8080 (health, keys, configuration) and mTLS port 8443; every setting as a `AHORNBLATT_IDENTITY_*` variable |
+| ConfigMap `ahornblatt-identity-policy` | the policy (`policy.json`), mounted as a directory and not part of the pod hash: a change applies without a restart, once the kubelet has synced it (about 60–90 s) |
+| NetworkPolicies | `ahornblatt-identity-ingress`: the mTLS port only from namespaces with the label `ahornblatt.io/agent`, the HTTP port from anywhere; `ahornblatt-egress`: DNS, OpenBao, and the keys host (`--jwks-url`, else the issuer) – an external host name only by port, to all addresses outside the cluster ranges (`--cluster-cidr`) |
+| OpenBao | the mount `transit/`, the key `ahornblatt-identity` (`ecdsa-p256`, `--transit-key`; created if missing, never replaced or rotated), a policy that may only sign with it and read its public keys, and a JWT role bound to the service's SPIFFE ID |
 
 Its options: `--tenant`, `--issuer`, `--audience` (repeatable), `--image` (required), `--pull-secret`,
 `--jwks-url` (default: the issuer's OpenID discovery), `--scope` (default `access_as_user`),
@@ -541,10 +541,10 @@ Its options: `--tenant`, `--issuer`, `--audience` (repeatable), `--image` (requi
 `--cluster-cidr`, `--egress-dns-namespace`, `--egress-dns-selector`, `--timeout`
 ([CLI reference](reference-cli.md)).
 
-`agent deploy --identity` sets `GRAUWOLF_IDENTITY_URL` (`https://grauwolf-identity.identity.svc:8443`)
-and `GRAUWOLF_IDENTITY_SPIFFE_ID`; it refuses when the identity service is not installed, and `--env`
+`agent deploy --identity` sets `AHORNBLATT_IDENTITY_URL` (`https://ahornblatt-identity.identity.svc:8443`)
+and `AHORNBLATT_IDENTITY_SPIFFE_ID`; it refuses when the identity service is not installed, and `--env`
 may set neither variable. A deployed agent always runs with SPIFFE, so the rule
-"`GRAUWOLF_IDENTITY_URL` needs `GRAUWOLF_SPIFFE`" holds by itself. With `--egress` the identity service
+"`AHORNBLATT_IDENTITY_URL` needs `AHORNBLATT_SPIFFE`" holds by itself. With `--egress` the identity service
 is an allowed destination. `agent status` shows `identity: on (<url>)`; `agent check` and `doctor` say
 when an agent uses the service and it is missing or not ready.
 
@@ -552,29 +552,29 @@ when an agent uses the service and it is missing or not ready.
 `--purpose`: every purpose; the agent must exist), `identity deny <agent>` takes it out (also the
 entries of an agent that is gone).
 
-## Signing in on the command line: `grauwolf login`
+## Signing in on the command line: `ahornblatt login`
 
 ```sh
-grauwolf login --authority https://entra.example.com \
+ahornblatt login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
-  --client-id <application ID of the grauwolf CLI> --scope api://grauwolf-identity/access_as_user
+  --client-id <application ID of the ahornblatt CLI> --scope api://ahornblatt-identity/access_as_user
 ```
 
-`grauwolf login` uses the device code flow: it prints an address and a code, you sign in in a
+`ahornblatt login` uses the device code flow: it prints an address and a code, you sign in in a
 browser, and it waits until the sign-in is done (or the code expires). The tokens – the access token
 and, because `offline_access` is always requested, a refresh token – are cached in
-`<config dir>/login.json` with mode 0600 (config dir: `--config-dir`, `GRAUWOLF_CONFIG_DIR`,
-`$XDG_CONFIG_HOME/grauwolf`, `~/.config/grauwolf`). The settings come from the flags, else
-`GRAUWOLF_LOGIN_TENANT`, `GRAUWOLF_LOGIN_AUTHORITY`, `GRAUWOLF_LOGIN_CLIENT_ID`,
-`GRAUWOLF_LOGIN_SCOPE`, else the last login; the authority defaults to
+`<config dir>/login.json` with mode 0600 (config dir: `--config-dir`, `AHORNBLATT_CONFIG_DIR`,
+`$XDG_CONFIG_HOME/ahornblatt`, `~/.config/ahornblatt`). The settings come from the flags, else
+`AHORNBLATT_LOGIN_TENANT`, `AHORNBLATT_LOGIN_AUTHORITY`, `AHORNBLATT_LOGIN_CLIENT_ID`,
+`AHORNBLATT_LOGIN_SCOPE`, else the last login; the authority defaults to
 `https://login.microsoftonline.com`. The endpoints are `<authority>/<tenant>/oauth2/v2.0/devicecode`
 and `…/token`.
 
 | Command | What it does |
 |---|---|
-| `grauwolf login --status` | who is signed in (name, upn, `oid`), the tenant, how long the access token is valid, whether there is a refresh token; exit code 1 when nobody is |
-| `grauwolf login --print-token` | the access token alone on stdout, refreshed first when less than a minute is left |
-| `grauwolf logout` | removes the cache |
+| `ahornblatt login --status` | who is signed in (name, upn, `oid`), the tenant, how long the access token is valid, whether there is a refresh token; exit code 1 when nobody is |
+| `ahornblatt login --print-token` | the access token alone on stdout, refreshed first when less than a minute is left |
+| `ahornblatt logout` | removes the cache |
 
 No command of the CLI calls an agent, so you pass the token yourself, as in [step 8](#8-call-the-entry-agent).
 
@@ -582,7 +582,7 @@ No command of the CLI calls an agent, so you pass the token yourself, as in [ste
 
 A schedule runs an agent at night or every morning, when nobody is signed in. To act for Anna it
 needs her permission in advance: a **grant**. Anna creates it once; the schedule then sends only
-the grant's ID (`Grauwolf-Grant: grt_…`), and the identity service turns it into a Txn-Token for
+the grant's ID (`Ahornblatt-Grant: grt_…`), and the identity service turns it into a Txn-Token for
 Anna – each run checks again that Anna is still active and still consents.
 
 | A grant holds | Meaning |
@@ -609,7 +609,7 @@ sequenceDiagram
   participant bao as OpenBao KV
   participant entra as Entra
   participant rev as reviewer
-  cron->>coord: POST /run over mTLS (own SVID)<br/>Grauwolf-Grant: grt_…
+  cron->>coord: POST /run over mTLS (own SVID)<br/>Ahornblatt-Grant: grt_…
   coord->>coord: callers file: morning is a caller
   coord->>ids: POST /api/identity/token over mTLS<br/>grant ID, trigger = morning's SPIFFE ID
   ids->>bao: read identity/grants/grt_… and the refresh token
@@ -624,36 +624,36 @@ sequenceDiagram
 ```
 
 The identity service logs one line for every use:
-`grauwolf identity: grant grt_… used: oid=… trigger=spiffe://…/sa/morning agent=spiffe://…/sa/coordinator txn=…`.
-`agent_starting` names the grant in `on_behalf_of.grant` (and the agent span in `grauwolf.grant`), so
+`ahornblatt identity: grant grt_… used: oid=… trigger=spiffe://…/sa/morning agent=spiffe://…/sa/coordinator txn=…`.
+`agent_starting` names the grant in `on_behalf_of.grant` (and the agent span in `ahornblatt.grant`), so
 a run on a grant is told apart from an interactive one.
 
 ### Step by step
 
 1. **Enable grants in the identity service.** Grants need the public client whose refresh tokens they
-   hold – "grauwolf CLI", the same as `grauwolf login`:
+   hold – "ahornblatt CLI", the same as `ahornblatt login`:
 
    ```sh
-   grauwolf-k8-ops identity install … --grant-client-id <cli id>
+   ahornblatt-k8-ops identity install … --grant-client-id <cli id>
    ```
 
-   The service gets `GRAUWOLF_IDENTITY_GRANT_CLIENT_ID` and the KV mount; its OpenBao policy may use
+   The service gets `AHORNBLATT_IDENTITY_GRANT_CLIENT_ID` and the KV mount; its OpenBao policy may use
    exactly `<kv>/identity/grants/` and `<kv>/identity/grant-tokens/`. Run `openbao setup` again with
-   an admin token after updating `grauwolf-k8-ops`, so its own policy can read grants for
+   an admin token after updating `ahornblatt-k8-ops`, so its own policy can read grants for
    `identity grants`.
 
 2. **Allow the entry agent and the trigger** in the `grants` section of the policy:
 
    ```sh
-   grauwolf-k8-ops identity allow coordinator --grants --purpose review
-   grauwolf-k8-ops identity allow --trigger morning      # spiffe://<td>/ns/schedules/sa/morning
+   ahornblatt-k8-ops identity allow coordinator --grants --purpose review
+   ahornblatt-k8-ops identity allow --trigger morning      # spiffe://<td>/ns/schedules/sa/morning
    ```
 
-3. **Anna creates the grant.** She is signed in (`grauwolf login --identity-url
+3. **Anna creates the grant.** She is signed in (`ahornblatt login --identity-url
    https://identity.example.org`, the identity service's public URL):
 
    ```sh
-   grauwolf identity grant create \
+   ahornblatt identity grant create \
      --agent spiffe://agentswork.de/ns/coordinator/sa/coordinator \
      --trigger spiffe://agentswork.de/ns/schedules/sa/morning \
      --purpose review --valid 30d --max-run 4h
@@ -676,15 +676,15 @@ a run on a grant is told apart from an interactive one.
 4. **Add the schedule:**
 
    ```sh
-   grauwolf-k8-ops schedule add morning --agent coordinator --grant grt_5f0c… \
+   ahornblatt-k8-ops schedule add morning --agent coordinator --grant grt_5f0c… \
      --cron "0 7 * * 1-5" --input "Summarize the night." \
-     --image registry.example.org/grauwolf:latest --pull-secret default/registry
+     --image registry.example.org/ahornblatt:latest --pull-secret default/registry
    ```
 
    It creates namespace `schedules` (restricted), the service account `morning` with its own
    `ClusterSPIFFEID` (`spiffe://<td>/ns/schedules/sa/morning`), a NetworkPolicy that lets the pods
    reach only DNS and the agent's mTLS port, and the CronJob that runs
-   `grauwolf call https://coordinator.coordinator.svc:8443/run --spiffe-id <coordinator> --grant grt_… --input …`
+   `ahornblatt call https://coordinator.coordinator.svc:8443/run --spiffe-id <coordinator> --grant grt_… --input …`
    with the SPIFFE CSI volume. The coordinator admits `morning` as a caller (callers file and the
    NetworkPolicy of its mTLS port), as `agent allow` does. The output names what the identity
    policy still lacks.
@@ -692,14 +692,14 @@ a run on a grant is told apart from an interactive one.
 5. **Try it** without waiting for the cron line, and watch:
 
    ```sh
-   grauwolf-k8-ops schedule run-now morning
+   ahornblatt-k8-ops schedule run-now morning
    kubectl -n schedules logs job/morning-manual-<n>
-   kubectl -n identity logs deploy/grauwolf-identity | grep "grant grt_5f0c"
+   kubectl -n identity logs deploy/ahornblatt-identity | grep "grant grt_5f0c"
    ```
 
-6. **Manage:** `grauwolf identity grant list` and `grauwolf identity grant revoke grt_…` (Anna, her own
-   grants); `grauwolf-k8-ops identity grants [--revoke grt_…]` (admins, every grant, never a token);
-   `grauwolf-k8-ops schedule list | remove <name>`.
+6. **Manage:** `ahornblatt identity grant list` and `ahornblatt identity grant revoke grt_…` (Anna, her own
+   grants); `ahornblatt-k8-ops identity grants [--revoke grt_…]` (admins, every grant, never a token);
+   `ahornblatt-k8-ops schedule list | remove <name>`.
 
 ### What a grant run is answered
 
@@ -709,12 +709,12 @@ a run on a grant is told apart from an interactive one.
 | Another trigger (even one in the callers file), another agent, or an agent or purpose outside `grants` in the policy | `403` `delegation refused: …` |
 | Unknown, expired or revoked grant; the refresh token refused (person disabled, consent revoked) | `401` `delegation refused: …` |
 | The identity service, OpenBao or Entra not reachable | `503` `the identity service is not available` |
-| `Grauwolf-Grant` from a caller without SPIFFE identity (shared token, user token, a person's token) | `403` |
-| `Grauwolf-Grant` from an unmapped SPIFFE ID | `403` (not in the callers file) |
-| `Grauwolf-Grant` and `Txn-Token` together | `400` |
-| `Grauwolf-Grant` to an agent without `GRAUWOLF_IDENTITY_URL` | `401` |
+| `Ahornblatt-Grant` from a caller without SPIFFE identity (shared token, user token, a person's token) | `403` |
+| `Ahornblatt-Grant` from an unmapped SPIFFE ID | `403` (not in the callers file) |
+| `Ahornblatt-Grant` and `Txn-Token` together | `400` |
+| `Ahornblatt-Grant` to an agent without `AHORNBLATT_IDENTITY_URL` | `401` |
 
-`grauwolf call` exits with 0 when the run answered, 3 when it was refused (`401`/`403`) and 1 for
+`ahornblatt call` exits with 0 when the run answered, 3 when it was refused (`401`/`403`) and 1 for
 anything else, so a failed CronJob run shows in `schedule list` and `kubectl get jobs`.
 
 ### Where grants are kept
@@ -737,10 +737,10 @@ runs. Renewal keeps `azd.grant`, `purp` and `chain_exp`: no renewal goes beyond 
 
 ### Changing the policy
 
-`identity allow` and `identity deny` edit the ConfigMap `grauwolf-identity-policy`; `identity
+`identity allow` and `identity deny` edit the ConfigMap `ahornblatt-identity-policy`; `identity
 install --policy <file>` replaces it. The service needs no restart, but **Kubernetes updates a
 mounted ConfigMap only after the kubelet's next sync, roughly 60–90 seconds**; the service then picks
-the file up within 2 seconds and logs `policy … reloaded`. The command says so: `ConfigMap identity/grauwolf-identity-policy: updated (Kubernetes passes it to the pod within about a minute or two; the service then reads it again)`. Until then the old policy applies: a
+the file up within 2 seconds and logs `policy … reloaded`. The command says so: `ConfigMap identity/ahornblatt-identity-policy: updated (Kubernetes passes it to the pod within about a minute or two; the service then reads it again)`. Until then the old policy applies: a
 `deny` does not stop the next call at once. `identity status` shows the policy in the ConfigMap, not
 the one the pod has loaded yet.
 
@@ -749,17 +749,17 @@ agents of a running chain can renew them up to `chain_exp`.
 
 ### Rotating the signing key
 
-`grauwolf-k8-ops` creates the Transit key and never rotates it. To rotate, use OpenBao with an admin
+`ahornblatt-k8-ops` creates the Transit key and never rotates it. To rotate, use OpenBao with an admin
 token (the service's own policy may only sign and read):
 
 ```sh
-bao write -f transit/keys/grauwolf-identity/rotate
+bao write -f transit/keys/ahornblatt-identity/rotate
 ```
 
 What happens then:
 
 - The service reads the key's versions again within a minute and signs new Txn-Tokens with the
-  newest version (`kid` `grauwolf-identity-v<version>`).
+  newest version (`kid` `ahornblatt-identity-v<version>`).
 - `jwks.json` lists every version Transit still has, so tokens signed with the old version stay
   valid until they expire (rotation with overlap).
 - Agents fetch the keys again when a token names a `kid` they do not know (at most every 10 seconds).
@@ -769,17 +769,17 @@ What happens then:
 ### Uninstalling and cleaning up
 
 ```sh
-grauwolf-k8-ops identity uninstall            # asks; --yes skips the question
+ahornblatt-k8-ops identity uninstall            # asks; --yes skips the question
 ```
 
 It removes namespace `identity` (Deployment, Service, policy, NetworkPolicies), the
-`ClusterSPIFFEID` and the OpenBao role and policy `grauwolf-identity`. **The Transit key stays**,
+`ClusterSPIFFEID` and the OpenBao role and policy `ahornblatt-identity`. **The Transit key stays**,
 so a later `identity install` signs with the same key; `--delete-key` deletes it too, after which
 the tokens it signed can no longer be verified. It warns about agents still deployed with
 `--identity`: deploy them again without `--identity`, else people's tokens get `503`. Remove a
 NetworkPolicy you added by hand for the keys host ([below](#503-the-identity-service-is-not-available))
 together with the namespace – it lives there – and the CoreDNS entry in `kube-system` yourself.
-`grauwolf logout` removes a person's cached tokens.
+`ahornblatt logout` removes a person's cached tokens.
 
 ## Troubleshooting and pitfalls
 
@@ -788,7 +788,7 @@ Found in the live check of 2026-11-16 (k3s, Entra Local behind the cluster's own
 ### 503 "the identity service is not available"
 
 **Symptom.** The person's call gets `503` with `{"error": "the identity service is not available"}`;
-the identity service's log (`kubectl -n identity logs deploy/grauwolf-identity`) shows `error
+the identity service's log (`kubectl -n identity logs deploy/ahornblatt-identity`) shows `error
 sending request for url (…/keys)`.
 
 **Cause.** The identity service cannot fetch the issuer's keys. In the live check the issuer's host
@@ -823,7 +823,7 @@ internal address. Restart CoreDNS if it does not pick the change up
 **And the egress policy.** If the host is served by the cluster's own ingress (its LoadBalancer IP
 or its service), the packets end at the ingress controller's pods: traffic to a LoadBalancer IP is
 redirected to the pod inside the cluster. Those pods are inside the cluster ranges that the
-identity service's `grauwolf-egress` excludes for an external name. `identity install` handles this
+identity service's `ahornblatt-egress` excludes for an external name. `identity install` handles this
 itself: it resolves the keys host (the `--jwks-url` host, else the `--issuer` host), and if an
 address belongs to the LoadBalancer IP or an external IP of a Service in the cluster, the policy
 also allows that Service's pods (its selector, its namespace and the pod ports behind port 443, a
@@ -834,11 +834,11 @@ external addresses. The install output says so:
 egress: entra.example.com resolves to the LoadBalancer of kube-system/traefik; allowing its pods (port 8443)
 ```
 
-The host is resolved by the machine `grauwolf-k8-ops` runs on, so it must see the same address as
+The host is resolved by the machine `ahornblatt-k8-ops` runs on, so it must see the same address as
 the cluster does (the split DNS above); `agent deploy --egress` does the same for the hosts of
 `fetch`, MCP servers and models. If the install cannot know the address (it resolves differently
 on your machine, or the Service has no selector), the manual policy remains the fallback;
-NetworkPolicies add up, so it widens `grauwolf-egress` without touching it:
+NetworkPolicies add up, so it widens `ahornblatt-egress` without touching it:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -849,7 +849,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      grauwolf.io/agent: grauwolf-identity
+      ahornblatt.io/agent: ahornblatt-identity
   policyTypes: ["Egress"]
   egress:
     - to:
@@ -886,20 +886,20 @@ from a probe pod.
 
 **Symptom.** `401` `delegation refused: … access token is for another audience`. **Cause.** The
 identity service compares `aud` with the `--audience` values. v2.0 access tokens carry the **application ID
-(GUID)** of "grauwolf identity API" in `aud`; v1.0 tokens and Entra Local's admin token
-generator use `api://grauwolf-identity`. **Fix.** Give both: `--audience <GUID> --audience
-api://grauwolf-identity` (a token is accepted when its `aud` is any of them), and get the token with `grauwolf login` (scope `api://grauwolf-identity/access_as_user`).
+(GUID)** of "ahornblatt identity API" in `aud`; v1.0 tokens and Entra Local's admin token
+generator use `api://ahornblatt-identity`. **Fix.** Give both: `--audience <GUID> --audience
+api://ahornblatt-identity` (a token is accepted when its `aud` is any of them), and get the token with `ahornblatt login` (scope `api://ahornblatt-identity/access_as_user`).
 
 ### `invalid_grant` when the token is refreshed
 
-**Symptom.** `grauwolf login --print-token` fails with `the refresh was refused (HTTP 400):
-invalid_grant …; run `grauwolf login` again`. **Cause.** Refresh tokens rotate: each refresh returns a
+**Symptom.** `ahornblatt login --print-token` fails with `the refresh was refused (HTTP 400):
+invalid_grant …; run `ahornblatt login` again`. **Cause.** Refresh tokens rotate: each refresh returns a
 new one and may invalidate the old one. A copied cache (another machine, an old backup) holds a used
-refresh token. **Fix.** Run `grauwolf login` again; do not share `login.json`.
+refresh token. **Fix.** Run `ahornblatt login` again; do not share `login.json`.
 
 ### The name is missing in the events
 
-**Symptom.** `on_behalf_of` has `oid` and `txn` but no `name` or `upn`; `grauwolf login` says
+**Symptom.** `on_behalf_of` has `oid` and `txn` but no `name` or `upn`; `ahornblatt login` says
 `logged in as oid …`. **Cause.** Entra Local's access tokens carry no `name`, `upn` or
 `preferred_username`; a real Entra ID's do. **Fix.** None needed: the `oid` is the person's
 identity.
@@ -930,7 +930,7 @@ It does **not** support:
 - **Federated credentials (`client_assertion`).** The identity service cannot authenticate to
   Entra with its JWT-SVID; where it needs to be a confidential client (ADR-0125, proposed), it
   uses a client secret. Grants do not need it: the service redeems their refresh tokens as the public
-  client "grauwolf CLI".
+  client "ahornblatt CLI".
 
 **Security:** Entra Local's admin API (`/admin/…`) is unauthenticated: anyone who reaches it can
 create applications and tokens. Use Entra Local only for internal tests, and **do not let the
@@ -941,15 +941,15 @@ ingress expose `/admin`**: block that path at the ingress, or register the appli
 |---|---|---|
 | Applications | `examples/delegation/entra-local-apps.sh` | Azure portal or `az ad app create` ([steps](../../examples/delegation/README.md#with-a-real-entra-id)) |
 | `--issuer` | as printed by the script, `https://<entra local>/<tenant>/v2.0` | `https://login.microsoftonline.com/<tenant>/v2.0` (set `accessTokenAcceptedVersion` to 2 in the API's manifest, else the tokens are v1.0 with another issuer) |
-| `--audience` | both: the application ID of "grauwolf identity API" and `api://grauwolf-identity` | the same: v2.0 tokens carry the application ID in `aud`, v1.0 tokens the URI |
+| `--audience` | both: the application ID of "ahornblatt identity API" and `api://ahornblatt-identity` | the same: v2.0 tokens carry the application ID in `aud`, v1.0 tokens the URI |
 | `--jwks-url` | as printed by the script | leave out: the keys come from the issuer's OpenID discovery |
-| `grauwolf login --authority` | the address of Entra Local | leave out (default `https://login.microsoftonline.com`) |
+| `ahornblatt login --authority` | the address of Entra Local | leave out (default `https://login.microsoftonline.com`) |
 | `name`, `upn` in the events | missing | present |
 
-The three applications are the **grauwolf identity API** (exposes the scope `access_as_user`; the
-audience of people's tokens), the **grauwolf CLI** (a public client with the device code flow) and the
-**grauwolf identity service** (a confidential client, needed only for the consent flow of
-ADR-0125; grants use the public client "grauwolf CLI"). For a real Entra ID
+The three applications are the **ahornblatt identity API** (exposes the scope `access_as_user`; the
+audience of people's tokens), the **ahornblatt CLI** (a public client with the device code flow) and the
+**ahornblatt identity service** (a confidential client, needed only for the consent flow of
+ADR-0125; grants use the public client "ahornblatt CLI"). For a real Entra ID
 the keys host is `login.microsoftonline.com`: the identity service's egress allows port 443 to all
 addresses outside the cluster for it, because a NetworkPolicy cannot match host names.
 
@@ -972,5 +972,5 @@ addresses outside the cluster for it, because a NetworkPolicy cannot match host 
   cluster's own ingress when the host resolves to it ([pitfall](#503-the-identity-service-is-not-available)).
 - A `deny` does not revoke Txn-Tokens already issued; they run out with their chain.
 
-For the internals (the crate `grauwolf-identity`, the entry and hop logic in `grauwolf-server`, the
-propagation) see [developer guide chapter 9](../developer-guide/09-identity-credentials-and-the-cluster-tool.md#99-delegation-grauwolf-identity).
+For the internals (the crate `ahornblatt-identity`, the entry and hop logic in `ahornblatt-server`, the
+propagation) see [developer guide chapter 9](../developer-guide/09-identity-credentials-and-the-cluster-tool.md#99-delegation-ahornblatt-identity).

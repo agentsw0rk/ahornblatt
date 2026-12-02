@@ -28,7 +28,7 @@ deltas on `/run/stream`. The server already hands every served agent the same `R
    from the same configuration the CLI uses); generated code installs them, events carry `cost`, and
    `limits.max_cost` is no longer refused by the generator.
 3. **Approvals in the domain.** The approval gate (the interceptor that asks an approver for tools that
-   need approval, ADR-0061) moves from the interpreter into `grauwolf-agents`, so the interpreter and
+   need approval, ADR-0061) moves from the interpreter into `ahornblatt-agents`, so the interpreter and
    generated code use the same one. The tools needing approval are derived from the spec the same way
    (`self_tools.confirm`, shell-mode `run_command` with `approve_each_call`, ADR-0099); without an
    approver such a call is refused with the same text. `spec generate` no longer refuses shell mode
@@ -47,12 +47,12 @@ deltas on `/run/stream`. The server already hands every served agent the same `R
 - `RunOptions` and the generated function signatures grow; documented in user guide chapter 11.
 
 ## Implementation notes (2026-11-13)
-- **Approval gate.** `ApprovalGate` and `ToolApprover` moved to `grauwolf_agents::approval` (same
+- **Approval gate.** `ApprovalGate` and `ToolApprover` moved to `ahornblatt_agents::approval` (same
   texts); `AgentSpec::approval_tools()` (spec-model) derives the gated tools (`self_tools.tool` with
   `confirm`, `run_command` in shell mode with `approve_each_call`) for the interpreter and the
   generator.
 - **One value for the caller's handles.** Instead of growing every generated function, generated
-  code takes `grauwolf_agents::run_handles::RunHandles { prices, budget, frame_sink, approver,
+  code takes `ahornblatt_agents::run_handles::RunHandles { prices, budget, frame_sink, approver,
   conversation, attachments, checkpoints, resume }`. Its methods are the interpreter's `equip` and
   lifecycle options for typed graphs: `resume_state()`, `context(..)` (new or restored context with
   prices, `merged_budget` – the caller's fields win over the spec's `limits`, as in the interpreter –,
@@ -63,20 +63,20 @@ deltas on `/run/stream`. The server already hands every served agent the same `R
   `app`, `run_provisioned` and the new `resume_provisioned(&provisioned, store, run_id, options)` build
   the handles with `RunOptions::handles(provisioned.prices())`. `RunOptions` gained `budget,
   conversation, attachments, approver, frame_sink, checkpoints, resume` (and `resuming(store, id)`).
-- **Prices.** `ProvisionOptions::with_prices` or, without it, the file named by `GRAUWOLF_PRICES`
+- **Prices.** `ProvisionOptions::with_prices` or, without it, the file named by `AHORNBLATT_PRICES`
   (relative to the base directory; new section `PricesConfig`, same format as `--prices`; the CLI reads
   it through the same `prices::load`). `limits.max_cost` without a table fails in provisioning, before
   the first run. The generator no longer refuses `limits.max_cost` nor shell mode with
   `approve_each_call`.
 - **Server.** `GeneratedAgent` maps conversation, attachments, approver and frame sink of `RunExtras`
   onto `RunOptions`. `/run`, A2A and MCP have no approver, so such calls are refused there, as with
-  `spec serve`. By default the generated service keeps conversations in memory; `GRAUWOLF_CONVERSATIONS_DIR` (relative to `GRAUWOLF_DATA_DIR`, `FileChatHistoryStore`) or `GRAUWOLF_CONVERSATIONS_DB` (`sql_chat_history_store`, secret URL, feature `sql` of the server and the facade) make them persistent, like `spec serve --conversations-dir/--conversations-db`; both set is a start-up error (`ServiceConfig::from_lookup`). The store is shared by the main port and the additional A2A port. Open point closed. With `--service` alone the crate's facade has no `sql`; the database needs `--full-facade`.
+  `spec serve`. By default the generated service keeps conversations in memory; `AHORNBLATT_CONVERSATIONS_DIR` (relative to `AHORNBLATT_DATA_DIR`, `FileChatHistoryStore`) or `AHORNBLATT_CONVERSATIONS_DB` (`sql_chat_history_store`, secret URL, feature `sql` of the server and the facade) make them persistent, like `spec serve --conversations-dir/--conversations-db`; both set is a start-up error (`ServiceConfig::from_lookup`). The store is shared by the main port and the additional A2A port. Open point closed. With `--service` alone the crate's facade has no `sql`; the database needs `--full-facade`.
 - **Deviations.** Checkpoints/resume are functions of the generated app only; the service does not
   expose them (as `spec serve` does not). The slow equivalence suite got one new case
-  (`generated_apps_price_their_runs_and_keep_conversations`: `GRAUWOLF_PRICES` and a conversation of two
+  (`generated_apps_price_their_runs_and_keep_conversations`: `AHORNBLATT_PRICES` and a conversation of two
   requests against a mocked Ollama); approvals, attachments, frame sink, budget and resume are decided
-  in `grauwolf-agents` (`tests/run_handles.rs`, 13 tests, fake LLM) and the server mapping in
-  `grauwolf-server` (`tests/service.rs`, 2 new tests with a generated-agent stand-in).
+  in `ahornblatt-agents` (`tests/run_handles.rs`, 13 tests, fake LLM) and the server mapping in
+  `ahornblatt-server` (`tests/service.rs`, 2 new tests with a generated-agent stand-in).
 - **Tests.** Fast: 1 (approval gate), 13 (run handles), 1 (`approval_tools`), 2 + 2 + 2 + 2 (host: `RunOptions`,
   provisioning prices, `prices::load`), generator cost-limit and shell-gate cases, server 2.
   Slow, run one at a time with `generated-equivalence` deleted afterwards: the new case,

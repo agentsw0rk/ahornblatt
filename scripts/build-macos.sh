@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the grauwolf CLI (and, with --tools, grauwolf-tools, ADR-0118; with --k8-ops, grauwolf-k8-ops, ADR-0120) on macOS.
+# Builds the ahornblatt CLI (and, with --tools, ahornblatt-tools, ADR-0118; with --k8-ops, ahornblatt-k8-ops, ADR-0120) on macOS.
 #
-#   scripts/build-macos.sh                 release build for this Mac → dist/grauwolf
-#   scripts/build-macos.sh --tools         also build the lean tool program → dist/grauwolf-tools
-#   scripts/build-macos.sh --k8-ops        also build the Kubernetes operator program → dist/grauwolf-k8-ops
+#   scripts/build-macos.sh                 release build for this Mac → dist/ahornblatt
+#   scripts/build-macos.sh --tools         also build the lean tool program → dist/ahornblatt-tools
+#   scripts/build-macos.sh --k8-ops        also build the Kubernetes operator program → dist/ahornblatt-k8-ops
 #   scripts/build-macos.sh --universal     one binary for Apple Silicon and Intel (lipo)
 #   scripts/build-macos.sh --debug         debug build (faster to compile)
 #   scripts/build-macos.sh --install       also copy the binary to ~/.local/bin
@@ -11,7 +11,7 @@
 #
 # Needs the Xcode command line tools (C compiler, make, perl – libgit2 and OpenSSL are compiled from
 # their vendored sources) and rustup. The Rust version defaults to the one the images use; override it
-# with RUST_TOOLCHAIN=… . The target wasm32-unknown-unknown is installed too: grauwolf builds the tool
+# with RUST_TOOLCHAIN=… . The target wasm32-unknown-unknown is installed too: ahornblatt builds the tool
 # code of specs with it at run time.
 set -euo pipefail
 
@@ -45,7 +45,7 @@ fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-[ -f Cargo.toml ] && [ -d crates/apps/grauwolf-cli ] || fail "run it from a grauwolf checkout ($ROOT)"
+[ -f Cargo.toml ] && [ -d crates/apps/ahornblatt-cli ] || fail "run it from a ahornblatt checkout ($ROOT)"
 
 # Xcode command line tools: cc, make, perl.
 if ! xcode-select -p >/dev/null 2>&1; then
@@ -92,15 +92,15 @@ say "Rust $TOOLCHAIN with targets ${TARGETS[*]} wasm32-unknown-unknown"
 rustup toolchain install "$TOOLCHAIN" --profile minimal >/dev/null
 rustup target add --toolchain "$TOOLCHAIN" wasm32-unknown-unknown "${TARGETS[@]}" >/dev/null
 
-CARGO_FLAGS=(--locked -p grauwolf-cli)
-PROGRAMS=(grauwolf)
+CARGO_FLAGS=(--locked -p ahornblatt-cli)
+PROGRAMS=(ahornblatt)
 if [ "$TOOLS" = 1 ]; then
-  CARGO_FLAGS+=(-p grauwolf-tools-app)
-  PROGRAMS+=(grauwolf-tools)
+  CARGO_FLAGS+=(-p ahornblatt-tools-app)
+  PROGRAMS+=(ahornblatt-tools)
 fi
 if [ "$K8_OPS" = 1 ]; then
-  CARGO_FLAGS+=(-p grauwolf-k8-ops-app)
-  PROGRAMS+=(grauwolf-k8-ops)
+  CARGO_FLAGS+=(-p ahornblatt-k8-ops-app)
+  PROGRAMS+=(ahornblatt-k8-ops)
 fi
 [ "$PROFILE" = "release" ] && CARGO_FLAGS+=(--release)
 

@@ -5,11 +5,11 @@
 
 ## Context
 AgentWeaver supports Bedrock as a model provider (`AWS_BEDROCK_ACCESS_KEY`,
-`AWS_BEDROCK_SECRET_ACCESS_KEY`, `AWS_BEDROCK_REGION`, default `us-west-2`). grauwolf has adapters
+`AWS_BEDROCK_SECRET_ACCESS_KEY`, `AWS_BEDROCK_REGION`, default `us-west-2`). ahornblatt has adapters
 for Ollama, OpenAI (and compatible), Anthropic and Gemini (ADR-0005, ADR-0082, ADR-0083).
 
 ## Decision
-- **New adapter `grauwolf-bedrock`** on the Bedrock Runtime **Converse API** (`/model/{id}/converse`
+- **New adapter `ahornblatt-bedrock`** on the Bedrock Runtime **Converse API** (`/model/{id}/converse`
   and `/converse-stream`), which covers all chat models on Bedrock with one message format,
   tool use (`toolConfig`, `toolUse`/`toolResult` blocks), system prompts, images and documents as
   attachments (ADR-0081), and usage.
@@ -24,11 +24,11 @@ for Ollama, OpenAI (and compatible), Anthropic and Gemini (ADR-0005, ADR-0082, A
 - Conformance suite (ADR-0005) and recorded HTTP responses as for the other adapters.
 
 ## Consequences
-- AgentWeaver agents with Bedrock export to grauwolf.
+- AgentWeaver agents with Bedrock export to ahornblatt.
 - One more adapter to maintain; the event-stream decoder is the only new protocol piece.
 
 ## Implementation notes
-Status of the code: adapter `grauwolf-bedrock`, provider `bedrock`, facade/host feature `bedrock`
+Status of the code: adapter `ahornblatt-bedrock`, provider `bedrock`, facade/host feature `bedrock`
 (on by default).
 
 - **SigV4 is implemented in the adapter** (`sigv4`: canonical request, string to sign, HMAC-SHA256
@@ -46,7 +46,7 @@ Status of the code: adapter `grauwolf-bedrock`, provider `bedrock`, facade/host 
   (raw body chunks) for this; credentials and signatures appear in no `Debug` output or error.
 - **Authentication:** access keys (SigV4) or `AWS_BEARER_TOKEN_BEDROCK` (`Authorization: Bearer`, no
   signing); the API key wins if both are set. Region from `AWS_REGION`, else `AWS_DEFAULT_REGION`,
-  else `us-west-2`; `BEDROCK_BASE_URL` overrides the endpoint. All in `grauwolf::config`
+  else `us-west-2`; `BEDROCK_BASE_URL` overrides the endpoint. All in `ahornblatt::config`
   (`ProvidersConfig`, `VARIABLES`). Missing credentials fail at startup naming the variables.
   Instance profiles, EKS Pod Identity and web identity are **not** read (open point).
 - **Event stream:** `eventstream::Decoder` reads the binary framing of `converse-stream` (prelude
@@ -89,5 +89,5 @@ Status of the code: adapter `grauwolf-bedrock`, provider `bedrock`, facade/host 
 - `maxTokens` is only sent when configured (`with_max_tokens`); the model's default applies.
 - **Live check:** no AWS account was available. The adapter is verified against handwritten
   responses in the documented Converse formats, hand-built event-stream frames and the SigV4
-  examples only. A live check needs credentials; `crates/adapters/grauwolf-bedrock/tests/live.rs`
+  examples only. A live check needs credentials; `crates/adapters/ahornblatt-bedrock/tests/live.rs`
   runs the conformance suite (ADR-0005) when they are set and is skipped otherwise.

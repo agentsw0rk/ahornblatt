@@ -14,7 +14,7 @@ A tool has three things the model sees:
 - an **argument schema** (JSON Schema) that says which values the tool expects.
 
 How a tool call works: the model does not answer with text but with a *tool call* ("call `multiply`
-with `a = 12.5`, `b = 8`"). grauwolf runs the tool and returns the result to the model, which then
+with `a = 12.5`, `b = 8`"). ahornblatt runs the tool and returns the result to the model, which then
 continues – until it gives a text answer. The `single_run` strategy from Chapter 1 does exactly that.
 
 Tool names apply to the whole agent: your own, built-in and external tools must not share a name,
@@ -86,7 +86,7 @@ isolated environment. Inside it:
 - No network, no file system, no environment variables.
 - Computing time and memory are limited; every call starts fresh.
 - Constructs that could access your machine during compilation or weaken protections are rejected
-  by grauwolf up front: `include!`, `include_str!`, `include_bytes!`, `env!`, `option_env!`, `mod`,
+  by ahornblatt up front: `include!`, `include_str!`, `include_bytes!`, `env!`, `option_env!`, `mod`,
   `extern`, `unsafe` and attributes (`#[…]`).
 
 For files there are built-in tools (further below), for network services MCP servers
@@ -95,7 +95,7 @@ For files there are built-in tools (further below), for network services MCP ser
 ### Running it
 
 ```sh
-grauwolf spec run docs/user-guide/examples/03-calculator.json "What is 12.5 times 8?"
+ahornblatt spec run docs/user-guide/examples/03-calculator.json "What is 12.5 times 8?"
 ```
 
 Roughly:
@@ -113,7 +113,7 @@ With `--events` you see the tool call on stderr, roughly like this (shortened):
 
 ## Building and caching: `spec build`
 
-Before a tool can run, grauwolf compiles the code to WebAssembly with `cargo`. For this you need
+Before a tool can run, ahornblatt compiles the code to WebAssembly with `cargo`. For this you need
 the Rust toolchain and the `wasm32-unknown-unknown` target (see
 [Chapter 1](01-getting-started.md)); on the very first build, cargo also downloads `serde_json`
 from the internet.
@@ -122,7 +122,7 @@ from the internet.
 about a minute. With `spec build` you build in advance, e.g. before you demo an agent:
 
 ```sh
-grauwolf spec build docs/user-guide/examples/03-calculator.json
+ahornblatt spec build docs/user-guide/examples/03-calculator.json
 ```
 
 Output, roughly (one line per tool with name and checksum):
@@ -131,7 +131,7 @@ Output, roughly (one line per tool with name and checksum):
 multiply: 3f9c2a…
 ```
 
-Built tools end up in a **cache**, by default `.grauwolf/tools` in the current directory;
+Built tools end up in a **cache**, by default `.ahornblatt/tools` in the current directory;
 `--cache <dir>` picks another one. A tool is only rebuilt when its name, code or argument schema or
 the Rust version changes – otherwise it comes straight from the cache.
 
@@ -181,7 +181,7 @@ Ok((a + b).to_string())
 ```
 
 ```sh
-grauwolf spec run docs/user-guide/examples/03-code-file.json "What is 19 plus 23?"
+ahornblatt spec run docs/user-guide/examples/03-code-file.json "What is 19 plus 23?"
 ```
 
 Roughly:
@@ -254,7 +254,7 @@ The spec includes it via `tool_files` and can have its own `tools` alongside
 ```
 
 ```sh
-grauwolf spec run docs/user-guide/examples/03-tool-files.json "How many words are in the sentence: The hedgehog sleeps in leaves?"
+ahornblatt spec run docs/user-guide/examples/03-tool-files.json "How many words are in the sentence: The hedgehog sleeps in leaves?"
 ```
 
 Roughly:
@@ -264,13 +264,13 @@ The sentence has 5 words.
 ```
 
 The paths in `tool_files` are relative to the spec; a `code_file` in a tool file is relative to the
-**tool file**. On loading, grauwolf appends the tools to the end of `tools`; after that it is an
+**tool file**. On loading, ahornblatt appends the tools to the end of `tools`; after that it is an
 ordinary spec. The schema from `spec schema` knows both fields: for a tool, `code` or `code_file`
 is enough.
 
 ## Loading tools at runtime: `tools_dir`
 
-With `tools_dir` you name a directory from which grauwolf reads all `*.json` files **before every
+With `tools_dir` you name a directory from which ahornblatt reads all `*.json` files **before every
 run** (not in subdirectories). A new tool is then just a new file – without changing the spec and
 without a restart ([`examples/03-tools-dir.json`](examples/03-tools-dir.json)):
 
@@ -302,7 +302,7 @@ for `tool_files` (with `code` or `code_file`):
 ```
 
 ```sh
-grauwolf spec run docs/user-guide/examples/03-tools-dir.json "Write 'grauwolf' backwards."
+ahornblatt spec run docs/user-guide/examples/03-tools-dir.json "Write 'ahornblatt' backwards."
 ```
 
 Roughly:
@@ -340,7 +340,7 @@ was published ([`examples/03-tool-packages.json`](examples/03-tool-packages.json
   "system_prompt": "You calculate. Use the tools of the package for every calculation.",
   "tool_packages": [
     {
-      "oci": "ghcr.io/example/grauwolf-tools/math:1.0",
+      "oci": "ghcr.io/example/ahornblatt-tools/math:1.0",
       "tools": ["add", "multiply"],
       "as": { "multiply": "times" }
     }
@@ -358,18 +358,18 @@ was published ([`examples/03-tool-packages.json`](examples/03-tool-packages.json
 Look at a package before you use it, and fetch it in advance:
 
 ```sh
-grauwolf tools inspect ghcr.io/example/grauwolf-tools/math:1.0
-grauwolf tools pull ghcr.io/example/grauwolf-tools/math:1.0
+ahornblatt tools inspect ghcr.io/example/ahornblatt-tools/math:1.0
+ahornblatt tools pull ghcr.io/example/ahornblatt-tools/math:1.0
 ```
 
 `inspect` prints the digest, the tool ABI version, and per tool its description, argument schema and
-module hash; `pull` fetches and verifies the package into the cache (`.grauwolf/tools/packages/`).
+module hash; `pull` fetches and verifies the package into the cache (`.ahornblatt/tools/packages/`).
 
-### The lockfile `grauwolf.lock`
+### The lockfile `ahornblatt.lock`
 
 The first time a spec with `tool_packages` is run (`spec run`, `chat`, `serve`, `build`, `generate`)
-or locked with `grauwolf tools lock spec.json`, grauwolf resolves every reference to the **digest** of
-the package and writes `grauwolf.lock` next to the spec: per reference as written, the manifest
+or locked with `ahornblatt tools lock spec.json`, ahornblatt resolves every reference to the **digest** of
+the package and writes `ahornblatt.lock` next to the spec: per reference as written, the manifest
 digest and the SHA-256 of every module. Commit it. From then on the reference is fetched by digest,
 not by tag, so a moved tag changes nothing; delete the entry (or the file) to update.
 
@@ -379,14 +379,14 @@ instead of changing the lockfile (a missing or stale entry is the error; for a t
 uses is stale).
 
 ```sh
-grauwolf tools lock docs/user-guide/examples/03-tool-packages.json
-grauwolf spec run spec.json "What is 17 times 3?" --locked
+ahornblatt tools lock docs/user-guide/examples/03-tool-packages.json
+ahornblatt spec run spec.json "What is 17 times 3?" --locked
 ```
 
 Roughly:
 
 ```text
-docs/user-guide/examples/grauwolf.lock: 1 locked (2 tools)
+docs/user-guide/examples/ahornblatt.lock: 1 locked (2 tools)
 17 times 3 is 51.
 ```
 
@@ -399,7 +399,7 @@ used straight from a git repository, without a registry
 ```json
 "tool_packages": [
   {
-    "git": "https://github.com/example/grauwolf-tools.git",
+    "git": "https://github.com/example/ahornblatt-tools.git",
     "path": "text-and-math",
     "tag": "v1.0.0",
     "tools": ["add", "count_words"],
@@ -416,16 +416,16 @@ used straight from a git repository, without a registry
   A tag or branch is resolved to a commit once and then locked; prefer `rev` or a tag.
 - `tools` and `as` work as for `oci`.
 
-grauwolf fetches that commit (shallow when the server allows it), reads `grauwolf-tools.json` and
+ahornblatt fetches that commit (shallow when the server allows it), reads `ahornblatt-tools.json` and
 `src/<tool>.rs` from the folder and **builds the modules itself** with the isolated tool build, so
 the Rust toolchain is needed the first time (see [the build options](reference-cli.md)). Prebuilt
 `.wasm` files in the folder are ignored.
 
 The lockfile records the commit and the hash of every module under a key that is the entry as
 written: `git+<url>[//<path>]@<rev>`, `…@tag:<tag>` or `…@branch:<branch>`, for example
-`git+https://github.com/example/grauwolf-tools.git//text-and-math@tag:v1.0.0`. A locked entry is
+`git+https://github.com/example/ahornblatt-tools.git//text-and-math@tag:v1.0.0`. A locked entry is
 fetched by its commit, never by tag or branch. The built package is cached per commit and path in
-`.grauwolf/tools/packages/`; with the cache and the lockfile a later run needs neither network nor
+`.ahornblatt/tools/packages/`; with the cache and the lockfile a later run needs neither network nor
 toolchain. If the cache is gone and another toolchain builds different bytes, the module hash no
 longer matches the lock and resolving fails: git packages are reproducible by commit, not
 bit for bit. `--locked` behaves as for OCI.
@@ -440,8 +440,8 @@ everything that does not start with `git+` is an OCI reference. The same rules a
 (`https`, `http` only for `localhost` and `127.0.0.1`, no credentials in the URL, a relative folder):
 
 ```sh
-grauwolf tools inspect git+https://github.com/example/grauwolf-tools.git//text-and-math@tag:v1.0.0
-grauwolf tools pull    git+https://github.com/example/grauwolf-tools.git//text-and-math@tag:v1.0.0
+ahornblatt tools inspect git+https://github.com/example/ahornblatt-tools.git//text-and-math@tag:v1.0.0
+ahornblatt tools pull    git+https://github.com/example/ahornblatt-tools.git//text-and-math@tag:v1.0.0
 ```
 
 `inspect` fetches the commit but **builds nothing** (no Rust toolchain needed). It prints the
@@ -462,16 +462,16 @@ resolves from the cache without network and toolchain; `tools lock` writes the l
 ### Registries, logins and plain http
 
 Public packages are pulled anonymously. For a registry that needs a login set
-`GRAUWOLF_REGISTRY_AUTH` to a JSON map from registry to `"user:token"` (or to a bare bearer token):
+`AHORNBLATT_REGISTRY_AUTH` to a JSON map from registry to `"user:token"` (or to a bare bearer token):
 
 ```sh
-export GRAUWOLF_REGISTRY_AUTH='{"ghcr.io": "my-user:ghp_xxxxxxxx"}'
+export AHORNBLATT_REGISTRY_AUTH='{"ghcr.io": "my-user:ghp_xxxxxxxx"}'
 ```
 
 If you are already logged in with Docker (`docker login`), nothing else is needed: when a registry
-asks for credentials and `GRAUWOLF_REGISTRY_AUTH` has no entry for it, grauwolf reads the Docker
+asks for credentials and `AHORNBLATT_REGISTRY_AUTH` has no entry for it, ahornblatt reads the Docker
 configuration (`$DOCKER_CONFIG/config.json`, else `~/.docker/config.json`). The order is
-`GRAUWOLF_REGISTRY_AUTH`, then the Docker configuration, where a credential helper wins over
+`AHORNBLATT_REGISTRY_AUTH`, then the Docker configuration, where a credential helper wins over
 stored `auths`:
 
 ```json
@@ -483,7 +483,7 @@ stored `auths`:
 ```
 
 - `auths.<registry>.auth` is base64 of `user:password`; `identitytoken` is sent as a bearer token.
-- `credHelpers.<registry>` and `credsStore` name a helper: grauwolf runs
+- `credHelpers.<registry>` and `credsStore` name a helper: ahornblatt runs
   `docker-credential-<name> get` (found in `PATH`) with the registry on stdin, as Docker does. This
   is a program you configured yourself; its output is never printed or logged. A missing helper is
   reported by name.
@@ -495,13 +495,13 @@ use plain http, like Docker's insecure-local default – handy for a local `regi
 
 ### Publishing your own package: `tools pack` and `tools push`
 
-A **package folder** has a manifest `grauwolf-tools.json` and one file with the code body per tool
+A **package folder** has a manifest `ahornblatt-tools.json` and one file with the code body per tool
 in `src/`, the same format as [`code_file`](#tool-code-in-its-own-file-code_file). The folder
-[`examples/03-package`](examples/03-package/grauwolf-tools.json) holds two tools:
+[`examples/03-package`](examples/03-package/ahornblatt-tools.json) holds two tools:
 
 ```text
 03-package/
-  grauwolf-tools.json      name, version, and per tool: name, description, args
+  ahornblatt-tools.json      name, version, and per tool: name, description, args
   src/add.rs               code body of the tool add
   src/count_words.rs       code body of the tool count_words
 ```
@@ -526,34 +526,34 @@ OCI image layout: a directory with `oci-layout`, `index.json` and `blobs/sha256/
 same digests. `tools push` uploads the layout (or a package folder, which is packed first):
 
 ```sh
-grauwolf tools pack docs/user-guide/examples/03-package
-grauwolf tools push docs/user-guide/examples/03-package/dist registry.example.com/team/text-and-math:1.0
+ahornblatt tools pack docs/user-guide/examples/03-package
+ahornblatt tools push docs/user-guide/examples/03-package/dist registry.example.com/team/text-and-math:1.0
 ```
 
-Before packing you can check a folder without building anything: `grauwolf tools validate
-docs/user-guide/examples/03-package` reads `grauwolf-tools.json` and the code of every tool in
+Before packing you can check a folder without building anything: `ahornblatt tools validate
+docs/user-guide/examples/03-package` reads `ahornblatt-tools.json` and the code of every tool in
 `src/` with the rules of `tools pack` (including the forbidden constructs of tool code), reports
 every problem and exits with 1 if there is one.
 
-#### The lean program `grauwolf-tools`
+#### The lean program `ahornblatt-tools`
 
-Everything in `grauwolf tools …` is also available as a program of its own, `grauwolf-tools`,
+Everything in `ahornblatt tools …` is also available as a program of its own, `ahornblatt-tools`,
 for tool authors and CI pipelines that only build, check, pack and publish tools: it has no model
 providers, sandbox, MCP or HTTP server, so it is about 8 MB and builds in under a minute. The
 commands and options are the same without the `tools` word:
 
 ```sh
-grauwolf-tools validate docs/user-guide/examples/03-package
-grauwolf-tools pack docs/user-guide/examples/03-package
-grauwolf-tools push docs/user-guide/examples/03-package registry.example.com/team/text-and-math:1.0
+ahornblatt-tools validate docs/user-guide/examples/03-package
+ahornblatt-tools pack docs/user-guide/examples/03-package
+ahornblatt-tools push docs/user-guide/examples/03-package registry.example.com/team/text-and-math:1.0
 ```
 
-Install it with `cargo install --git https://github.com/agentsw0rk/grauwolf grauwolf-tools-app`, build
-it on a Mac with `scripts/build-macos.sh --tools`, or use the image `ghcr.io/agentsw0rk/grauwolf-tools`
+Install it with `cargo install --git https://github.com/agentsw0rk/ahornblatt ahornblatt-tools-app`, build
+it on a Mac with `scripts/build-macos.sh --tools`, or use the image `ghcr.io/agentsw0rk/ahornblatt-tools`
 (`docker/tools.Dockerfile`; it contains the Rust toolchain with the WASM target, which building
-tools needs). `grauwolf-tools lock <spec>` locks the tool packages and git skills of a spec and its
-local sub-agents like `grauwolf tools lock`, but does not check the spec otherwise (providers,
-skill directories); use `grauwolf spec validate` for that.
+tools needs). `ahornblatt-tools lock <spec>` locks the tool packages and git skills of a spec and its
+local sub-agents like `ahornblatt tools lock`, but does not check the spec otherwise (providers,
+skill directories); use `ahornblatt spec validate` for that.
 
 Roughly:
 
@@ -565,20 +565,20 @@ registry.example.com/team/text-and-math:1.0@sha256:a025e887…
 The last line is the full reference by digest; put it into a spec to pin the package exactly.
 Blobs the registry already has are not uploaded again, a reference without tag is pushed as
 `latest`, and a registry that asks for a login is answered with the credentials described above
-(with the push permission). Check the result with `grauwolf tools inspect <ref>`.
+(with the push permission). Check the result with `ahornblatt tools inspect <ref>`.
 
 A package can also describe itself (`description`, `license`, `authors`, `source`) and ask for
 stricter sandbox `limits` per tool; `push` adds every pushed version to the **tool catalog** of the
-registry, and `grauwolf-tools new` scaffolds a package folder with tests and a CI workflow – all in
+registry, and `ahornblatt-tools new` scaffolds a package folder with tests and a CI workflow – all in
 [chapter 15](15-the-tool-catalog.md).
 
 ### Trust: the tool policy and signatures
 
 A tool package is third-party code. The sandbox limits what it can do, and a **tool policy** limits
 where it may come from and who must have vouched for it. Without a policy everything is allowed
-and nothing has to be signed. The policy is the table `[tool_packages]` of a `grauwolf.toml` next
-to the spec, or of the file named by `GRAUWOLF_TOOL_POLICY` (which wins). Paths in it are relative
-to the policy file ([`examples/03-policy/grauwolf.toml`](examples/03-policy/grauwolf.toml); all
+and nothing has to be signed. The policy is the table `[tool_packages]` of a `ahornblatt.toml` next
+to the spec, or of the file named by `AHORNBLATT_TOOL_POLICY` (which wins). Paths in it are relative
+to the policy file ([`examples/03-policy/ahornblatt.toml`](examples/03-policy/ahornblatt.toml); all
 settings in the [configuration reference](reference-config.md)):
 
 ```toml
@@ -600,16 +600,16 @@ git_allowed_signers = "keys/allowed_signers"
 public key:
 
 ```sh
-grauwolf tools keygen team                 # writes team.key (keep secret) and team.pub
-grauwolf tools push docs/user-guide/examples/03-package registry.example.com/team/text-and-math:1.0 \
+ahornblatt tools keygen team                 # writes team.key (keep secret) and team.pub
+ahornblatt tools push docs/user-guide/examples/03-package registry.example.com/team/text-and-math:1.0 \
   --sign-key team.key
-mkdir keys && cp team.pub keys/            # referenced by oci_keys in grauwolf.toml
+mkdir keys && cp team.pub keys/            # referenced by oci_keys in ahornblatt.toml
 ```
 
 The signature is a cosign-compatible one (ECDSA P-256 over the simple-signing payload of the
 package digest, stored in the registry next to the package as `sha256-<digest>.sig`), so
 `oci_keys` also accepts public keys made by cosign. Keyless signing is not supported yet. When a
-package is pulled with `require_signatures`, grauwolf looks for a signature of one of the
+package is pulled with `require_signatures`, ahornblatt looks for a signature of one of the
 `oci_keys` for exactly this registry, repository and digest; the signatures are stored with the
 cache entry, so the check works again offline, a changed key list applies to cached packages
 without network, and with `--locked` nothing is fetched to check a package that was cached before.
@@ -620,7 +620,7 @@ error: `registry.example.com/team/text-and-math@sha256:a025e887…` does not sat
 (`require_signatures`): unsigned
 ```
 
-`grauwolf tools inspect <ref> [--key team.pub]` shows the status without refusing:
+`ahornblatt tools inspect <ref> [--key team.pub]` shows the status without refusing:
 `signed by SHA256:…`, `unsigned` or `signature invalid`. For git packages see
 [above](#tool-packages-from-a-git-repository): `tools inspect git+… [--allowed-signers <file>]`.
 
@@ -639,7 +639,7 @@ are not supported. A `rev` or `branch` entry needs a signed commit; a `tag` entr
 **annotated** tag or else a signed commit (a lightweight tag on an unsigned commit is refused). The check
 happens **before anything is built**. The raw commit and tag objects are stored with the cache
 entry, so a cached package is checked again without network. If they do not satisfy a changed policy
-(or were cached before the policy existed), grauwolf fetches them again, which `--locked` forbids
+(or were cached before the policy existed), ahornblatt fetches them again, which `--locked` forbids
 (the message says so; resolve once without it). A git entry under `require_signatures` needs
 `git_allowed_signers`, otherwise it is refused with that hint.
 
@@ -654,7 +654,7 @@ generate in CI.
 - `spec validate` checks the reference syntax and the names it knows without network: the tools you
   list in `tools`, after renaming, against each other and against your other tools. It never fetches
   anything. Name the tools you want in `tools` if a subgraph's tool list refers to them.
-- When the package is resolved: digests of manifest and modules, that it is a grauwolf tool package,
+- When the package is resolved: digests of manifest and modules, that it is a ahornblatt tool package,
   the tool ABI version (only `1` exists), that the tools you select exist and that no name clashes.
 - With a [tool policy](#trust-the-tool-policy-and-signatures): the allowed registries and git hosts
   first (before the cache, the lockfile or the network are looked at), then, with
@@ -717,7 +717,7 @@ besides skills.
 ```json
 "skills": [
   { "dir": "03-skills" },
-  { "git": "https://github.com/example/grauwolf-skills.git", "path": "writing",
+  { "git": "https://github.com/example/ahornblatt-skills.git", "path": "writing",
     "tag": "v1.0.0", "names": ["pirate-translator"] }
 ]
 ```
@@ -726,11 +726,11 @@ besides skills.
 [tool package](#tool-packages-from-a-git-repository): `https://` (`http://` only for `localhost`),
 no user info in the URL (private repositories use `GIT_TOKEN`), `path` is the folder with the skill
 folders (default: the repository root), and exactly one of `rev`, `tag` and `branch`. The commit is
-recorded in the `skills` section of `grauwolf.lock` next to the spec, together with a hash of the
-files; `grauwolf tools lock <spec>` writes it (the same command also locks `tool_packages`), and
+recorded in the `skills` section of `ahornblatt.lock` next to the spec, together with a hash of the
+files; `ahornblatt tools lock <spec>` writes it (the same command also locks `tool_packages`), and
 `spec run`, `spec serve` and the others resolve a missing entry when they start. With `--locked` the
 lockfile is never changed and a locked source is read from the cache
-(`.grauwolf/tools/packages/skills-<commit>…`) without network access; the files in the cache are
+(`.ahornblatt/tools/packages/skills-<commit>…`) without network access; the files in the cache are
 verified on every use. The [tool policy](#trust-the-tool-policy-and-signatures) applies too:
 `allowed_git_hosts`, and with `require_signatures` a commit or tag signed by one of the
 `git_allowed_signers`.
@@ -757,8 +757,8 @@ refused.
 
 ## Built-in tools: `builtin_tools`
 
-Some tools come ready-made with grauwolf. They do not run in the sandbox but with the permissions
-of the grauwolf process – that is why you select each one individually.
+Some tools come ready-made with ahornblatt. They do not run in the sandbox but with the permissions
+of the ahornblatt process – that is why you select each one individually.
 
 | Tool | Arguments | Effect |
 |---|---|---|
@@ -797,7 +797,7 @@ An agent that reads notes and asks back when something is unclear
 ```
 
 ```sh
-grauwolf spec run docs/user-guide/examples/03-files.json "When is my dentist appointment?"
+ahornblatt spec run docs/user-guide/examples/03-files.json "When is my dentist appointment?"
 ```
 
 Roughly:
@@ -940,7 +940,7 @@ Data Center are not covered.
 
 **Git.** One fixed repository per spec: `repo_url` (`https://`, without user name and password),
 `directory` (below `root`, or the spec's directory without `root`; default `repo`). The tools are part
-of grauwolf (libgit2 with an own HTTP transport); no `git` program is needed, not even in the container image. `git_checkout` clones on the
+of ahornblatt (libgit2 with an own HTTP transport); no `git` program is needed, not even in the container image. `git_checkout` clones on the
 first call and fetches afterwards, then switches to a branch (fast-forwarded to the remote), a tag or
 a commit hash (detached). It refuses to run with uncommitted changes, when leaving a branch with
 commits that are not pushed, and when a branch has diverged from the remote – the refusals start with
@@ -955,8 +955,8 @@ current branch to the same name, never with force.
   is sent in memory as the `Authorization` header (user `x-access-token`), only for network
   commands and only to the scheme and host of `repo_url`, and never appears in a URL, a result or
   a log. Commits use `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` (default
-  `grauwolf agent`, `agent@grauwolf.local`).
-- **Guard:** before it fetches, lists or pushes, grauwolf checks that `.git/config` still names exactly
+  `ahornblatt agent`, `agent@ahornblatt.local`).
+- **Guard:** before it fetches, lists or pushes, ahornblatt checks that `.git/config` still names exactly
   `repo_url` as `origin`, without `pushurl` and without `url.*.insteadOf`. This way a file tool that
   writes into the same directory cannot redirect the token to another server; the call is refused.
 - **Redirects are refused:** the tools follow no HTTP redirect (not even to the same host); a
@@ -1019,7 +1019,7 @@ An agent that works on a ticket ([`examples/03-jira-git.json`](examples/03-jira-
 
 ```sh
 export ATLASSIAN_EMAIL=me@example.com ATLASSIAN_API_TOKEN=… GIT_TOKEN=…
-grauwolf spec run docs/user-guide/examples/03-jira-git.json "Work on ticket ABC-42"
+ahornblatt spec run docs/user-guide/examples/03-jira-git.json "Work on ticket ABC-42"
 ```
 
 Without a variable the run does not start:
@@ -1092,7 +1092,7 @@ name or an absolute path (`InvalidAllowedProgram`), `*` only exists in shell mod
 ```
 
 The tool then takes `{ command }` and runs it with `sh -c` in `root`, with the same cleared
-environment, timeout and output limit. It is a shell with the permissions of the grauwolf process
+environment, timeout and output limit. It is a shell with the permissions of the ahornblatt process
 and no OS sandbox: the model can delete files below your user's reach, read what the environment of
 `PATH` programs can read and reach every service your machine can reach. That is why three
 deliberate settings are required (`shell`, `allowed: ["*"]`, `i_understand_shell`; any other
@@ -1135,11 +1135,11 @@ before the run.
 
 ## Asking before tools run: `--confirm-tools`
 
-With `--confirm-tools`, grauwolf asks on the console before every call of the named tools
+With `--confirm-tools`, ahornblatt asks on the console before every call of the named tools
 (comma-separated):
 
 ```sh
-grauwolf spec run docs/user-guide/examples/03-files.json "What is in notes.md?" --confirm-tools read_file
+ahornblatt spec run docs/user-guide/examples/03-files.json "What is in notes.md?" --confirm-tools read_file
 ```
 
 Roughly:
@@ -1157,7 +1157,7 @@ every tool, including your own. How approvals work when running as a service is 
 ## Self-made tools
 
 An agent can also write new tools for itself during a run: with `self_tools` it gets a
-`create_tool` tool, grauwolf builds the code into the sandbox, and by default a human confirms
+`create_tool` tool, ahornblatt builds the code into the sandbox, and by default a human confirms
 every new tool. How to do this safely and under control is shown in
 [Chapter 10](10-self-made-tools.md).
 
@@ -1165,11 +1165,11 @@ every new tool. How to do this safely and under control is shown in
 
 - A tool has `name`, `description`, `args` (JSON Schema) and code; the model decides when it is called.
 - The code is the body of `fn tool(args: serde_json::Value) -> Result<String, String>` – only std and `serde_json`, in a sandbox without network and files.
-- `spec run` builds tools automatically, `spec build` in advance; the cache lives in `.grauwolf/tools`. `spec validate` does not compile.
+- `spec run` builds tools automatically, `spec build` in advance; the cache lives in `.ahornblatt/tools`. `spec validate` does not compile.
 - `code_file` moves the code out, `tool_files` whole tool definitions; paths are relative to the file that names them.
 - `tools_dir` loads tools from a directory before every run; unusable files are skipped and reported.
-- `tool_packages` imports ready-built tools from an OCI registry (`oci`, `tools`, `as`); `grauwolf.lock` pins the digests, `--locked` forbids changing it, `GRAUWOLF_REGISTRY_AUTH` or the Docker configuration hold credentials; `tools pack` and `tools push` publish your own package folder. A tool policy (`grauwolf.toml`) can restrict registries and git hosts and require signatures (`tools keygen`, `tools push --sign-key`, signed git commits and tags).
-- `skills` lists skill folders (`dir`, or `git` with `rev`/`tag`/`branch`); the agent gets a skill list in its system prompt and the read-only tools `load_skill` and `read_skill_file`; git sources are locked in `grauwolf.lock` (`tools lock`), generated images contain copies in `app/`.
+- `tool_packages` imports ready-built tools from an OCI registry (`oci`, `tools`, `as`); `ahornblatt.lock` pins the digests, `--locked` forbids changing it, `AHORNBLATT_REGISTRY_AUTH` or the Docker configuration hold credentials; `tools pack` and `tools push` publish your own package folder. A tool policy (`ahornblatt.toml`) can restrict registries and git hosts and require signatures (`tools keygen`, `tools push --sign-key`, signed git commits and tags).
+- `skills` lists skill folders (`dir`, or `git` with `rev`/`tag`/`branch`); the agent gets a skill list in its system prompt and the read-only tools `load_skill` and `read_skill_file`; git sources are locked in `ahornblatt.lock` (`tools lock`), generated images contain copies in `app/`.
 - `builtin_tools` provides file tools (only under `root`) and the user tools `say_to_user`/`ask_user`.
 - `think`, `fetch` (hosts from `builtin_tools.fetch`, HTTPS only, no private addresses unless listed), `store_value`/`retrieve_value`/`list_keys` (`kv.json` under `root`) and the todo tools (list per run, part of checkpoints) round off the built-in tools.
 - Jira, Confluence and git tools need their section in `builtin_tools` and credentials from the environment (`ATLASSIAN_EMAIL`, `ATLASSIAN_API_TOKEN`, `GIT_TOKEN`); a missing one stops the run before it starts.

@@ -1,18 +1,18 @@
 # Chapter 6: The generator
 
-grauwolf runs a spec in two ways: the **interpreter** builds a graph from the JSON at runtime, and
+ahornblatt runs a spec in two ways: the **interpreter** builds a graph from the JSON at runtime, and
 the **generator** writes a standalone Rust crate from it that uses the typed builder from
-`grauwolf-graph` and is therefore checked at compile time. How you invoke it as a user
-(`grauwolf spec generate`) is described in the
+`ahornblatt-graph` and is therefore checked at compile time. How you invoke it as a user
+(`ahornblatt spec generate`) is described in the
 [user guide, chapter 11](../user-guide/11-code-generation.md). This chapter is about the inside:
-How is `grauwolf-generator` structured, how do new node kinds get into it, what can it not do (yet),
+How is `ahornblatt-generator` structured, how do new node kinds get into it, what can it not do (yet),
 and how do the equivalence tests ensure that both paths do the same thing?
 
 ## 6.1 Overview
 
-`grauwolf-generator` lives in the domain layer. It executes nothing itself and writes no files: it
+`ahornblatt-generator` lives in the domain layer. It executes nothing itself and writes no files: it
 returns source code as a `String` or a crate as files in memory. Writing and `cargo check` are
-handled by the CLI (`crates/apps/grauwolf-cli/src/commands/spec/generate.rs`, function `run`).
+handled by the CLI (`crates/apps/ahornblatt-cli/src/commands/spec/generate.rs`, function `run`).
 
 ```mermaid
 flowchart LR
@@ -22,30 +22,30 @@ flowchart LR
   GL --> G[graph / subgraph_*: TypedGraph::build]
   GL --> M[model, prompt, run / run_with_tools, tools]
   G --> TP[templates::node / templates::condition]
-  GL --> F[grauwolf-codegen: syn check + prettyplease]
+  GL --> F[ahornblatt-codegen: syn check + prettyplease]
   F --> L[src/lib.rs as String]
   L --> GC[generate_crate: + Cargo.toml + tools/*.wasm]
   GC --> CLI[CLI writes files, optionally cargo check]
 ```
 
-Dependencies: `grauwolf-spec` (spec, constants such as `SUBGRAPH_KIND`), `grauwolf-codegen` (the
-generic code builder, a fork of `carllerche/codegen`, ADR-0013) and `grauwolf-tools` (for
+Dependencies: `ahornblatt-spec` (spec, constants such as `SUBGRAPH_KIND`), `ahornblatt-codegen` (the
+generic code builder, a fork of `carllerche/codegen`, ADR-0013) and `ahornblatt-tools` (for
 `ToolArtifact`, `ResolvedTool` and `ToolSourceCrate`).
 
 ## 6.2 The public API
 
-There are two entry points (`crates/domain/grauwolf-generator/src/lib.rs`):
+There are two entry points (`crates/domain/ahornblatt-generator/src/lib.rs`):
 
 ```rust
 pub fn generate_lib(spec: &AgentSpec) -> Result<String, GeneratorError>;
 
 pub fn generate_crate(
     spec: &AgentSpec,
-    grauwolf: &GrauwolfDependency,
+    ahornblatt: &AhornblattDependency,
     artifacts: &[ToolArtifact],
 ) -> Result<GeneratedCrate, GeneratorError>;
 
-pub enum GrauwolfDependency { Path(PathBuf) }   // `crates/` directory of a checkout
+pub enum AhornblattDependency { Path(PathBuf) }   // `crates/` directory of a checkout
 
 pub struct GeneratedCrate {
     pub files: BTreeMap<PathBuf, String>,          // Cargo.toml, src/lib.rs
@@ -54,12 +54,12 @@ pub struct GeneratedCrate {
 ```
 
 The simplest example is the snapshot test for the echo spec
-(`crates/domain/grauwolf-generator/tests/generate.rs`):
+(`crates/domain/ahornblatt-generator/tests/generate.rs`):
 
 ```rust
 #[test]
 fn generates_a_typed_graph_library_for_the_echo_spec() {
-    let source = grauwolf_generator::generate_lib(&example("echo.json")).unwrap();
+    let source = ahornblatt_generator::generate_lib(&example("echo.json")).unwrap();
     insta::assert_snapshot!(source);
 }
 ```
@@ -72,20 +72,20 @@ From `examples/specs/echo.json` (one `llm_request` node, an edge to `finish` on
 //! Generated from the AgentSpec `echo` – do not edit by hand.
 
 use std::sync::Arc;
-use grauwolf_agents::AgentContext;
-use grauwolf_graph::{GraphError, TypedGraph};
-use grauwolf_llm::PromptExecutor;
-use grauwolf_prompt::{LlModel, Prompt};
-use grauwolf_agents::events::{AgentEvent, Feature};
+use ahornblatt_agents::AgentContext;
+use ahornblatt_graph::{GraphError, TypedGraph};
+use ahornblatt_llm::PromptExecutor;
+use ahornblatt_prompt::{LlModel, Prompt};
+use ahornblatt_agents::events::{AgentEvent, Feature};
 /// Strategy graph of the agent.
 pub fn graph() -> Result<TypedGraph<AgentContext, String, String>, GraphError> {
     TypedGraph::build(|g| {
-        let node_call_llm = g.node("call_llm", grauwolf_agents::nodes::llm_request);
+        let node_call_llm = g.node("call_llm", ahornblatt_agents::nodes::llm_request);
         g.edge(&g.start(), &node_call_llm);
         g.edge_when(
             &node_call_llm,
             &g.finish(),
-            grauwolf_agents::conditions::on_assistant_message,
+            ahornblatt_agents::conditions::on_assistant_message,
         );
     })
 }
@@ -112,12 +112,12 @@ pub async fn run_observed(
 ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     let mut ctx = AgentContext::new(executor, model(), prompt());
     // … install features, then one call of the run lifecycle
-    //   (`grauwolf_agents::run_lifecycle::AgentRun`, ADR-0116) around graph.run_observed(..):
+    //   (`ahornblatt_agents::run_lifecycle::AgentRun`, ADR-0116) around graph.run_observed(..):
     //   AgentStarting, memory, knowledge, AgentCompleted or AgentFailed
 }
 /// The spec of this crate as JSON (for `run_app`, ADR-0084).
 pub const SPEC_JSON: &str = "{\"spec_version\":1,\"name\":\"echo\", … }";
-/// Runs the agent like `grauwolf spec run`: providers from the environment, external tools, sub-agents and long-term memory (shared area) with paths relative to `base_dir` (feature `app`).
+/// Runs the agent like `ahornblatt spec run`: providers from the environment, external tools, sub-agents and long-term memory (shared area) with paths relative to `base_dir` (feature `app`).
 #[cfg(feature = "app")]
 pub async fn run_app(/* … */) { /* … */ }
 // … provision(base_dir, options), run_provisioned(&provisioned, input, run_options) and
@@ -142,7 +142,7 @@ ADR-0041): `AgentSpec::from_json` already expands them into an ordinary `graph`.
 | `run(executor, input)` | always | fresh `AgentContext`, `graph()?.run(..)` |
 | `tools()` | spec has `tools` | loads the embedded WASM artifacts into `SandboxRuntime` |
 | `EXTERNAL_TOOLS`, `run_with_tools(executor, input, external)`, `tools(external)` | spec has external tools | ADR-0050, see 6.5 |
-| `run_with_memory(executor, input, [external,] memory)` | `auto_recall`, `auto_remember` or `remember_compressed` | recall/store via `grauwolf_agents::memory` as in the interpreter (ADR-0084) |
+| `run_with_memory(executor, input, [external,] memory)` | `auto_recall`, `auto_remember` or `remember_compressed` | recall/store via `ahornblatt_agents::memory` as in the interpreter (ADR-0084) |
 | `run_with_decider(executor, input, [external,] [memory,] decider)` | a decision node names `decider: system_one` | `decider: Option<Arc<dyn Decider>>`, set on the context; `run_provisioned` passes `provisioned.decider()`, which provisioning builds from `RKEV_BASE_URL` (ADR-0100) |
 | `run_observed(executor, input, [external,] [memory,] [decider,] features)` | always | core of all entry points; features see the same events in the same order as with the interpreter (ADR-0084 addendum) |
 | `SPEC_JSON`, `provision(base_dir, ProvisionOptions)`, `run_provisioned(&provisioned, input, RunOptions)`, `run_app(base_dir, input)`, `run_app_with(base_dir, input, provision_options, run_options)` | always (the functions only with Cargo feature `app`) | one `ProvisionedAgent::new` call sets up providers, external tools, sub-agents and memory like `spec run` (ADR-0084, ADR-0114); `run_provisioned` brings the user's memory, key-value store and sub-agents per run; the facade is an optional dependency of the crate, without default features |
@@ -151,7 +151,7 @@ Node variables are named `node_<id>` – the prefix prevents collisions with Rus
 Edges become `g.edge(..)` or `g.edge_when(.., <condition>)` in declaration order, i.e. with the
 same "first matching edge wins" semantics as in the interpreter.
 
-The entire source code is checked by `grauwolf-codegen` with `syn` and formatted with
+The entire source code is checked by `ahornblatt-codegen` with `syn` and formatted with
 `prettyplease`. If it is not valid Rust, you get `GeneratorError::InvalidCode` – this almost always
 points to a bug in a template.
 
@@ -169,10 +169,10 @@ e.g. `/types/Ticket/properties/meta`.
 
 `generate_crate_with(spec, dep, artifacts, &GenerateOptions { service: true })` (the plain
 `generate_crate` uses the default) adds `src/main.rs`, a Cargo feature
-`service = ["app", "grauwolf/service", "grauwolf/otel", "grauwolf/credentials"]` (the tracing of ADR-0123 costs about 19 more crates; the credential sources of ADR-0110 are needed because `grauwolf-k8-ops agent deploy` gives every agent a `[credentials]` configuration; a full facade has both anyway) and a `[[bin]]` named `agent` with
+`service = ["app", "ahornblatt/service", "ahornblatt/otel", "ahornblatt/credentials"]` (the tracing of ADR-0123 costs about 19 more crates; the credential sources of ADR-0110 are needed because `ahornblatt-k8-ops agent deploy` gives every agent a `[credentials]` configuration; a full facade has both anyway) and a `[[bin]]` named `agent` with
 `required-features = ["service"]`, so that the library builds as before without the feature. The
 binary name is fixed instead of the spec's name so that container images need not know it. The
-whole `main` is a call of `grauwolf::service::main(SPEC_JSON, provision, run)`: `provision` calls the
+whole `main` is a call of `ahornblatt::service::main(SPEC_JSON, provision, run)`: `provision` calls the
 generated `provision(base_dir, options)` once at start (executor, MCP servers, knowledge index,
 sub-agents), and `run` converts the JSON input into the crate's input type, calls
 `run_provisioned(&agent, input, options)` for each request and converts the output back (snapshots `generate__echo_service_main.snap` and
@@ -180,23 +180,23 @@ sub-agents), and `run` converts the JSON input into the crate's input type, call
 (chapter 8) and reads the environment (`ServiceConfig::from_env`). `GeneratedAgent` maps the server's `RunExtras` (conversation, attachments, approver, frame sink,
 features) onto `RunOptions`, so `run_provisioned` keeps conversations and asks for approvals as `spec serve` does; the
 test `generated_services_answer_health_and_run` in `tests/equivalence.rs` builds the binary and
-checks `/health`, `/run` and A2A on the additional port against a mocked Ollama. `generated_services_authenticate_callers_by_spiffe` runs the same binary with `GRAUWOLF_SPIFFE=1` against the fake Workload API of `grauwolf-spiffe` (a Unix socket served by the test process): a mapped client reaches the mTLS port, an unmapped one gets `403`, a client without a certificate is refused and `agent_starting` carries `caller` (ADR-0109, ADR-0119). `generated_services_export_spans_and_continue_the_callers_trace` runs it with `GRAUWOLF_OTEL=1` against a wiremock that accepts `POST /v1/traces`, sends a request with a `traceparent`, ends the service with SIGTERM and looks for the trace ID, the parent span ID, `invoke_agent` and the service name in the bodies (ADR-0123; the protobuf is searched, not decoded). All three tests share one build directory and take turns. The CLI offers
+checks `/health`, `/run` and A2A on the additional port against a mocked Ollama. `generated_services_authenticate_callers_by_spiffe` runs the same binary with `AHORNBLATT_SPIFFE=1` against the fake Workload API of `ahornblatt-spiffe` (a Unix socket served by the test process): a mapped client reaches the mTLS port, an unmapped one gets `403`, a client without a certificate is refused and `agent_starting` carries `caller` (ADR-0109, ADR-0119). `generated_services_export_spans_and_continue_the_callers_trace` runs it with `AHORNBLATT_OTEL=1` against a wiremock that accepts `POST /v1/traces`, sends a request with a `traceparent`, ends the service with SIGTERM and looks for the trace ID, the parent span ID, `invoke_agent` and the service name in the bodies (ADR-0123; the protobuf is searched, not decoded). All three tests share one build directory and take turns. The CLI offers
 this as `spec generate --service` (`--check` then checks with the feature `service`).
 
 ### `Dockerfile` for the service
 
 `GenerateOptions { dockerfile: Some(DockerfileOptions { builder_image, expected_builder_version }) }` (implies `service`)
 adds `Dockerfile` and `.dockerignore` (module `docker`; snapshots `generate__echo_dockerfile.snap`). The build stage starts `FROM <builder_image>`, copies the lock
-file of the builder (`/opt/grauwolf/Cargo.lock`, so the versions are those of the pre-built
+file of the builder (`/opt/ahornblatt/Cargo.lock`, so the versions are those of the pre-built
 dependencies) and runs `cargo build --release --offline --features service` with
-`CARGO_TARGET_DIR=/opt/grauwolf/target`. With `expected_builder_version: Some(v)` the first build step
-is a guard (`RUN test "$GRAUWOLF_VERSION" = "v" || { echo …; exit 1; }`; the builder image sets the
+`CARGO_TARGET_DIR=/opt/ahornblatt/target`. With `expected_builder_version: Some(v)` the first build step
+is a guard (`RUN test "$AHORNBLATT_VERSION" = "v" || { echo …; exit 1; }`; the builder image sets the
 variable): a crate is built only by the builder of the release that generated it. The CLI passes its
 own version unless `--allow-builder-mismatch` is given (tests `the_dockerfile_refuses_a_builder_…`,
 `the_dockerfile_has_no_guard_…`). `default_builder_image(version)` names the release's builder. The runtime stage is always
 `gcr.io/distroless/cc-debian12:nonroot`; the git tools need no `git` program (libgit2 is linked
 into the binary, ADR-0104). The directory `app/` of the crate becomes `/app` (working directory and
-`GRAUWOLF_DATA_DIR`); the generator does not fill it, the caller copies the files the spec names
+`AHORNBLATT_DATA_DIR`); the generator does not fill it, the caller copies the files the spec names
 (the CLI does, chapter 11 of the user guide: `AgentTree::copy_into` copies the whole resolved agent
 tree, including the tool cache and the lockfile of the sub-agents, so that they run offline;
 [section 4.12](04-tools-internals.md#412-the-prepared-agent-tree-adr-0115)). The generator does not force `full_facade`; the
@@ -206,9 +206,9 @@ pre-built dependencies only fit crates generated with it, so callers set both (t
 ### `Cargo.toml` and artifacts
 
 `generate_crate` adds a manifest with its own `[workspace]` (so the crate is not attached to any
-surrounding workspace) and path dependencies on `<crates>/domain/grauwolf-agents`,
-`-graph`, `-llm`, `-prompt`. Depending on the spec, it adds: `grauwolf-planner` (for `plan`/`goap`),
-`serde`/`schemars` (for `types`), `serde_json`, `grauwolf-tools` and `grauwolf-sandbox` (for tools).
+surrounding workspace) and path dependencies on `<crates>/domain/ahornblatt-agents`,
+`-graph`, `-llm`, `-prompt`. Depending on the spec, it adds: `ahornblatt-planner` (for `plan`/`goap`),
+`serde`/`schemars` (for `types`), `serde_json`, `ahornblatt-tools` and `ahornblatt-sandbox` (for tools).
 `GenerateOptions { full_facade: true }` (CLI `--full-facade`) depends on the facade with its default
 features instead of the list the spec needs, so that all specs share one dependency graph and a
 builder image can pre-build it (ADR-0096; snapshot `generate__echo_full_facade_cargo_toml.snap`).
@@ -219,7 +219,7 @@ Tool code is **not** copied into the crate. The generator takes the prebuilt art
 
 ```rust
 pub fn tools() -> Result<ToolRegistry, Box<dyn std::error::Error + Send + Sync>> {
-    let runtime = grauwolf_sandbox::SandboxRuntime::new()?;
+    let runtime = ahornblatt_sandbox::SandboxRuntime::new()?;
     let registry = ToolRegistry::builder()
         .shared(
             runtime
@@ -238,7 +238,7 @@ pub fn tools() -> Result<ToolRegistry, Box<dyn std::error::Error + Send + Sync>>
 ```
 
 Tools of `tool_packages` (ADR-0107) come in `GenerateOptions::package_tools` (resolved by the
-caller, `grauwolf spec generate` fetches them): the generator derives a copy of the spec in which they
+caller, `ahornblatt spec generate` fetches them): the generator derives a copy of the spec in which they
 are tools without code and `tool_packages` is empty, so they are embedded like the others and the
 crate (including `SPEC_JSON`) knows no registry. Without `package_tools`, a spec with
 `tool_packages` is `GeneratorError::UnresolvedPackages`.
@@ -246,13 +246,13 @@ crate (including `SPEC_JSON`) knows no registry. Without `package_tools`, a spec
 **Tool sources (ADR-0095).** With `GenerateOptions { tool_sources: Some(crates), .. }` the generator
 embeds the same `tools/<name>.wasm` but writes no modules (and needs no artifacts): per tool
 `tools/<name>/Cargo.toml` and `tools/<name>/src/lib.rs`, the manifest `tools/tools.json`
-(`ToolSourcesManifest` of `grauwolf-tools`) and a standard-library-only `build.rs` that panics naming
-`grauwolf tools build .` while a module is missing. The generator has no guest template of its own:
-the `ToolSourceCrate`s (name, both files, SHA-256) come from `grauwolf_toolbuild::guest_crate`, the
+(`ToolSourcesManifest` of `ahornblatt-tools`) and a standard-library-only `build.rs` that panics naming
+`ahornblatt tools build .` while a module is missing. The generator has no guest template of its own:
+the `ToolSourceCrate`s (name, both files, SHA-256) come from `ahornblatt_toolbuild::guest_crate`, the
 same code `ToolBuilder::build` writes, which the CLI calls (`spec generate --tool-sources`); a tool
-without an entry is `GeneratorError::MissingToolSource`. `grauwolf tools build <dir>` checks the
+without an entry is `GeneratorError::MissingToolSource`. `ahornblatt tools build <dir>` checks the
 hashes with `source_hash` and compiles with `ToolBuilder::build_sources`. With `dockerfile`, the
-`Dockerfile` copies `tools/` and runs `grauwolf tools build .` before `COPY . .`. Snapshots
+`Dockerfile` copies `tools/` and runs `ahornblatt tools build .` before `COPY . .`. Snapshots
 `generate__tool_sources_*`; the slow test
 `generated_crates_with_tool_sources_build_after_their_modules_are_built` shows the failing `cargo
 build`, builds the modules and compares with the interpreter.
@@ -263,9 +263,9 @@ the interpreter.
 
 ## 6.4 Templates: how node kinds become Rust
 
-Every node kind and every edge condition from the catalogs in `grauwolf-graph` needs a
+Every node kind and every edge condition from the catalogs in `ahornblatt-graph` needs a
 generator template (ADR-0018, ADR-0021). Templates live in
-`crates/domain/grauwolf-generator/src/templates.rs` and return a **Rust expression** as text:
+`crates/domain/ahornblatt-generator/src/templates.rs` and return a **Rust expression** as text:
 
 ```rust
 pub fn node(kind: &str, params: &Value) -> Option<String>;
@@ -275,16 +275,16 @@ pub fn condition(kind: &str, params: &Value) -> Option<String>;
 Simple kinds are a path; parameterized kinds insert type and value parameters:
 
 ```rust
-"execute_tool" => "grauwolf_agents::nodes::execute_tool",
+"execute_tool" => "ahornblatt_agents::nodes::execute_tool",
 "llm_request_force_tool" => {
     return Some(format!(
-        "grauwolf_agents::nodes::llm_request_force_tool({:?})",
+        "ahornblatt_agents::nodes::llm_request_force_tool({:?})",
         params.get("tool")?.as_str()?
     ));
 }
 "compress_history" => { /* … */
     "keep_last" => Some(format!(
-        "grauwolf_agents::nodes::compress_history_keep_last::<{value}, {}>",
+        "ahornblatt_agents::nodes::compress_history_keep_last::<{value}, {}>",
         params["keep"].as_u64()?
     )),
 }
@@ -313,21 +313,21 @@ fn every_builtin_node_kind_has_a_template() {
 
 ### Structural kinds
 
-Six kinds (`code` among them, with the condition `on_code`) are not in the catalogs but are defined as constants in `grauwolf-spec-model` (re-exported by `grauwolf-spec`), because
+Six kinds (`code` among them, with the condition `on_code`) are not in the catalogs but are defined as constants in `ahornblatt-spec-model` (re-exported by `ahornblatt-spec`), because
 they reference other parts of the spec: `subgraph`, `parallel`, `plan`, `goap` and `for_each`.
 `graph_function` handles them directly:
 
 - **`subgraph`** → `let sub_x = subgraph_<name>()?;` before the builder and `g.subgraph("x", sub_x,
   scope)` inside it. The scope is `ToolSubset::new([...])` with its own tool list or
   `SubgraphScope::new().with_model(..)` with its own model (ADR-0043).
-- **`parallel`** → `grauwolf_agents::parallel::parallel::<I, O>(vec![Branch::new(..)…], Merge::…)`
+- **`parallel`** → `ahornblatt_agents::parallel::parallel::<I, O>(vec![Branch::new(..)…], Merge::…)`
   (ADR-0045).
-- **`for_each`** → `grauwolf_agents::for_each::for_each::<I, O>(ForEach::new(Body::…).with_max_parallel(n)…, id)`
+- **`for_each`** → `ahornblatt_agents::for_each::for_each::<I, O>(ForEach::new(Body::…).with_max_parallel(n)…, id)`
   with `Body::Agent(name)` or `Body::Graph { name, graph: subgraph_<name>()?.into_graph(), scope }`;
   the parameters come from `ForEachParams::parse`, like in the interpreter; `array<T>` types are
   `Vec<T>` (ADR-0101). The node kind `agent` is an ordinary catalog kind →
   `nodes::agent_step::<I, O>("name")`.
-- **`code`** (ADR-0102) → `grauwolf_agents::code::code_node_typed::<I, O>(module_<piece>.clone())`;
+- **`code`** (ADR-0102) → `ahornblatt_agents::code::code_node_typed::<I, O>(module_<piece>.clone())`;
   the module is `code_module("<piece name>", include_bytes!("../tools/<piece name>.wasm"))`, a
   function of the generated library that loads the embedded WASM module into the sandbox once per
   process. Code is **not** compiled natively into the service: the generated crate runs the same
@@ -338,8 +338,8 @@ they reference other parts of the spec: `subgraph`, `parallel`, `plan`, `goap` a
   in graph order, their artifacts are passed to `generate_crate` next to the tool artifacts (name =
   piece name), and `GenerateOptions::tool_sources` needs a source crate for each of them
   (`ToolSourceKind::Code`, `Condition`, `Transform` in `tools/tools.json`).
-- **`plan`** → `grauwolf_planner::plan_node(Arc<LlmPlanner>, max_iterations, id)` (ADR-0039).
-- **`goap`** → `grauwolf_planner::planner_node` with `goap::fact_planner` from the parameters as JSON
+- **`plan`** → `ahornblatt_planner::plan_node(Arc<LlmPlanner>, max_iterations, id)` (ADR-0039).
+- **`goap`** → `ahornblatt_planner::planner_node` with `goap::fact_planner` from the parameters as JSON
   (ADR-0070).
 
 Subgraphs are built **before** `TypedGraph::build`, because the builder closure cannot return
@@ -377,7 +377,7 @@ let output = my_agent::run_with_tools(executor, input, external).await?;
 
 Sub-agents from `agent_tools` come through the supplier port of provisioning, which the
 `AgentLoader` implements (see [chapter 3](03-rust-api.md)); generated code passes
-`AgentLoader::for_provisioning(..)`, which loads with `--locked` from the tool cache in `app/.grauwolf/tools` (ADR-0115).
+`AgentLoader::for_provisioning(..)`, which loads with `--locked` from the tool cache in `app/.ahornblatt/tools` (ADR-0115).
 
 ### Skills (ADR-0103)
 
@@ -407,7 +407,7 @@ outside). The equivalence case `skill_writer.json` compares output and events, i
 ## 6.6 What the generator cannot do: `Unsupported`
 
 Some things only live at the interpreter's runtime. For these, `generate_lib` immediately returns
-`GeneratorError::Unsupported { feature }` with the hint to run the spec with `grauwolf spec run`:
+`GeneratorError::Unsupported { feature }` with the hint to run the spec with `ahornblatt spec run`:
 
 | `feature` | Reason |
 |---|---|
@@ -415,7 +415,7 @@ Some things only live at the interpreter's runtime. For these, `generate_lib` im
 | `self_tools` | needs build and sandbox in the middle of a run (ADR-0075) |
 
 The error text is
-``'<feature>' is not yet supported by the generator – run the spec with `grauwolf spec run` ``.
+``'<feature>' is not yet supported by the generator – run the spec with `ahornblatt spec run` ``.
 
 In addition there is `UnsupportedType` (type cannot be mapped, 6.3) and `MissingTemplate { kind }`
 (a kind without a template – the conformance test should prevent this).
@@ -428,14 +428,14 @@ better than a crate that behaves differently from the interpreter.
 ## 6.7 Equivalence tests: interpreter ⇔ generator
 
 The core promise of the DSL is: a spec behaves the same in the interpreter and as a generated crate
-(ADR-0015, ADR-0019). This is checked by `crates/domain/grauwolf-generator/tests/equivalence.rs`.
+(ADR-0015, ADR-0019). This is checked by `crates/domain/ahornblatt-generator/tests/equivalence.rs`.
 
 ### How the test works
 
 For each case in `CASES` (spec from `examples/specs/`, input as JSON, rules for the mock):
 
 1. Load the spec, build the tools with `ToolBuilder` (cache under `target/toolbuild-tests`).
-2. Run the interpreter with `MockLlmClient` from `grauwolf-test`, `SandboxRuntime` and built-in
+2. Run the interpreter with `MockLlmClient` from `ahornblatt-test`, `SandboxRuntime` and built-in
    file tools if needed → expected output. If `expect` is set, the output must match it exactly
    (this proves a specific path through the graph).
 3. Write the crate with `generate_crate` and put a test `tests/equivalence.rs` into it that builds
@@ -466,7 +466,7 @@ input that contains `needle`; the first matching rule wins, so specific rules go
 ### Running
 
 ```sh
-cargo test -p grauwolf-generator --test equivalence
+cargo test -p ahornblatt-generator --test equivalence
 ```
 
 The test needs the toolchain including `wasm32-unknown-unknown` and builds a separate crate for
@@ -497,7 +497,7 @@ rm -rf "${CARGO_TARGET_DIR:-target}/generated-equivalence"
 
 ## 6.8 Diagnostics from `cargo check`
 
-After writing, `grauwolf spec generate --check` runs `cargo check --message-format=json` in the
+After writing, `ahornblatt spec generate --check` runs `cargo check --message-format=json` in the
 crate and prints errors as `<spec>: <crate>/src/lib.rs:<line>:<column>: error: …`
 (F13.9, `cargo_check` in the CLI). There is currently no source map that traces these positions
 back to places in the spec; compile errors in **tool code**, however, already point to
@@ -515,7 +515,7 @@ back to places in the spec; compile errors in **tool code**, however, already po
   `run_with_memory`, and with the feature `app`, `run_app` sets everything up via the facade;
   `tools_dir` and `self_tools` result in
   `Unsupported`. The core of every entry point is `run_handled(.., handles: RunHandles)`
-  (`grauwolf_agents::run_handles`, ADR-0119): prices, caller budget, approvals (`AgentSpec::approval_tools()`),
+  (`ahornblatt_agents::run_handles`, ADR-0119): prices, caller budget, approvals (`AgentSpec::approval_tools()`),
   frame sink, conversation, attachments, checkpoints and resume come in one value, the same code as the
   interpreter's run options; `run_provisioned`/`resume_provisioned` build it from `RunOptions`.
 - The equivalence test compares the interpreter and the generated crate against the same mock; it

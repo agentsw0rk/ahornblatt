@@ -1,7 +1,7 @@
 # Kapitel 7: Ereignisse und Beobachtung
 
 Ein Agent soll nachvollziehbar sein: Welches Modell wurde gefragt, was hat es geantwortet, welches
-Tool lief mit welchen Argumenten, was hat das gekostet? grauwolf beantwortet das mit
+Tool lief mit welchen Argumenten, was hat das gekostet? ahornblatt beantwortet das mit
 **Domain-Events** – typisierten Ereignissen, die der Agent während des Laufs meldet
 ([ADR-0007](../adr/0007-observability.md)). Darauf bauen zwei Erweiterungspunkte auf:
 
@@ -33,13 +33,13 @@ flowchart LR
 
 ## 7.1 Die Event-Arten
 
-Alle Events sind Varianten von `AgentEvent` in `crates/domain/grauwolf-agents/src/events.rs`.
+Alle Events sind Varianten von `AgentEvent` in `crates/domain/ahornblatt-agents/src/events.rs`.
 Sie sind serialisierbar (`#[serde(tag = "event", rename_all = "snake_case")]`); als JSON trägt
 jedes Event seinen Namen im Feld `event`, z. B. `{"event":"tool_call_completed", …}`.
 
 | Event | Felder | Gemeldet von |
 |---|---|---|
-| `AgentStarting` | `input`, `caller?` (SPIFFE-ID des aufrufenden Workloads, ADR-0109), `trace_parent?` (`TraceParent { traceparent, tracestate? }`, der W3C-Trace-Kontext des Aufrufers als rohe Header-Werte, ADR-0123); beide bei `None` weggelassen, altes JSON ohne sie wird weiter gelesen | Run-Lebenszyklus (`grauwolf_agents::run_lifecycle`, von Interpreter und generiertem Code gemeinsam genutzt), zu Beginn jedes Laufs (auch beim Fortsetzen) |
+| `AgentStarting` | `input`, `caller?` (SPIFFE-ID des aufrufenden Workloads, ADR-0109), `trace_parent?` (`TraceParent { traceparent, tracestate? }`, der W3C-Trace-Kontext des Aufrufers als rohe Header-Werte, ADR-0123); beide bei `None` weggelassen, altes JSON ohne sie wird weiter gelesen | Run-Lebenszyklus (`ahornblatt_agents::run_lifecycle`, von Interpreter und generiertem Code gemeinsam genutzt), zu Beginn jedes Laufs (auch beim Fortsetzen) |
 | `AgentCompleted` | `output`, `usage?`, `cost?` | Run-Lebenszyklus, am Ende – nachdem das Gespräch gespeichert wurde |
 | `AgentFailed` | `error`, `usage?`, `cost?` | Run-Lebenszyklus, bei Fehler (auch Budget, eine Ausgabe, die sich nicht umwandeln lässt, ein gescheitertes Speichern des Gesprächs); jeder Lauf endet mit genau einem von `AgentCompleted` / `AgentFailed` |
 | `NodeStarting` / `NodeCompleted` | `path`, `input` bzw. `output` | `AgentObserver` an jeder Node-Grenze |
@@ -52,7 +52,7 @@ jedes Event seinen Namen im Feld `event`, z. B. `{"event":"tool_call_completed",
 | `DecisionStarting` / `DecisionCompleted` / `DecisionFailed` | `node` (ID des `decide`-Nodes), `answer`, `probability?`, `confidence?`, `model?` bzw. `error` | Entscheidungs-Nodes ([ADR-0100](../adr/0100-decision-node.md)); der bewertete Wert steht nie im Event |
 | `ForEachItemStarting` / `ForEachItemCompleted` / `ForEachItemFailed` | `node` (ID des `for_each`-Nodes), `index` (ab 0), `error` | `for_each`-Nodes, je Element ([ADR-0101](../adr/0101-multi-agent-flows.md)); OpenTelemetry trägt sie als Span-Events am offenen Span ein |
 | `MemoryRecalled` / `MemoryRemembered` / `MemoryFailed` | `facts` bzw. `error` | Automatisches Gedächtnis ([ADR-0069](../adr/0069-automatic-memory.md)) |
-| `PlanBuilt` / `PlanStepExecuted` | `iteration`, `plan` | Planner (`grauwolf-planner`) |
+| `PlanBuilt` / `PlanStepExecuted` | `iteration`, `plan` | Planner (`ahornblatt-planner`) |
 | `SkillLoaded` | `name` | nach einem erfolgreichen `load_skill`-Aufruf (Tool-Ausführung; ADR-0103) |
 
 Einige Regeln, die du beim Auswerten kennen solltest:
@@ -87,7 +87,7 @@ OpenTelemetry. Ein Feature darf den Lauf nie abbrechen; Fehler schluckt es.
 ### Das einfachste Feature: Events sammeln
 
 In Tests sammelt man Events meist in einem `Mutex<Vec<_>>` (angelehnt an
-`crates/domain/grauwolf-agents/tests/events.rs`):
+`crates/domain/ahornblatt-agents/tests/events.rs`):
 
 ```rust
 /// Feature, das alle Events sammelt.
@@ -130,7 +130,7 @@ wie ihn der Interpreter über `run_observed` verwendet.
 ### `JsonlEventLog`: jedes Event eine Zeile
 
 Die Fassade bringt ein fertiges Feature mit, das jedes Event als JSON-Zeile schreibt
-(`crates/apps/grauwolf-host/src/features.rs`):
+(`crates/apps/ahornblatt-host/src/features.rs`):
 
 ```rust
 impl<W: Write + Send> Feature for JsonlEventLog<W> {
@@ -144,7 +144,7 @@ impl<W: Write + Send> Feature for JsonlEventLog<W> {
 ```
 
 Die CLI schaltet es mit `--events` ein und schreibt nach stderr
-(`crates/apps/grauwolf-cli/src/commands/spec/loader.rs`, `observed_loader`):
+(`crates/apps/ahornblatt-cli/src/commands/spec/loader.rs`, `observed_loader`):
 
 ```rust
 if options.events {
@@ -158,29 +158,29 @@ Statt `stderr` kannst du jeden `Write` übergeben, z. B. eine `File`.
 
 **OpenTelemetry** (OTel) ist ein offener Standard für Traces: Ein Lauf wird zu einem Baum von
 **Spans** (Zeitabschnitten mit Attributen), die ein Collector, Jaeger, Langfuse oder Datadog
-anzeigt. grauwolf erzeugt die Spans aus den Events
+anzeigt. ahornblatt erzeugt die Spans aus den Events
 ([ADR-0049](../adr/0049-opentelemetry.md)) – Engine und Nodes wissen davon nichts.
 
-### `OtelFeature` (Adapter `grauwolf-otel`)
+### `OtelFeature` (Adapter `ahornblatt-otel`)
 
 `OtelFeature` ist ein gewöhnliches `Feature`, das einen Tracer bekommt und die Spans nach den
 **GenAI Semantic Conventions** benennt – den OTel-Konventionen für KI-Anwendungen:
 
 | Span | Entsteht aus | Attribute |
 |---|---|---|
-| `invoke_agent <name>` | `AgentStarting` … `AgentCompleted`/`AgentFailed` | `gen_ai.operation.name = invoke_agent`, `gen_ai.agent.name`, `grauwolf.caller` (wenn der Aufruf mit einer SPIFFE-ID kam), Nutzung, `grauwolf.cost` |
-| `node <pfad>` | `NodeStarting` … `NodeCompleted` | `grauwolf.node.path` |
-| `chat <modell>` | `LlmCallStarting` … `LlmCallCompleted`/`Failed` | `gen_ai.operation.name = chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `grauwolf.tools`, Nutzung, `grauwolf.cost` |
+| `invoke_agent <name>` | `AgentStarting` … `AgentCompleted`/`AgentFailed` | `gen_ai.operation.name = invoke_agent`, `gen_ai.agent.name`, `ahornblatt.caller` (wenn der Aufruf mit einer SPIFFE-ID kam), Nutzung, `ahornblatt.cost` |
+| `node <pfad>` | `NodeStarting` … `NodeCompleted` | `ahornblatt.node.path` |
+| `chat <modell>` | `LlmCallStarting` … `LlmCallCompleted`/`Failed` | `gen_ai.operation.name = chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `ahornblatt.tools`, Nutzung, `ahornblatt.cost` |
 | `execute_tool <name>` | `ToolCallStarting` … `ToolCallCompleted` (über die Aufruf-ID) | `gen_ai.tool.name`, `gen_ai.tool.call.id` |
-| `decide <node>` | `Decision*` | `grauwolf.decision.node`, `.answer`, `.probability`, `.confidence`, `.model`; der Chat-Span eines modellbasierten Deciders ist darin verschachtelt |
-| `moderate <modell>` | `Moderation*` | `gen_ai.operation.name = moderation`, `grauwolf.moderation.harmful`, `grauwolf.moderation.categories` |
+| `decide <node>` | `Decision*` | `ahornblatt.decision.node`, `.answer`, `.probability`, `.confidence`, `.model`; der Chat-Span eines modellbasierten Deciders ist darin verschachtelt |
+| `moderate <modell>` | `Moderation*` | `gen_ai.operation.name = moderation`, `ahornblatt.moderation.harmful`, `ahornblatt.moderation.categories` |
 
 Die Token-Nutzung steht in `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`,
 `gen_ai.usage.cache_read.input_tokens` und `gen_ai.usage.cache_creation.input_tokens`. Das Modell,
 das der Anbieter meldet (`Completion.model`, Event-Feld `model`), landet in `gen_ai.response.model`.
 Gedächtnis- und Planner-Events werden **Span-Events** am innersten offenen Span
 (`memory_recalled`, `plan_built`, `skill_loaded` …); `LlmFallback` wird das Span-Event `llm_fallback` am
-offenen Chat-Span (`grauwolf.fallback.from`, `grauwolf.fallback.to`, `error.message`). Fehler setzen den
+offenen Chat-Span (`ahornblatt.fallback.from`, `ahornblatt.fallback.to`, `error.message`). Fehler setzen den
 Span-Status; ein Tool-Ergebnis, das mit `Error:` beginnt, gilt als Fehler.
 
 Inhalte – Antworten (`gen_ai.output.messages`), Tool-Argumente und -Ergebnisse, Pläne – zeichnet
@@ -210,10 +210,10 @@ Tool-Aufrufs `call` oder, ohne ID, die innerste offene Entscheidung, den innerst
 Agent-Span – und schreibt ihn mit dem `TraceContextPropagator` des SDK (die einzige Stelle im Workspace, die den
 Propagator nutzt; der Adapter hängt dafür allein von `opentelemetry_sdk` ab). Die Agent-Runtime fragt die
 installierten Features unmittelbar vor dem Aufruf nach den Headern und umhüllt den Aufruf mit
-`grauwolf_tools::with_trace_headers(headers, future)`: `ToolExecution` für einen Tool-Aufruf des Modells (mit
+`ahornblatt_tools::with_trace_headers(headers, future)`: `ToolExecution` für einen Tool-Aufruf des Modells (mit
 seiner Aufruf-ID, damit parallele Aufrufe je ihren eigenen Span als Eltern bekommen), `AgentContext::run_agent_step`
 für einen `agent`-Knoten oder ein `for_each`-Element (der Span des Knotens). A2A- und MCP-Clients lesen
-`grauwolf_tools::current_trace_headers()`, wenn sie eine Anfrage bauen, und fügen die Paare hinzu: bei A2A
+`ahornblatt_tools::current_trace_headers()`, wenn sie eine Anfrage bauen, und fügen die Paare hinzu: bei A2A
 `SendMessage` und `SendStreamingMessage`, bei MCP die `POST`-Anfragen von Streamable HTTP und HTTP+SSE. Handshake,
 Agent Card und Tool-Liste geschehen außerhalb eines Laufs und tragen keine; stdio kennt keine Header.
 
@@ -233,24 +233,24 @@ Span `invoke_agent` ist deshalb ein Kind des `node`- oder `execute_tool`-Spans d
 `RunOptions.trace_parent` → `RunHandles.trace_parent`). `OtelFeature` parst es mit dem Propagator und startet
 `invoke_agent` mit diesem entfernten Span-Kontext als Eltern, im Trace des Aufrufers. Ein Header, der sich nicht
 parsen lässt oder eine ID aus lauter Nullen hat, wird ignoriert, und der Agent beginnt einen neuen Trace.
-`grauwolf.caller` wird wie bisher gesetzt.
+`ahornblatt.caller` wird wie bisher gesetzt.
 
-Die Tests liegen in `crates/adapters/grauwolf-otel/tests/spans.rs` (Header je Span, Elternschaft, fehlerhafte
-Header), `crates/domain/grauwolf-tools/src/trace_headers.rs` (der Scope) und
-`crates/apps/grauwolf-server/tests/trace_context.rs`: Ein getraceter Lauf gegen einen wiremock-A2A-Agenten und
+Die Tests liegen in `crates/adapters/ahornblatt-otel/tests/spans.rs` (Header je Span, Elternschaft, fehlerhafte
+Header), `crates/domain/ahornblatt-tools/src/trace_headers.rs` (der Scope) und
+`crates/apps/ahornblatt-server/tests/trace_context.rs`: Ein getraceter Lauf gegen einen wiremock-A2A-Agenten und
 einen wiremock-MCP-Server prüft den ankommenden `traceparent`; jede Route reicht den eingehenden Header an den Lauf
 weiter; und ein Coordinator und ein Reviewer-Dienst, beide in einen In-Memory-Exporter getraced, ergeben bei einem
-JWT-SVID-Aufruf eine Trace-ID mit gesetztem `grauwolf.caller`.
+JWT-SVID-Aufruf eine Trace-ID mit gesetztem `ahornblatt.caller`.
 
 ### Export einrichten: `OtelTracing` (Fassade)
 
-Den Export über OTLP/HTTP richtet `grauwolf::otel::OtelTracing` ein (Cargo-Feature `otel`).
+Den Export über OTLP/HTTP richtet `ahornblatt::otel::OtelTracing` ein (Cargo-Feature `otel`).
 Ohne Endpunkt gelten die Standard-Variablen `OTEL_EXPORTER_OTLP_ENDPOINT`,
-`OTEL_EXPORTER_OTLP_HEADERS` und `OTEL_SERVICE_NAME` (Standard `grauwolf`). Der Test
-`crates/apps/grauwolf-host/tests/otel.rs` zeigt den ganzen Weg gegen einen aufzeichnenden Server:
+`OTEL_EXPORTER_OTLP_HEADERS` und `OTEL_SERVICE_NAME` (Standard `ahornblatt`). Der Test
+`crates/apps/ahornblatt-host/tests/otel.rs` zeigt den ganzen Weg gegen einen aufzeichnenden Server:
 
 ```rust
-let tracing = grauwolf::otel::OtelTracing::init(Some(&collector.uri())).unwrap();
+let tracing = ahornblatt::otel::OtelTracing::init(Some(&collector.uri())).unwrap();
 let feature = tracing.feature("echo", false);
 
 feature.on_event(&AgentEvent::AgentStarting { input: json!("Hallo"), caller: None, trace_parent: None });
@@ -269,9 +269,9 @@ loader = loader.with_agent_features(Arc::new(move |spec: &AgentSpec| {
 }));
 ```
 
-**Erzeugte Dienste** haben keine Flags; `grauwolf::service::main` liest daher `ServiceConfig.otel` / `otel_content` (`GRAUWOLF_OTEL`, `GRAUWOLF_OTEL_CONTENT`, vom `ServiceConfig` des Hosts geparst) und startet `ServiceTracing::start(&config, &env)` vor der Runtime. `GeneratedAgent::traced_by` legt das Feature des Hauptagenten in die Optionen jedes Laufs, und `provision_options_traced(env, chat_api, tracing)` gibt jedem Unteragenten über `with_agent_features` ein eigenes. Wenn `serve` zurückkehrt (SIGTERM oder Strg+C), ruft `main` `shutdown` auf, außerhalb der Runtime, weil es blockiert. Das Cargo-Feature `otel` von `grauwolf-server` (von `otel` der Facade weitergereicht) schaltet das ein; ohne es scheitert `GRAUWOLF_OTEL=1` beim Start mit `this build has no OpenTelemetry (feature `otel`)`.
+**Erzeugte Dienste** haben keine Flags; `ahornblatt::service::main` liest daher `ServiceConfig.otel` / `otel_content` (`AHORNBLATT_OTEL`, `AHORNBLATT_OTEL_CONTENT`, vom `ServiceConfig` des Hosts geparst) und startet `ServiceTracing::start(&config, &env)` vor der Runtime. `GeneratedAgent::traced_by` legt das Feature des Hauptagenten in die Optionen jedes Laufs, und `provision_options_traced(env, chat_api, tracing)` gibt jedem Unteragenten über `with_agent_features` ein eigenes. Wenn `serve` zurückkehrt (SIGTERM oder Strg+C), ruft `main` `shutdown` auf, außerhalb der Runtime, weil es blockiert. Das Cargo-Feature `otel` von `ahornblatt-server` (von `otel` der Facade weitergereicht) schaltet das ein; ohne es scheitert `AHORNBLATT_OTEL=1` beim Start mit `this build has no OpenTelemetry (feature `otel`)`.
 
-Das Ereignisprotokoll von `--events` gibt es für einen erzeugten Dienst genauso: `ServiceConfig.events` (`GRAUWOLF_EVENTS`, vom `ServiceConfig` des Hosts geparst) lässt `main` `stderr_event_log()` (ein `JsonlEventLog` auf stderr, geteilt, sodass sich Zeilen nie mischen) an den Hauptagenten (`GeneratedAgent::logged_by`) und über `provision_options_logged(env, chat_api, tracing, events)` an jeden Unteragenten hängen.
+Das Ereignisprotokoll von `--events` gibt es für einen erzeugten Dienst genauso: `ServiceConfig.events` (`AHORNBLATT_EVENTS`, vom `ServiceConfig` des Hosts geparst) lässt `main` `stderr_event_log()` (ein `JsonlEventLog` auf stderr, geteilt, sodass sich Zeilen nie mischen) an den Hauptagenten (`GeneratedAgent::logged_by`) und über `provision_options_logged(env, chat_api, tracing, events)` an jeden Unteragenten hängen.
 
 ## 7.4 Interceptors: eingreifen
 
@@ -304,7 +304,7 @@ Mehrere Interceptors wirken in Installationsreihenfolge; Forks paralleler Zweige
 
 ### Ablauf eines Tool-Aufrufs
 
-`AgentContext::execute_tool` (`crates/domain/grauwolf-agents/src/context.rs`, die Schritte in
+`AgentContext::execute_tool` (`crates/domain/ahornblatt-agents/src/context.rs`, die Schritte in
 `tool_execution.rs`) verbindet die Haken mit den Events in dieser Reihenfolge:
 
 ```mermaid
@@ -333,7 +333,7 @@ sequenceDiagram
 
 ### Beispiel: Anfrage und Antwort bearbeiten
 
-Angelehnt an `crates/domain/grauwolf-agents/tests/interceptors.rs` – ergänzt eine Anweisung, blendet ein
+Angelehnt an `crates/domain/ahornblatt-agents/tests/interceptors.rs` – ergänzt eine Anweisung, blendet ein
 Tool aus und schwärzt ein Geheimnis in der Antwort:
 
 ```rust
@@ -348,7 +348,7 @@ impl Interceptor for Guard {
     fn after_llm_call(&self, answer: &mut Message) {
         if let Message::Assistant(answer) = answer {
             for part in &mut answer.parts {
-                if let grauwolf_prompt::AssistantPart::Text { text } = part {
+                if let ahornblatt_prompt::AssistantPart::Text { text } = part {
                     *text = text.replace("secret123", "[removed]");
                 }
             }
@@ -388,12 +388,12 @@ alles außer `y` oder `yes` (`j`/`ja` gehen auch) mit `The user refused the call
 ### Moderation
 
 Auch der Text einer Moderation (`AgentContext::moderate`, Node `llm_moderate`) läuft durch
-`before_llm_call`: als Prompt mit der ID `grauwolf_agents::MODERATION_PROMPT_ID` (`"moderation"`),
+`before_llm_call`: als Prompt mit der ID `ahornblatt_agents::MODERATION_PROMPT_ID` (`"moderation"`),
 einer Benutzer-Nachricht und ohne Tools. Geprüft wird danach der Text der Benutzer-Nachrichten –
 ein Interceptor kann also z. B. persönliche Daten maskieren, bevor der Text an einen
 Moderationsdienst geht, und Moderationen an der ID erkennen. `after_llm_call` gilt hier nicht (das
 Urteil ist keine Nachricht); `llm_moderate` gibt im Feld `text` den ursprünglichen Text weiter
-(ADR-0047 Nachtrag). Test: `crates/domain/grauwolf-agents/tests/moderation.rs`.
+(ADR-0047 Nachtrag). Test: `crates/domain/ahornblatt-agents/tests/moderation.rs`.
 
 ### Wo Interceptors eingehängt werden
 
@@ -417,7 +417,7 @@ Manche Tools sollen nur laufen, wenn jemand zustimmt – etwa ein Mensch im Web-
 
 Ohne Freigeber lehnt das Tor ab (`tool '<name>' needs an approval that nobody can give here`). So
 verhält sich auch jeder Unteragent, denn Unteragenten haben keinen Freigeber. Angelehnt an
-`crates/domain/grauwolf-interpreter/tests/tool_approval.rs`:
+`crates/domain/ahornblatt-interpreter/tests/tool_approval.rs`:
 
 ```rust
 /// Freigeber, der nur Aufrufe mit dem Argument `text = "hello"` erlaubt.
@@ -449,20 +449,20 @@ Diese drei Werte entstehen im `AgentContext` und werden über Events sichtbar.
 
 **Nutzung** ([ADR-0067](../adr/0067-token-usage.md)): Adapter liefern sie über
 `LlmClient::execute_with_usage` als `Completion { message, usage: Option<Usage> }`.
-`grauwolf_prompt::Usage` hat `input_tokens` (alle, gecachte eingeschlossen), `output_tokens` und
+`ahornblatt_prompt::Usage` hat `input_tokens` (alle, gecachte eingeschlossen), `output_tokens` und
 optional `cache_read_tokens`/`cache_write_tokens`. Die Nutzung gehört bewusst nicht zur
 `Message`, sonst stünde sie im Verlauf und ginge an den Anbieter zurück. `AgentContext::usage()`
 summiert alle Anfragen des Laufs **samt Forks** paralleler Zweige.
 
 **Kosten** ([ADR-0071](../adr/0071-costs.md)): Mit einer Preistabelle
-(`grauwolf_prompt::Prices`, Preise je Million Tokens unter `<anbieter>:<id>`) rechnet der Kontext
+(`ahornblatt_prompt::Prices`, Preise je Million Tokens unter `<anbieter>:<id>`) rechnet der Kontext
 je Aufruf einen Betrag aus. Er steht in `LlmCallCompleted.cost`, die Summe in
 `AgentContext::cost()` und in `AgentCompleted`/`AgentFailed`. Kennt die Tabelle das Modell nicht,
 gibt es keinen Betrag – es wird nicht geschätzt. Angelehnt an
-`crates/domain/grauwolf-agents/tests/usage.rs`:
+`crates/domain/ahornblatt-agents/tests/usage.rs`:
 
 ```rust
-let prices: grauwolf_prompt::Prices = serde_json::from_value(serde_json::json!({
+let prices: ahornblatt_prompt::Prices = serde_json::from_value(serde_json::json!({
     "currency": "USD",
     "models": { "mock:m": { "input": 1.0, "output": 10.0, "cache_read": 0.1 } }
 }))
@@ -477,7 +477,7 @@ block_on(branch.request_llm()).unwrap();
 // ctx.cost() enthält beide Aufrufe, auch den im Fork
 ```
 
-**Budget** ([ADR-0072](../adr/0072-run-budget.md)): `grauwolf_agents::Budget { max_tokens, max_cost,
+**Budget** ([ADR-0072](../adr/0072-run-budget.md)): `ahornblatt_agents::Budget { max_tokens, max_cost,
 max_tool_calls, max_prompt_tokens }` begrenzt einen Lauf (es implementiert `Default`). Vor **jeder**
 LLM-Anfrage – normal, Streaming, strukturiert, mehrere Antworten, Zusammenfassung, Fakten-Anfrage,
 Moderation – prüft der Kontext die bisherige Summe. Ist eine Grenze erreicht, kommt
@@ -493,7 +493,7 @@ answer now without further tools.` und der Lauf geht weiter.
 
 ```rust
 let mut ctx = AgentContext::new(Arc::new(executor), LlModel::new("mock", "m"), prompt)
-    .with_budget(grauwolf_agents::Budget { max_tokens: Some(127), ..Default::default() });
+    .with_budget(ahornblatt_agents::Budget { max_tokens: Some(127), ..Default::default() });
 
 block_on(ctx.request_llm()).unwrap();          // verbraucht 120 + 7 = 127 Tokens
 let second = block_on(ctx.request_llm());      // Err(LlmError::BudgetExceeded { .. })

@@ -1,6 +1,6 @@
 # Chapter 1: Getting started
 
-In this chapter you set up grauwolf, validate your first agent, run it and chat with it. By the
+In this chapter you set up ahornblatt, validate your first agent, run it and chat with it. By the
 end you know all the commands you need for everyday work with specs, and you know which parts a
 spec consists of.
 
@@ -11,13 +11,13 @@ A few terms up front:
 - **Spec:** the description of an agent as a JSON file. It states which model the agent uses,
   which instructions it gets, which tools it has and how it runs. You don't need to write any
   Rust code for it.
-- **CLI:** the command-line program `grauwolf`, which you use to validate and run specs.
+- **CLI:** the command-line program `ahornblatt`, which you use to validate and run specs.
 
 ## Setup
 
 ### Rust and the WebAssembly target
 
-grauwolf is written in Rust. Install the Rust toolchain via [rustup](https://rustup.rs)
+ahornblatt is written in Rust. Install the Rust toolchain via [rustup](https://rustup.rs)
 and add the `wasm32-unknown-unknown` target:
 
 ```sh
@@ -25,19 +25,19 @@ rustup target add wasm32-unknown-unknown
 ```
 
 You need the WebAssembly target (WASM for short) as soon as an agent has its own tool code
-([Chapter 3](03-tools.md)): grauwolf compiles this code to WASM and runs it in an isolated
+([Chapter 3](03-tools.md)): ahornblatt compiles this code to WASM and runs it in an isolated
 environment, the *sandbox*.
 
 Then build and install the CLI from the project directory:
 
 ```sh
-cargo install --path crates/apps/grauwolf-cli
-grauwolf --help
+cargo install --path crates/apps/ahornblatt-cli
+ahornblatt --help
 ```
 
-After that, the program is called `grauwolf`. Without installing, you can also use
-`cargo run -p grauwolf-cli -- <command>`; this guide always uses the short form
-`grauwolf <command>`.
+After that, the program is called `ahornblatt`. Without installing, you can also use
+`cargo run -p ahornblatt-cli -- <command>`; this guide always uses the short form
+`ahornblatt <command>`.
 
 ### A language model
 
@@ -50,7 +50,7 @@ An agent needs an LLM. You have two options:
   ollama pull qwen3.5:9b
   ```
 
-  By default, grauwolf looks for Ollama at `http://localhost:11434`; you set a different address
+  By default, ahornblatt looks for Ollama at `http://localhost:11434`; you set a different address
   with `OLLAMA_HOST`.
 - **Via a cloud provider:** Set the API key as an environment variable, e.g.
   `ANTHROPIC_API_KEY` for Claude, `OPENAI_API_KEY` for OpenAI or `GEMINI_API_KEY` for Gemini.
@@ -60,9 +60,9 @@ Everything about providers and models is in [Chapter 2](02-models.md).
 ### Working directory
 
 The examples live in [`examples/`](examples/) (in the repository: `docs/user-guide/examples/`).
-The commands in this guide assume that you are in the root directory of the grauwolf repository,
+The commands in this guide assume that you are in the root directory of the ahornblatt repository,
 so they refer to the examples as `docs/user-guide/examples/…`. Default directories such as
-`.grauwolf/` are then also created there.
+`.ahornblatt/` are then also created there.
 
 ## Your first spec
 
@@ -94,7 +94,7 @@ Before you start an agent, you validate the spec. This costs nothing, needs no m
 catches typos immediately:
 
 ```sh
-grauwolf spec validate docs/user-guide/examples/01-hello.json
+ahornblatt spec validate docs/user-guide/examples/01-hello.json
 ```
 
 Output:
@@ -126,7 +126,7 @@ as `broken.json`, for example):
 ```
 
 ```sh
-grauwolf spec validate broken.json
+ahornblatt spec validate broken.json
 ```
 
 ```text
@@ -138,7 +138,7 @@ broken.json:/graph: 'finish' is not reachable from 'start'
 
 After the file name, each line gives a **JSON pointer** – the path to the faulty spot.
 `/graph/nodes/0/kind` means: in the field `graph`, in the list `nodes`, in the first entry (counted
-from 0), the field `kind`. This way you find every error, even in large specs. grauwolf reports
+from 0), the field `kind`. This way you find every error, even in large specs. ahornblatt reports
 **all** content errors at once, and the command ends with an error exit code – handy for
 scripts and CI.
 
@@ -162,7 +162,7 @@ ignored.
 `spec run` takes the spec and an input and prints the answer:
 
 ```sh
-grauwolf spec run docs/user-guide/examples/01-hello.json "What is the capital of France?"
+ahornblatt spec run docs/user-guide/examples/01-hello.json "What is the capital of France?"
 ```
 
 The answer looks roughly like this (LLM answers vary from run to run):
@@ -178,7 +178,7 @@ The input is text unless the spec specifies otherwise. Agents with structured in
 instead ([Chapter 5](05-structured-data.md)).
 
 If Ollama isn't running, you get an error message prefixed with the file name of the spec. If the
-key for a cloud provider is missing, grauwolf tells you exactly which environment variable is
+key for a cloud provider is missing, ahornblatt tells you exactly which environment variable is
 missing, for example:
 
 ```text
@@ -187,14 +187,14 @@ provider 'anthropic' needs the environment variable ANTHROPIC_API_KEY
 
 `spec run` has many options – for costs, budgets, event logs, conversations and more. You will
 get to know the most important ones in the following chapters; all of them are listed by
-`grauwolf spec run --help` and in the [CLI reference](reference-cli.md).
+`ahornblatt spec run --help` and in the [CLI reference](reference-cli.md).
 
 ## Chatting with the agent: `spec chat`
 
 Instead of a single question, you can also have a whole conversation:
 
 ```sh
-grauwolf spec chat docs/user-guide/examples/01-hello.json
+ahornblatt spec chat docs/user-guide/examples/01-hello.json
 ```
 
 Each line you enter is a run in the same conversation – so the agent remembers what has been said
@@ -220,7 +220,7 @@ Every agent runs as a **graph**: steps (*nodes*) are connected by arrows (*edges
 editors, for example, render directly:
 
 ```sh
-grauwolf spec graph docs/user-guide/examples/01-hello.json
+ahornblatt spec graph docs/user-guide/examples/01-hello.json
 ```
 
 ```text
@@ -283,7 +283,7 @@ fields with short explanations, including the file references `tool_files` and `
 [Chapter 3](03-tools.md):
 
 ```sh
-grauwolf spec schema > grauwolf-spec.schema.json
+ahornblatt spec schema > ahornblatt-spec.schema.json
 ```
 
 Many editors (e.g. VS Code) use it to offer completion and validation as you type. Associate the
@@ -324,12 +324,12 @@ You will find all fields with all defaults in the [spec reference](reference-spe
 
 ## Key points
 
-- Setup: Rust, `rustup target add wasm32-unknown-unknown`, `cargo install --path crates/apps/grauwolf-cli`, plus Ollama or an API key.
+- Setup: Rust, `rustup target add wasm32-unknown-unknown`, `cargo install --path crates/apps/ahornblatt-cli`, plus Ollama or an API key.
 - A spec is a JSON file; `spec_version`, `name`, `model` are required, plus a flow via `strategy` or `graph`.
-- `grauwolf spec validate <file>` validates a spec and reports all errors with a JSON pointer.
-- `grauwolf spec run <file> "<input>"` executes a run; the answer goes to stdout.
-- `grauwolf spec chat <file>` holds a conversation; `/exit` ends it.
-- `grauwolf spec graph <file>` shows the flow as a Mermaid diagram, `grauwolf spec schema` the format as a JSON schema.
+- `ahornblatt spec validate <file>` validates a spec and reports all errors with a JSON pointer.
+- `ahornblatt spec run <file> "<input>"` executes a run; the answer goes to stdout.
+- `ahornblatt spec chat <file>` holds a conversation; `/exit` ends it.
+- `ahornblatt spec graph <file>` shows the flow as a Mermaid diagram, `ahornblatt spec schema` the format as a JSON schema.
 - Unknown fields are errors – typos are caught immediately.
 
 Continue with [Chapter 2: Models and providers](02-models.md).

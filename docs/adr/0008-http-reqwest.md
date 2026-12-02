@@ -7,7 +7,7 @@
 The provider adapters need an HTTP client; interchangeable HTTP clients would be extra effort without clear benefit.
 
 ## Decision
-Only `reqwest`, encapsulated in `grauwolf-llm-http`. No interchangeable HTTP client; tests mock at the HTTP level (fixtures/wiremock).
+Only `reqwest`, encapsulated in `ahornblatt-llm-http`. No interchangeable HTTP client; tests mock at the HTTP level (fixtures/wiremock).
 
 ## Consequences
 Less abstraction, less code.

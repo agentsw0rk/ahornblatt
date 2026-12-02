@@ -7,7 +7,7 @@
 With ADR-0073, tools live in their own files but are wired into the spec statically. The user wants to add tools at runtime: put a file there, and at the next run the tool is available, without a project or spec change and without restarting `spec serve`.
 
 ## Decision
-- Spec field `tools_dir` (relative to the spec). Before each run, `grauwolf::tools_dir::ToolsDir` reads all `*.json` files in it (not recursively) in the format of ADR-0073 (`code` or `code_file` relative to the tool file), builds them with the `ToolBuilder` (cache keyed by the checksum of the definition, so only new and changed tools are built) and instantiates them in the WASM sandbox.
+- Spec field `tools_dir` (relative to the spec). Before each run, `ahornblatt::tools_dir::ToolsDir` reads all `*.json` files in it (not recursively) in the format of ADR-0073 (`code` or `code_file` relative to the tool file), builds them with the `ToolBuilder` (cache keyed by the checksum of the definition, so only new and changed tools are built) and instantiates them in the WASM sandbox.
 - The tools reach only this run via `RunExtras.tools`. They must not shadow a tool of the spec or one from outside (`external_tools()`).
 - Unusable files (no JSON, missing fields, invalid name, compile error, name conflict) are skipped and reported; the run continues. The CLI reports them on stderr.
 - CLI `spec run`, `spec chat` (per line) and `spec serve` (per request to `/run` and `/run/stream`, via `ServiceOptions.run_tools`) load the directory; the service's A2A and MCP remain with the spec's tools for now; the generator rejects `tools_dir` with `Unsupported`.

@@ -33,7 +33,7 @@ agent.json:/model/provider: unknown provider 'olama' (built-in: ollama, openai, 
 Eigene Anbieter, die du in Rust registrierst, meldet `spec validate` ebenfalls als unbekannt – die
 Prüfung kennt nur die eingebauten.
 
-Vorübergehende Fehler eines Anbieters (z. B. Netzaussetzer) wiederholt grauwolf automatisch.
+Vorübergehende Fehler eines Anbieters (z. B. Netzaussetzer) wiederholt ahornblatt automatisch.
 
 ## Ollama: Modelle auf dem eigenen Rechner
 
@@ -60,7 +60,7 @@ Denkende Modelle überlegen sich lange, bevor sie antworten. Das verbessert das 
 aber Zeit. Für schnelle Tests hilft:
 
 ```sh
-OLLAMA_THINK=false grauwolf spec run docs/handbuch/beispiele/01-hallo.json "Nenne drei Farben."
+OLLAMA_THINK=false ahornblatt spec run docs/handbuch/beispiele/01-hallo.json "Nenne drei Farben."
 ```
 
 Etwa so:
@@ -91,7 +91,7 @@ Für OpenAI setzt du `provider` auf `openai`
 
 ```sh
 export OPENAI_API_KEY=sk-…
-grauwolf spec run docs/handbuch/beispiele/02-openai.json "Was ist ein Agent?"
+ahornblatt spec run docs/handbuch/beispiele/02-openai.json "Was ist ein Agent?"
 ```
 
 Etwa so:
@@ -145,7 +145,7 @@ Für Claude setzt du `provider` auf `anthropic`
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-…
-grauwolf spec run docs/handbuch/beispiele/02-anthropic.json "Erkläre Rekursion in einem Satz."
+ahornblatt spec run docs/handbuch/beispiele/02-anthropic.json "Erkläre Rekursion in einem Satz."
 ```
 
 Etwa so:
@@ -160,7 +160,7 @@ Fehlt der Schlüssel, bricht der Lauf vor der ersten Anfrage ab:
 provider 'anthropic' needs the environment variable ANTHROPIC_API_KEY
 ```
 
-Bei Anthropic nutzt grauwolf automatisch den Prompt-Cache: Teile, die wiederholt gesendet werden
+Bei Anthropic nutzt ahornblatt automatisch den Prompt-Cache: Teile, die wiederholt gesendet werden
 (System-Prompt, Tools, bisheriger Verlauf), werden zu einem günstigeren Satz abgerechnet, wenn
 Anfragen innerhalb weniger Minuten aufeinander folgen. Dafür musst du nichts einstellen.
 
@@ -186,12 +186,12 @@ Für Gemini setzt du `provider` auf `gemini`
 
 ```sh
 export GEMINI_API_KEY=…
-grauwolf spec run docs/handbuch/beispiele/02-gemini.json "Was ist ein Agent?"
+ahornblatt spec run docs/handbuch/beispiele/02-gemini.json "Was ist ein Agent?"
 ```
 
-grauwolf spricht die native Gemini-API: Tools, strukturierte Antworten, Streaming, Anhänge und
+ahornblatt spricht die native Gemini-API: Tools, strukturierte Antworten, Streaming, Anhänge und
 Embeddings (z. B. `gemini-embedding-001` für `knowledge`) funktionieren wie bei den anderen Anbietern.
-Denkende Modelle geben ihre Gedanken-Signaturen im Verlauf zurück; das erledigt grauwolf selbst.
+Denkende Modelle geben ihre Gedanken-Signaturen im Verlauf zurück; das erledigt ahornblatt selbst.
 Vertex AI wird nicht unterstützt.
 
 ## Amazon Bedrock
@@ -212,7 +212,7 @@ Inference-Profile-ID, genau so, wie Bedrock sie nennt
 
 Inference-Profile-IDs mit Regionspräfix (`eu.`, `us.`, `apac.`) funktionieren wie einfache Modell-IDs.
 Das Modell muss für dein AWS-Konto in der verwendeten Region freigeschaltet sein; sonst antwortet
-Bedrock mit `AccessDeniedException`, und grauwolf sagt dir das in der Fehlermeldung.
+Bedrock mit `AccessDeniedException`, und ahornblatt sagt dir das in der Fehlermeldung.
 
 Die Zugangsdaten sind die üblichen AWS-Variablen. Entweder Zugriffsschlüssel (Anfragen werden mit
 AWS Signature Version 4 signiert) oder ein Bedrock-API-Schlüssel:
@@ -228,10 +228,10 @@ AWS Signature Version 4 signiert) oder ein Bedrock-API-Schlüssel:
 
 ```sh
 export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… AWS_REGION=eu-central-1
-grauwolf spec run docs/handbuch/beispiele/02-bedrock.json "Was ist ein Agent?"
+ahornblatt spec run docs/handbuch/beispiele/02-bedrock.json "Was ist ein Agent?"
 ```
 
-grauwolf nutzt die Converse-API, sodass jedes Chat-Modell auf Bedrock mit einem einzigen
+ahornblatt nutzt die Converse-API, sodass jedes Chat-Modell auf Bedrock mit einem einzigen
 Nachrichtenformat funktioniert: Tools, strukturierte Antworten, Streaming, Bilder und Dokumente als
 Anhänge (siehe Tabelle unten) sowie Reasoning-Blöcke. Hinweise:
 
@@ -250,7 +250,7 @@ Ein Lauf kann Dateien zusammen mit der Eingabe übergeben. In der CLI geht das m
 (mehrfach angebbar):
 
 ```sh
-grauwolf spec run seher.json "Was ist auf dem Bild zu sehen?" --attach wolf.png
+ahornblatt spec run seher.json "Was ist auf dem Bild zu sehen?" --attach wolf.png
 ```
 
 Im Chat hängt die Zeile `/attach <datei>` die Datei an die **nächste** Eingabe an:
@@ -262,7 +262,7 @@ Anhang für die nächste Eingabe: wolf.png
 Ein grauer Wolf im Schnee.
 ```
 
-Das Bild bleibt Teil des Gesprächs; spätere Fragen dürfen sich darauf beziehen. grauwolf erkennt den
+Das Bild bleibt Teil des Gesprächs; spätere Fragen dürfen sich darauf beziehen. ahornblatt erkennt den
 Typ an der Dateiendung: `.png`, `.jpg`/`.jpeg`, `.gif`, `.webp`, `.pdf`, `.wav` und `.mp3`, höchstens
 20 MB pro Datei. Was jeder Anbieter versteht:
 
@@ -281,7 +281,7 @@ stillschweigend wegzulassen. Über den Dienst kommen Anhänge im Feld `attachmen
 ## Ausweichmodelle: `fallbacks`
 
 Fällt ein Anbieter aus oder ist überlastet, scheitert der Lauf – es sei denn, du trägst
-Ausweichmodelle ein. grauwolf fragt sie nacheinander, wenn eine Anfrage nach den Wiederholungen
+Ausweichmodelle ein. ahornblatt fragt sie nacheinander, wenn eine Anfrage nach den Wiederholungen
 noch scheitert:
 
 ```json
@@ -333,7 +333,7 @@ Beispiel: [`02-sampling.json`](beispiele/02-sampling.json).
 ## Mehrere Modelle in einem Agenten
 
 Es lohnt sich oft, Modelle zu mischen: ein kleines, günstiges oder lokales Modell für einfache
-Schritte, ein stärkeres für den anspruchsvollen Teil. grauwolf bietet dafür zwei Wege.
+Schritte, ein stärkeres für den anspruchsvollen Teil. ahornblatt bietet dafür zwei Wege.
 
 Wichtig für beide: Ein Lauf braucht die Zugangsdaten **aller** Anbieter, die in der Spec vorkommen –
 auch wenn ein Teil der Spec in einem bestimmten Lauf gar nicht erreicht wird.
@@ -377,7 +377,7 @@ ihn zusammen ([`beispiele/02-modell-im-subgraph.json`](beispiele/02-modell-im-su
 }
 ```
 
-So sieht der Ablauf aus (`grauwolf spec graph docs/handbuch/beispiele/02-modell-im-subgraph.json`):
+So sieht der Ablauf aus (`ahornblatt spec graph docs/handbuch/beispiele/02-modell-im-subgraph.json`):
 
 ```mermaid
 flowchart TD
@@ -399,7 +399,7 @@ flowchart TD
 ```
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/02-modell-im-subgraph.json "Warum sind Igel nachtaktiv?"
+ahornblatt spec run docs/handbuch/beispiele/02-modell-im-subgraph.json "Warum sind Igel nachtaktiv?"
 ```
 
 Etwa so:
@@ -463,12 +463,12 @@ ein anderes Modell → `set_model`. Ein weiteres Beispiel steht in
 ## Tokenverbrauch sehen: `--events`
 
 Anbieter rechnen nach **Tokens** ab – Wortstücken, aus denen Ein- und Ausgabe bestehen. Mit
-`--events` schreibt grauwolf alle Ereignisse eines Laufs als JSON-Zeilen (JSONL) auf stderr,
+`--events` schreibt ahornblatt alle Ereignisse eines Laufs als JSON-Zeilen (JSONL) auf stderr,
 darunter den Tokenverbrauch jeder LLM-Anfrage. Leite stderr in eine Datei um, damit die Antwort
 lesbar bleibt:
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/02-anthropic.json "Hallo!" --events 2> ereignisse.jsonl
+ahornblatt spec run docs/handbuch/beispiele/02-anthropic.json "Hallo!" --events 2> ereignisse.jsonl
 ```
 
 `ereignisse.jsonl` enthält dann Zeilen wie diese (gekürzt):
@@ -514,10 +514,10 @@ sie nicht im Programm, sondern in einer eigenen Datei. Eine Vorlage liegt in
 - Schlüssel sind `<provider>:<model-id>`, Preise gelten **pro Million Tokens**.
 - `cache_read` und `cache_write` sind optional; fehlen sie, gilt der Eingabepreis.
 - Die Werte der Vorlage sind Beispiele – prüfe sie vor der Nutzung.
-- Ein Modell ohne Eintrag bekommt keinen Betrag. grauwolf schätzt nicht.
+- Ein Modell ohne Eintrag bekommt keinen Betrag. ahornblatt schätzt nicht.
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/02-anthropic.json "Hallo!" --events \
+ahornblatt spec run docs/handbuch/beispiele/02-anthropic.json "Hallo!" --events \
   --prices examples/prices.example.json 2> ereignisse.jsonl
 ```
 
@@ -534,16 +534,16 @@ Der Betrag steht in der Währung aus `currency`: 412 × 0,10 $ + 57 × 0,50 $ pr
 ## Antworten zwischenspeichern: `--llm-cache`
 
 Wenn du dieselbe Anfrage mehrfach sendest – beim Entwickeln einer Spec, in Tests, für eine Demo –,
-fragt grauwolf mit `--llm-cache <ordner>` das Modell nur beim ersten Mal:
+fragt ahornblatt mit `--llm-cache <ordner>` das Modell nur beim ersten Mal:
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/01-hallo.json "Was ist ein Agent?" --llm-cache .grauwolf/llm-cache
-grauwolf spec run docs/handbuch/beispiele/01-hallo.json "Was ist ein Agent?" --llm-cache .grauwolf/llm-cache   # sofort, kostet nichts
+ahornblatt spec run docs/handbuch/beispiele/01-hallo.json "Was ist ein Agent?" --llm-cache .ahornblatt/llm-cache
+ahornblatt spec run docs/handbuch/beispiele/01-hallo.json "Was ist ein Agent?" --llm-cache .ahornblatt/llm-cache   # sofort, kostet nichts
 ```
 
 „Dieselbe Anfrage“ heißt: gleicher Anbieter, gleiches Modell, gleicher Verlauf einschließlich
 System-Prompt und Anhängen, gleiche Tools und – bei strukturierten Antworten – dasselbe Schema. Ändert
-sich davon etwas, fragt grauwolf das Modell erneut. Antworten aus dem Cache zählen als 0 Tokens, belasten
+sich davon etwas, fragt ahornblatt das Modell erneut. Antworten aus dem Cache zählen als 0 Tokens, belasten
 also weder das Budget noch die Kosten.
 
 - Der Cache gilt für alle LLM-Anfragen eines Laufs, auch für Subagenten und die Verlaufskomprimierung.
@@ -553,7 +553,7 @@ also weder das Budget noch die Kosten.
 - Es gibt kein Verfallsdatum: Lösche den Ordner, um erneut zu fragen.
 
 In Rust hängst du einen Cache an den Executor: `PromptExecutor::builder().cache(Arc::new(
-MemoryPromptCache::default()))` im Speicher, oder `grauwolf::cache::FilePromptCache::new(dir)`
+MemoryPromptCache::default()))` im Speicher, oder `ahornblatt::cache::FilePromptCache::new(dir)`
 als Dateien; beim `AgentLoader` über `with_llm_cache(..)`.
 
 ## Das Budget begrenzen: `--max-tokens` und `--max-cost`
@@ -565,11 +565,11 @@ Obergrenze pro Lauf:
 - `--max-cost <betrag>` – Kosten in der Währung der Preistabelle; braucht `--prices`.
 
 ```sh
-grauwolf spec run docs/handbuch/beispiele/02-anthropic.json "Schreibe mir eine lange Geschichte." \
+ahornblatt spec run docs/handbuch/beispiele/02-anthropic.json "Schreibe mir eine lange Geschichte." \
   --prices examples/prices.example.json --max-cost 0.01
 ```
 
-grauwolf prüft das Budget **vor** jeder LLM-Anfrage. Ist die Grenze erreicht, endet der Lauf mit einem
+ahornblatt prüft das Budget **vor** jeder LLM-Anfrage. Ist die Grenze erreicht, endet der Lauf mit einem
 Fehler wie diesem (sinngemäß):
 
 ```text
@@ -618,7 +618,7 @@ Gut zu wissen:
 - `spec validate` meldet unmögliche Werte (`max_steps: 0`, `max_tokens: 0`, `max_prompt_tokens: 0`, `max_cost` ≤ 0)
   unter `/limits/<feld>`.
 - `spec generate` übernimmt alle Grenzen; für `max_cost` braucht der erzeugte Agent eine Preistabelle
-  (`GRAUWOLF_PRICES`, [Kapitel 11](11-code-erzeugen.md)).
+  (`AHORNBLATT_PRICES`, [Kapitel 11](11-code-erzeugen.md)).
 
 ## Die wichtigsten Punkte
 

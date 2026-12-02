@@ -47,7 +47,7 @@ destroy the pod's data.
 - **Available everywhere:** CLI/interpreter on developer machines, `spec serve` and generated
   services; the protection comes from the explicit configuration, the cleared environment, the
   allowlist and – in shell mode – the per-call approval.
-- **Container hardening:** grauwolf documents the recommended pod settings for agents with this tool:
+- **Container hardening:** ahornblatt documents the recommended pod settings for agents with this tool:
   non-root user, read-only root file system with a writable `emptyDir` at the root,
   `automountServiceAccountToken: false`, no privilege escalation, dropped capabilities, a
   NetworkPolicy that allows only the model endpoint and listed hosts. **AgentWeaver sets them
@@ -62,10 +62,10 @@ destroy the pod's data.
   restrictive and explicit, the open shell needs three deliberate settings and a human per call.
 - The command tool is the only built-in tool with process-level side effects; its tests need a
   POSIX system (skipped elsewhere).
-- AgentWeaver gets a second hardening rule set for grauwolf harnesses with commands.
+- AgentWeaver gets a second hardening rule set for ahornblatt harnesses with commands.
 
 ## Implementation notes (2026-11-12)
-- **Crate:** `grauwolf-tools-command` (adapter), not a module of `grauwolf-builtin-tools`: it is the
+- **Crate:** `ahornblatt-tools-command` (adapter), not a module of `ahornblatt-builtin-tools`: it is the
   only tool that spawns processes and needs `libc` for the group kill, and ADR-0108 keeps the light
   tools free of such concerns; the facade and host feature is `command` (in `default`; a spec with
   `run_command` in a build without it fails before the run; generated crates enable it when the spec
@@ -79,7 +79,7 @@ destroy the pod's data.
   `approve_each_call`, the interpreter adds `run_command` to the approval-required tools of every
   agent it loads (like `self_tools.confirm`): ADR-0061's `ApprovalGate` rejects the call without an
   approver, `spec run|chat|resume` use the console approver (`The agent wants to run the shell
-  command …`), `spec serve` the `/approvals` stream (tested in `grauwolf-server`'s `tests/approvals.rs`: the command runs only once approved, not when refused). `ConfirmTools` and `--confirm-tools` still work
+  command …`), `spec serve` the `/approvals` stream (tested in `ahornblatt-server`'s `tests/approvals.rs`: the command runs only once approved, not when refused). `ConfirmTools` and `--confirm-tools` still work
   on top. Sub-agents and non-streaming paths have no approver and therefore refuse the shell.
 - **Generated crates** (ADR-0119): the refusal is gone. Generated code installs the same
   `ApprovalGate` for `AgentSpec::approval_tools()`; without an approver in `RunOptions` the call is

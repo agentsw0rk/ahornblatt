@@ -15,4 +15,4 @@ A typo such as `"wehn"` instead of `"when"` would be silently ignored with serde
 - Nodes in subgraphs have path IDs (`sub/node`); they are the stable key for checkpoints.
 
 ## Consequences
-Errors in LLM-generated specs are caught reliably. The existing code in `grauwolf-spec` is switched to this in slice 1, test-first.
+Errors in LLM-generated specs are caught reliably. The existing code in `ahornblatt-spec` is switched to this in slice 1, test-first.

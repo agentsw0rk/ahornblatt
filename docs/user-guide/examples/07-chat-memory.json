@@ -4,7 +4,7 @@
   "model": { "provider": "ollama", "id": "qwen3.5:9b" },
   "system_prompt": "You are a friendly conversation partner. Answer briefly and in English.",
   "long_term_memory": {
-    "store": "../../../.grauwolf/memory/companion.json",
+    "store": "../../../.ahornblatt/memory/companion.json",
     "embedding_model": { "provider": "ollama", "id": "nomic-embed-text" },
     "auto_recall": true,
     "remember_compressed": true,

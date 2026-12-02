@@ -1,0 +1,54 @@
+[package]
+name = "ahornblatt-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["ollama", "service", "otel"]
+ollama = ["dep:ahornblatt-ollama", "ahornblatt-host/ollama"]
+sql = ["ahornblatt-host/sql"]
+otel = ["ahornblatt-host/otel"]
+service = ["ahornblatt-host/mcp", "tokio/net", "tokio/signal", "tokio/rt-multi-thread"]
+
+[dependencies]
+axum = { workspace = true }
+futures-util.workspace = true
+getrandom.workspace = true
+ahornblatt-agents.workspace = true
+ahornblatt-host.workspace = true
+ahornblatt-identity.workspace = true
+ahornblatt-interpreter.workspace = true
+ahornblatt-llm.workspace = true
+ahornblatt-mcp.workspace = true
+ahornblatt-ollama = { workspace = true, optional = true }
+ahornblatt-prompt.workspace = true
+ahornblatt-spiffe.workspace = true
+ahornblatt-spec.workspace = true
+ahornblatt-tools.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["fs", "sync", "net", "time", "rt"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+
+[dev-dependencies]
+ahornblatt-identity = { workspace = true, features = ["testing"] }
+ahornblatt-a2a.workspace = true
+ahornblatt-otel.workspace = true
+opentelemetry.workspace = true
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+ahornblatt-spiffe = { workspace = true, features = ["testing"] }
+futures-executor.workspace = true
+ahornblatt-host = { workspace = true, features = ["mcp", "builtin", "command"] }
+wiremock.workspace = true
+ahornblatt-test.workspace = true
+reqwest = { workspace = true }
+tokio = { workspace = true, features = ["net"] }
+
+# Integration tests that need optional features: skipped in builds without them
+# (feature matrix of `cargo xtask check --full`, ADR-0108).
+[[test]]
+name = "chat_api_models"
+required-features = ["ollama"]

@@ -4,7 +4,7 @@
 - **Date:** 2026-11-07
 
 ## Context
-Agents need a typed key-value store (F04.10) through which nodes exchange data that does not travel along edges (F05.8), and which is persisted with checkpoints (F07.18). In grauwolf, data so far flows only along edges.
+Agents need a typed key-value store (F04.10) through which nodes exchange data that does not travel along edges (F05.8), and which is persisted with checkpoints (F07.18). In ahornblatt, data so far flows only along edges.
 
 ## Decision
 - `AgentContext` gains a store `String → serde_json::Value` with `store(key, &impl Serialize)` and `load::<T>(key)`. It belongs to the run: fresh per run, part of `ContextSnapshot` (serde default empty), and thus included in checkpoints.

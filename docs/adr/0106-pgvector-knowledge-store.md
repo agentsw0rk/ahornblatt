@@ -4,7 +4,7 @@
 - **Date:** 2026-11-10
 
 ## Context
-grauwolf's knowledge (RAG) keeps vectors in memory and persists the index in a file; only changed
+ahornblatt's knowledge (RAG) keeps vectors in memory and persists the index in a file; only changed
 content is embedded again (ADR-0038, ADR-0057). That fits small and medium document sets per
 container. AgentWeaver offers PostgreSQL with the pgvector extension as storage
 (`PGVECTOR_HOST`, `PGVECTOR_PORT`, `PGVECTOR_DB`, `PGVECTOR_USER`, `PGVECTOR_PASSWORD`, plus a
@@ -13,10 +13,10 @@ sharing one index.
 
 ## Decision
 - **Port** `VectorStore` (existing, ADR-0038) gets a second implementation in a new adapter
-  `grauwolf-store-pgvector` (sqlx with PostgreSQL, already used for chat history and checkpoints,
+  `ahornblatt-store-pgvector` (sqlx with PostgreSQL, already used for chat history and checkpoints,
   ADR-0048).
 - **Schema** (created on start if missing, `CREATE EXTENSION IF NOT EXISTS vector`): table
-  `grauwolf_chunks(collection text, source text, chunk int, hash text, content text, embedding
+  `ahornblatt_chunks(collection text, source text, chunk int, hash text, content text, embedding
   vector(<dim>), primary key (collection, source, chunk))` with an HNSW index on `embedding`
   (cosine). `collection` = spec name plus knowledge name, so several agents share one database.
 - **Incremental indexing** as ADR-0057: chunks are identified by source and hash; only new or changed
@@ -37,7 +37,7 @@ sharing one index.
 - **Long-term memory too** (extension decided by the user): `long_term_memory.vector_store: { "kind":
   "postgres", "url_env": "PGVECTOR_URL", "ttl_days"?: n (>= 1), "min_similarity"?: 0..1 }`, mutually
   exclusive with `store` (validation error `InvalidStore` for none or both). Table
-  `grauwolf_memories(agent, user_id, id, content, embedding vector(dim), created_at, expires_at,
+  `ahornblatt_memories(agent, user_id, id, content, embedding vector(dim), created_at, expires_at,
   access_count, primary key (agent, user_id, id))` with an HNSW index. `agent` is the spec name,
   `user_id` is empty for the shared area and `user:<id>` for a user (so no user id can reach the
   shared area), `id` is the SHA-256 of the text: identical facts are one row per area; storing one
@@ -45,13 +45,13 @@ sharing one index.
   `min_similarity`, best first, and counts `access_count`; expired facts are deleted lazily by the
   next write of the same area (no background job). `min_similarity` applies to the PostgreSQL store
   only; the file store is unchanged. The memory records the embedding model per agent in
-  `grauwolf_collections` (`memory:<agent>`) and refuses another one, like the file.
+  `ahornblatt_collections` (`memory:<agent>`) and refuses another one, like the file.
 - **Spec shape:** `knowledge.store: { kind: file|postgres, url_env? }` (a struct with a `kind`
   enum, no tagged union, so `deny_unknown_fields` holds and nothing is `untagged`/`flatten`);
   `knowledge.index` together with `postgres` is an error. The URL is only ever read from the
-  variable named by `url_env`, through the host (`grauwolf_host::pgvector::connect`); `PGVECTOR_URL`
+  variable named by `url_env`, through the host (`ahornblatt_host::pgvector::connect`); `PGVECTOR_URL`
   and `PGVECTOR_TEST_URL` are in `config::VARIABLES`.
-- **Schema:** `grauwolf_collections(collection, model, dimension)` records model and dimension per
+- **Schema:** `ahornblatt_collections(collection, model, dimension)` records model and dimension per
   collection (knowledge `<spec name>/<tool name>`). A table has one dimension: a collection with
   another dimension recreates the table if it is empty and is an error otherwise (use a separate
   database or schema). pgvector indexes up to 2000 values with HNSW; larger models are refused with
@@ -60,7 +60,7 @@ sharing one index.
 - **Vector literal:** vectors are sent as pgvector text literals (`[0.1,0.2]`) bound as text and cast
   with `::text::vector`; the `pgvector` crate was not needed, so there is no new dependency beyond
   `sha2` (already in the workspace).
-- **Concurrency:** schema changes take a transaction-level advisory lock `grauwolf-schema`, indexing
+- **Concurrency:** schema changes take a transaction-level advisory lock `ahornblatt-schema`, indexing
   a collection takes one per collection (`hashtextextended(collection)`); both are released with the
   transaction, so a failed indexing run changes nothing.
 - **Pooling:** knowledge and memory with the same URL share one sqlx pool (registry keyed by URL).

@@ -11,7 +11,7 @@ more:
 | **Knowledge** (`knowledge`) | as long as the documents are there | answering questions about your own documents |
 
 Memory and knowledge work with **embeddings**: an embedding model turns a text into a series of
-numbers that describes its meaning. Similar texts have similar numbers; this lets grauwolf find
+numbers that describes its meaning. Similar texts have similar numbers; this lets ahornblatt find
 matching passages even when different words are used. The examples use `nomic-embed-text` via
 Ollama:
 
@@ -38,7 +38,7 @@ enough for this chapter:
 The file: [`examples/07-conversation.json`](examples/07-conversation.json).
 
 ```bash
-grauwolf spec chat docs/user-guide/examples/07-conversation.json
+ahornblatt spec chat docs/user-guide/examples/07-conversation.json
 ```
 
 Roughly:
@@ -64,32 +64,32 @@ Unless you specify otherwise, the conversation lives only in memory and is gone 
 
 ## Saving and continuing conversations: `--conversation`
 
-With `--conversation <id>`, grauwolf saves the history after every successful run and loads it again
+With `--conversation <id>`, ahornblatt saves the history after every successful run and loads it again
 the next time. This works with `spec chat` and with individual `spec run` calls – even mixed:
 
 ```bash
-grauwolf spec run docs/user-guide/examples/07-conversation.json --conversation moselle \
+ahornblatt spec run docs/user-guide/examples/07-conversation.json --conversation moselle \
   "I'm planning a bike tour along the Moselle, three days."
-grauwolf spec run docs/user-guide/examples/07-conversation.json --conversation moselle \
+ahornblatt spec run docs/user-guide/examples/07-conversation.json --conversation moselle \
   "How many kilometers per day do you suggest?"
-grauwolf spec chat docs/user-guide/examples/07-conversation.json --conversation moselle
+ahornblatt spec chat docs/user-guide/examples/07-conversation.json --conversation moselle
 ```
 
 The second answer knows the first question, roughly: `With three days, 40 to 50 kilometers per day
 is comfortably doable.`
 
 The conversation ID may contain only letters, digits, `-` and `_`. The history is saved without the
-system prompt; grauwolf takes that fresh from the spec on every run. So you can change the system
+system prompt; ahornblatt takes that fresh from the spec on every run. So you can change the system
 prompt without losing old conversations.
 
 You decide where the history is stored:
 
 | Option | Storage location | Default |
 |---|---|---|
-| `--conversations-dir <dir>` | one JSON file per conversation: `<dir>/<id>.json` | `.grauwolf/conversations` |
+| `--conversations-dir <dir>` | one JSON file per conversation: `<dir>/<id>.json` | `.ahornblatt/conversations` |
 | `--conversations-db <url>` | a database, e.g. `sqlite://chats.db` or `postgres://user@host/db` | – |
 
-grauwolf creates an SQLite file itself if needed. A database pays off mainly when several processes
+ahornblatt creates an SQLite file itself if needed. A database pays off mainly when several processes
 use the same conversations, for example a service ([chapter 9](09-operations.md)).
 
 ### Conversations per user: `--user`
@@ -98,7 +98,7 @@ With `spec run` you can additionally specify a user. The conversation then belon
 the same conversation ID is a separate conversation for Anna and for Ben.
 
 ```bash
-grauwolf spec run docs/user-guide/examples/07-conversation.json \
+ahornblatt spec run docs/user-guide/examples/07-conversation.json \
   --user anna --conversation moselle "What had we discussed?"
 ```
 
@@ -149,7 +149,7 @@ than one.
 Try it:
 
 ```bash
-grauwolf spec chat docs/user-guide/examples/07-chat.json --conversation anna
+ahornblatt spec chat docs/user-guide/examples/07-chat.json --conversation anna
 ```
 
 Good to know:
@@ -178,7 +178,7 @@ conversations and restarts. For this, the agent gets two tools:
   "model": { "provider": "ollama", "id": "qwen3.5:9b" },
   "system_prompt": "You are a personal assistant with long-term memory. When the user tells you something lasting about themselves (name, preferences, plans), store it with remember as a complete sentence. Before you answer a question about the user, look it up with recall. Answer briefly.",
   "long_term_memory": {
-    "store": "../../../.grauwolf/memory/assistant.json",
+    "store": "../../../.ahornblatt/memory/assistant.json",
     "embedding_model": { "provider": "ollama", "id": "nomic-embed-text" },
     "top_k": 3
   },
@@ -200,13 +200,13 @@ system prompt when the agent should use the tools – this helps small models in
 | `auto_remember` | automatically store new facts after every run | `false` |
 | `tools` | offer the two tools to the agent | `true` |
 
-Here `store` points three levels up into the `.grauwolf` folder in the project directory; grauwolf
+Here `store` points three levels up into the `.ahornblatt` folder in the project directory; ahornblatt
 creates missing directories. Identical facts are stored in the file only once. The file remembers
 the embedding model – if you change it later, you need a new file.
 
 ```bash
-grauwolf spec run docs/user-guide/examples/07-memory.json "My name is Anna and I don't eat meat."
-grauwolf spec run docs/user-guide/examples/07-memory.json "What should I cook today?"
+ahornblatt spec run docs/user-guide/examples/07-memory.json "My name is Anna and I don't eat meat."
+ahornblatt spec run docs/user-guide/examples/07-memory.json "What should I cook today?"
 ```
 
 The second answer is roughly: `How about a vegetable curry, Anna? Completely meat-free.`
@@ -215,19 +215,19 @@ The second answer is roughly: `How about a vegetable curry, Anna? Completely mea
 in the same file. Without `--user` (and with `spec chat`), it uses the shared area.
 
 ```bash
-grauwolf spec run docs/user-guide/examples/07-memory.json --user anna "What don't I eat?"
+ahornblatt spec run docs/user-guide/examples/07-memory.json --user anna "What don't I eat?"
 ```
 
 ### Remembering and recalling automatically
 
-Small models often forget to call the tools. With `auto_recall` and `auto_remember`, grauwolf does
+Small models often forget to call the tools. With `auto_recall` and `auto_remember`, ahornblatt does
 it itself:
 
 - **`auto_recall`**: before every run, the `top_k` best-matching facts for the input are looked up
   and added as a system message `Known facts from long-term
   memory: …` (built-in instruction). If there are no matches,
   no message is added.
-- **`auto_remember`**: after every successful run, grauwolf asks the model in a separate request for
+- **`auto_remember`**: after every successful run, ahornblatt asks the model in a separate request for
   lasting, new facts from the input and the answer, and stores them. This costs one additional
   request per run.
 - **`tools: false`** hides `remember` and `recall`; the memory then works only automatically. This
@@ -235,7 +235,7 @@ it itself:
 
 ```json
 "long_term_memory": {
-  "store": "../../../.grauwolf/memory/assistant-auto.json",
+  "store": "../../../.ahornblatt/memory/assistant-auto.json",
   "embedding_model": { "provider": "ollama", "id": "nomic-embed-text" },
   "auto_recall": true,
   "auto_remember": true,
@@ -249,14 +249,14 @@ The complete file: [`examples/07-memory-auto.json`](examples/07-memory-auto.json
 
 When the `chat` strategy (or `compress_history` with `facts`) compresses a long conversation, a list
 of facts is produced – but it applies only to this conversation. With `"remember_compressed": true`,
-grauwolf additionally asks in the same compression request which of these facts apply to the user
+ahornblatt additionally asks in the same compression request which of these facts apply to the user
 **permanently** (name, preferences, plans, relationships – no open questions, no events of the
 day), and stores exactly those in long-term memory. This does not cost an additional request
 ([`examples/07-chat-memory.json`](examples/07-chat-memory.json)):
 
 ```json
 "long_term_memory": {
-  "store": "../../../.grauwolf/memory/companion.json",
+  "store": "../../../.ahornblatt/memory/companion.json",
   "embedding_model": { "provider": "ollama", "id": "nomic-embed-text" },
   "auto_recall": true,
   "remember_compressed": true,
@@ -281,7 +281,7 @@ Typical messages from `spec validate`:
 ## Searching your own documents: `knowledge`
 
 With `knowledge`, your agent answers questions about your own documents. This technique is called
-**RAG** (retrieval-augmented generation, i.e. "generating with lookup"): at startup, grauwolf splits
+**RAG** (retrieval-augmented generation, i.e. "generating with lookup"): at startup, ahornblatt splits
 the documents into sections, embeds them and offers the agent a **search tool**. The model decides
 itself when to look things up, and gets back the best-matching sections together with their source.
 
@@ -297,7 +297,7 @@ itself when to look things up, and gets back the best-matching sections together
     "tool": "search_house_rules",
     "chunk_size": 500,
     "top_k": 2,
-    "index": "../../../.grauwolf/knowledge/house-rules.json"
+    "index": "../../../.ahornblatt/knowledge/house-rules.json"
   },
   "strategy": { "kind": "single_run" }
 }
@@ -320,7 +320,7 @@ The file: [`examples/07-knowledge.json`](examples/07-knowledge.json); the docume
 | `index` | file relative to the spec in which sections and embeddings are kept between runs | – |
 
 ```bash
-grauwolf spec run docs/user-guide/examples/07-knowledge.json "When may I put out bulky waste?"
+ahornblatt spec run docs/user-guide/examples/07-knowledge.json "When may I put out bulky waste?"
 ```
 
 Roughly:
@@ -334,7 +334,7 @@ Good to know:
 
 - All files under a source are read as UTF-8 text. So put only text files there (Markdown, plain
   text); a file that is not UTF-8 aborts startup with an error and its path.
-- Without `index`, grauwolf splits and embeds **all** documents again on **every start**. With
+- Without `index`, ahornblatt splits and embeds **all** documents again on **every start**. With
   `index`, it remembers a checksum per file: on the next start, only new or changed files are
   embedded again, and deleted ones drop out. If you change the embedding model or `chunk_size`,
   everything is embedded again.
@@ -360,7 +360,7 @@ drops out of the index. The source name in search results is the URL.
   "min_similarity": 0.5,
   "inject": true,
   "tool_enabled": false,
-  "index": "../../../.grauwolf/knowledge/docs-helper.json"
+  "index": "../../../.ahornblatt/knowledge/docs-helper.json"
 }
 ```
 
@@ -381,7 +381,7 @@ The file: [`examples/07-knowledge-urls.json`](examples/07-knowledge-urls.json).
 
 ### Knowledge as context: `inject`
 
-With `"inject": true`, grauwolf looks up the question itself: before every request that starts from
+With `"inject": true`, ahornblatt looks up the question itself: before every request that starts from
 a new user input, the best `top_k` sections (honouring `min_similarity`) are added to the
 conversation as a system message that names their sources. The model does not have to call a tool,
 so this also works with small models that rarely use tools. The event `knowledge_injected`
@@ -418,7 +418,7 @@ export PGVECTOR_URL=postgres://postgres:postgres@localhost:5432/postgres
 The URL is **never** part of the spec: the spec names the environment variable (`url_env`), and
 the value comes from the environment (a Kubernetes secret, `docker run -e`, …). Errors such as a
 missing variable, a refused connection or a missing extension name the variable and never print
-the URL or the password. grauwolf creates what it needs on start (`CREATE EXTENSION IF NOT EXISTS
+the URL or the password. ahornblatt creates what it needs on start (`CREATE EXTENSION IF NOT EXISTS
 vector`, its tables and HNSW indexes with cosine distance); if the database user may not create
 extensions, an administrator runs `CREATE EXTENSION vector` once.
 
@@ -436,7 +436,7 @@ The file: [`examples/07-knowledge-postgres.json`](examples/07-knowledge-postgres
 `file` (the default, with `index`) or `postgres`; `index` only applies to `file` and is an error
 together with `postgres`.
 
-- The sections are stored in the table `grauwolf_chunks`, in a collection named
+- The sections are stored in the table `ahornblatt_chunks`, in a collection named
   `<spec name>/<tool name>` – several agents can share one database.
 - Indexing is incremental like with `index`: a hash per section; at start only new or changed
   sections are embedded, sections of deleted files are removed. If you change the embedding model
@@ -467,7 +467,7 @@ Facts are kept per agent (the spec name) and per user exactly like in the file: 
 service's `user_id` see only their own area, everything else the shared one. Identical facts are
 stored once per area. Recall returns at most `top_k` facts that reach `min_similarity`, best first;
 expired facts are never returned and are deleted when the same area stores its next fact (there is
-no background job). The table `grauwolf_memories` also counts how often a fact was recalled
+no background job). The table `ahornblatt_memories` also counts how often a fact was recalled
 (`access_count`). `min_similarity` applies to the PostgreSQL store only. Like the file, the
 database remembers the embedding model per agent – a different model is refused.
 
@@ -491,7 +491,7 @@ things up in documents at the same time.
 ## Key points
 
 - `spec chat <spec>` runs every line as a run in the same conversation; end with `/exit` or EOF.
-- `--conversation <id>` saves conversations (default `.grauwolf/conversations`, alternatively
+- `--conversation <id>` saves conversations (default `.ahornblatt/conversations`, alternatively
   `--conversations-db`); with `spec run`, `--user` binds them to a user.
 - The `chat` strategy condenses long conversations into facts before the answer (`max_messages`,
   `keep`).

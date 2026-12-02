@@ -17,5 +17,5 @@ Simple, safe hook signatures; subgraph isolation also holds at runtime.
 
 ## Addendum (2026-11-09): fold and feature catalog superseded
 - The fold with owned data (`async fn(LlmCallStarting) -> Result<LlmCallStarting>`) is not implemented. The hooks that intervene are the trait `Interceptor` with synchronous `&mut` hooks (ADR-0047); for asynchronous decisions there is `approve_tool_call(&ToolCall) -> BoxFuture<ToolDecision>` (ADR-0061). Multiple interceptors act in installation order.
-- A feature catalog with `FeatureDescriptor { id, config_schema }` does not exist. Features are code (`grauwolf_agents::events::Feature` with `on_event`, e.g. `OtelFeature`, ADR-0049); specs do not reference features but configure capabilities through their own strictly checked sections (e.g. `long_term_memory`, `self_tools`, `limits`).
+- A feature catalog with `FeatureDescriptor { id, config_schema }` does not exist. Features are code (`ahornblatt_agents::events::Feature` with `on_event`, e.g. `OtelFeature`, ADR-0049); specs do not reference features but configure capabilities through their own strictly checked sections (e.g. `long_term_memory`, `self_tools`, `limits`).
 - Still valid: the `AgentContext` checks every tool call against the active tool subset (`is_tool_allowed`, ADR-0034).

@@ -15,8 +15,8 @@ The build is secured in layers; each layer works independently of the others:
 
 ## Consequences
 - Layers 1–3 apply everywhere and are tested; layer 4 depends on the environment and is configured there.
-- Before the first build, `prepare()` (or `grauwolf spec build`, which calls it) must run with network access.
+- Before the first build, `prepare()` (or `ahornblatt spec build`, which calls it) must run with network access.
 - Residual risk without layer 4: bugs in rustc/cargo itself. Therefore tool execution additionally stays in the WASM sandbox (ADR-0014, ADR-0029).
 
 ## Addendum (2026-11-09): `HOME` in the build environment
-The code also passes `HOME` through to cargo, in addition to `PATH`, `CARGO_HOME`, `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` (`TOOLCHAIN_ENV` in `crates/adapters/grauwolf-toolbuild/src/lib.rs`); rustup and cargo derive their default directories from it when `CARGO_HOME`/`RUSTUP_HOME` are not set. All other variables stay out.
+The code also passes `HOME` through to cargo, in addition to `PATH`, `CARGO_HOME`, `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` (`TOOLCHAIN_ENV` in `crates/adapters/ahornblatt-toolbuild/src/lib.rs`); rustup and cargo derive their default directories from it when `CARGO_HOME`/`RUSTUP_HOME` are not set. All other variables stay out.

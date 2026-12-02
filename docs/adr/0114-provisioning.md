@@ -11,7 +11,7 @@
 ## Context
 Preparing an agent run – model access, decider, tools from outside the graph (MCP, knowledge,
 built-in groups, skills, memory tools, sub-agents, package tools) and long-term memory – is spread
-over shallow modules in `grauwolf-host` whose interfaces are ladders of near-identical functions
+over shallow modules in `ahornblatt-host` whose interfaces are ladders of near-identical functions
 (`external::tools` → `tools_for` → `tools_for_observed` → `tools_with_env_for`; five `builtin::tools*`
 variants; six `LongTermMemory` constructors; three `knowledge::search_tool*`). Every caller composes
 them itself: the loader (`load_in`), the CLI (`run`, `chat`, `handles` open long-term memory again on
@@ -28,7 +28,7 @@ review:
   always run without a user.
 
 ## Decision
-1. **New module `grauwolf_host::provisioning`.** It starts from a **loaded, resolved spec** (code files
+1. **New module `ahornblatt_host::provisioning`.** It starts from a **loaded, resolved spec** (code files
    read, git skills localised, tool packages resolved – producing that stays with the loader; a later
    "prepared agent tree" may own it). It does not read spec files itself.
 2. **Two stages.**
@@ -52,7 +52,7 @@ review:
    **generated service builds the provisioned agent once at start** and a provisioned run per request.
 7. **Behaviour changes** (deliberate): in `spec serve` and generated services every user gets their
    own key-value area (as with memory); sub-agents run with the user of the calling run.
-8. **The old function ladders are removed**, not kept as wrappers (grauwolf is before 1.0; generated
+8. **The old function ladders are removed**, not kept as wrappers (ahornblatt is before 1.0; generated
    crates are regenerated with the same version, ADR-0108). Public stays: `provisioning`, `providers`
    (executor, client, embedder – needed for own providers), `AgentLoader`/`load_spec`,
    `mcp::agent_server` (serving, not provisioning), `packages` (the `tools …` commands). `external`,
@@ -76,13 +76,13 @@ review:
   documented in the developer guide and user guide chapter 11.
 
 ## Implementation notes (2026-11-13)
-- **Module:** `grauwolf_host::provisioning` (`ProvisionOptions`, `ProvisionedAgent`, `ProvisionedRun`,
+- **Module:** `ahornblatt_host::provisioning` (`ProvisionOptions`, `ProvisionedAgent`, `ProvisionedRun`,
   port `SubAgentSupplier` with `SubAgent`). The loader implements the port (`AgentLoader` and a
   private `LoaderSupplier` that carries the cycle chain and collects the sub-agent signatures) and
   offers `load_provisioned`; sub-agents of a calling run with a user run with that user's memory
   tools, key-value store and facts, without a user exactly as before. The generated crate has
   `provision`, `run_provisioned`, `run_app` and `run_app_with(base_dir, input, ProvisionOptions,
-  RunOptions)`; `grauwolf::service::main(spec_json, provision, run)` provisions once at start.
+  RunOptions)`; `ahornblatt::service::main(spec_json, provision, run)` provisions once at start.
   `app::AppOptions` became `app::RunOptions { user, features }`; decider, MCP observer and the
   features for sub-agents moved to `ProvisionOptions`.
 - **Removed:** `external` (whole module), `builtin::tools*`, `long_term_memory::tools`,
@@ -100,17 +100,17 @@ review:
   need crate-private items); `external`, `skills`, `git_skills`, `atlassian_git`, `todo`,
   `mcp_sse` and the server tests now go through provisioning (`tests/support/mod.rs`). Snapshots
   of 11 generated libraries and the service `main` were regenerated. Slow equivalence tests: all
-  10 of `grauwolf-generator/tests/equivalence.rs` ran with `-- --ignored` after the generator change
+  10 of `ahornblatt-generator/tests/equivalence.rs` ran with `-- --ignored` after the generator change
   and passed.
 - **Deviations / notes:** (1) the brief's fake embedder lives in the test files (a word counter),
-  not in `grauwolf-test`, which has no dependency on `grauwolf-rag`. (2) `spec run|chat|resume --user`
+  not in `ahornblatt-test`, which has no dependency on `ahornblatt-rag`. (2) `spec run|chat|resume --user`
   also gets the user's key-value store (ADR-0098 already said "per user with `--user`"; it was
   never wired). (3) `AgentLoader::new` still defaults to `ProcessEnv` (embedding applications);
   the CLI passes it explicitly. (4) Tool-directory loading is configured only for the loaded
   top-level agent, not for its sub-agents (as before). (5) A user ID that cannot name a user's
   area (empty or more than 128 bytes) is refused at the service entry with `400` (`/run`,
   `/run/stream`, from the body or the token), and a users file with such a name does not load
-  (`grauwolf_agents::memory::check_user_id`, 2026-11-13) – before that fix such a request ran
+  (`ahornblatt_agents::memory::check_user_id`, 2026-11-13) – before that fix such a request ran
   without the user's tools. (6) Moving the memory tools out of the agent's static list changes the order of the tools
   presented to the model (memory, key-value and sub-agents come after the others).
 - **Live check** (Ollama `qwen3.5:9b`, `nomic-embed-text`, `OLLAMA_THINK=false`; spec with knowledge
@@ -123,7 +123,7 @@ review:
   nothing is re-indexed per request. In one pass of the generated service a value in anna's key-value
   file was overwritten with text saying blue; three repeats with the tool calls inspected on
   `/run/stream` always wrote into the caller's file (the model sometimes stores odd values itself).
-  Follow-up (2026-11-13): `grauwolf-server` `tests/provisioned.rs`
+  Follow-up (2026-11-13): `ahornblatt-server` `tests/provisioned.rs`
   `concurrent_runs_of_two_users_keep_their_key_value_stores_apart` sends concurrent `/run` requests
   of `anna` and `bob` to one provisioned agent with a deterministic mock model that stores exactly
   the value named in each request; every value lands in the asker's store and neither user sees the

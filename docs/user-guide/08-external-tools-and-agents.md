@@ -15,7 +15,7 @@ To the model, both look like any other tool. So your flow needs a tool loop; the
 
 The **Model Context Protocol** (MCP) is an open standard through which programs offer tools to an
 AI agent – for files, Git, databases, web pages and much more. A local MCP server is a program that
-grauwolf starts when the agent starts and talks to over standard input and output (stdio):
+ahornblatt starts when the agent starts and talks to over standard input and output (stdio):
 
 ```json
 {
@@ -45,10 +45,10 @@ Node.js (`npx`).
 | `tools` | the server's tools that your agent may use (required) |
 
 The server runs in the current working directory – so `"."` in `args` here means the directory in
-which you call `grauwolf`, not the spec's folder.
+which you call `ahornblatt`, not the spec's folder.
 
 ```bash
-grauwolf spec run docs/user-guide/examples/08-mcp-files.json "Which chapters does the user guide have?"
+ahornblatt spec run docs/user-guide/examples/08-mcp-files.json "Which chapters does the user guide have?"
 ```
 
 Roughly:
@@ -58,10 +58,10 @@ The folder docs/user-guide contains the chapters 01-getting-started.md to 11-cod
 plus README.md and the examples folder.
 ```
 
-**Why declare tools?** A server often offers many more tools than your agent needs. grauwolf offers
+**Why declare tools?** A server often offers many more tools than your agent needs. ahornblatt offers
 the model only the listed ones. It also lets `spec validate` check tool names without starting the
 server. Which tools a server has is in its documentation. If a declared tool is missing at startup,
-grauwolf aborts and names the available ones, roughly like this:
+ahornblatt aborts and names the available ones, roughly like this:
 
 ```text
 MCP server 'files' does not offer tool 'read_file' (available: read_text_file, list_directory, …)
@@ -91,13 +91,13 @@ them (ADR-0110):
 - **The child gets the agent's identity.** SPIRE's Kubernetes attestor does not tell processes of
   a pod apart, so everything the agent may do with its SVIDs, the child may do too. A separate
   identity for the child needs the SPIRE Unix attestor (user ID or binary path selectors): cluster
-  configuration, not done by grauwolf. Use `workload_api` only for servers you trust as much as the
+  configuration, not done by ahornblatt. Use `workload_api` only for servers you trust as much as the
   agent.
 
 ## MCP servers on the network
 
 Many MCP servers run as a service on the internet. Instead of `command` you then specify `url`;
-grauwolf talks to them over the "Streamable HTTP" transport:
+ahornblatt talks to them over the "Streamable HTTP" transport:
 
 ```json
 "mcp_servers": {
@@ -111,7 +111,7 @@ grauwolf talks to them over the "Streamable HTTP" transport:
 The complete file: [`examples/08-mcp-http.json`](examples/08-mcp-http.json).
 
 ```bash
-grauwolf spec run docs/user-guide/examples/08-mcp-http.json \
+ahornblatt spec run docs/user-guide/examples/08-mcp-http.json \
   "How is the repository tokio-rs/axum structured?"
 ```
 
@@ -132,15 +132,15 @@ an address the server announces. Choose it explicitly with `transport` (default:
 }
 ```
 
-The complete file: [`examples/08-mcp-sse.json`](examples/08-mcp-sse.json). grauwolf does not
+The complete file: [`examples/08-mcp-sse.json`](examples/08-mcp-sse.json). ahornblatt does not
 guess the transport: if you point `streamable_http` at an old server (or `sse` at a new one), the
 connection fails with the server's HTTP status. To try it without a server of your own, start the
 example server of the repository (one tool, `reverse`):
-`cargo run -p grauwolf-mcp --features test-sse-server --example serve_sse_mcp`. If an AgentWeaver `mcp-server` has the transport
+`cargo run -p ahornblatt-mcp --features test-sse-server --example serve_sse_mcp`. If an AgentWeaver `mcp-server` has the transport
 `sse`, use `"transport": "sse"`.
 
 If a server needs credentials, you specify **headers** under `headers`. Don't write the secret into
-the spec, but as `${VARIABLE}`; grauwolf inserts the value of the environment variable at startup:
+the spec, but as `${VARIABLE}`; ahornblatt inserts the value of the environment variable at startup:
 
 ```json
 "mcp_servers": {
@@ -154,7 +154,7 @@ the spec, but as `${VARIABLE}`; grauwolf inserts the value of the environment va
 ```
 
 ```bash
-DOCS_TOKEN=secret grauwolf spec run my-spec.json "…"
+DOCS_TOKEN=secret ahornblatt spec run my-spec.json "…"
 ```
 
 If the variable is missing, startup aborts with `missing environment variable DOCS_TOKEN`.
@@ -171,7 +171,7 @@ tools for this, named after the server:
 ### Securing the connection with SPIFFE
 
 Inside a cluster that runs SPIRE you need no token for a server of your own. Give the entry an `auth.spiffe` instead of `headers`
-(the two exclude each other for `Authorization`); grauwolf then proves its identity with a short-lived certificate:
+(the two exclude each other for `Authorization`); ahornblatt then proves its identity with a short-lived certificate:
 
 ```json
 "mcp_servers": {
@@ -190,7 +190,7 @@ Inside a cluster that runs SPIRE you need no token for a server of your own. Giv
 
 `mtls` (the default) presents the certificate and accepts the server only if its SPIFFE ID is the given `id` (or one of `ids`, or any ID of `trust_domain`); the URL must be `https`. `"mode": "jwt"` sends a JWT-SVID for `audience` as `Authorization: Bearer`, for servers behind an ingress that ends TLS. `auth` needs `SPIFFE_ENDPOINT_SOCKET` and does not work with `command`.
 
-The called side must check callers as well: a grauwolf agent needs `GRAUWOLF_SPIFFE=1` and a callers file (`GRAUWOLF_SPIFFE_USERS`) that lists your agent, in a cluster set up with `grauwolf-k8-ops` `agent allow <target> --from <your agent>`.
+The called side must check callers as well: a ahornblatt agent needs `AHORNBLATT_SPIFFE=1` and a callers file (`AHORNBLATT_SPIFFE_USERS`) that lists your agent, in a cluster set up with `ahornblatt-k8-ops` `agent allow <target> --from <your agent>`.
 
 Two errors tell the causes apart:
 
@@ -258,7 +258,7 @@ This is how a sub-agent behaves:
 - **Own history:** every call starts fresh, with the model and system prompt of its spec. It does
   not see what the coordinator has discussed so far – so write complete tasks.
 - **Errors** of the sub-agent are shown to the model as tool errors, and it can react to them.
-- Sub-agents may themselves have tools, MCP servers, knowledge and further sub-agents; grauwolf
+- Sub-agents may themselves have tools, MCP servers, knowledge and further sub-agents; ahornblatt
   loads everything at startup.
 
 The specs of an agent and its local sub-agents (`agent_tools` with `spec`) form a tree, and one set
@@ -273,12 +273,12 @@ of rules holds for the whole tree in every command (`spec validate`, `spec build
   `spec validate` reports them like a run does.
 - **Diamonds.** If two agents name the same sub-agent spec, it is one sub-agent: read once, and at
   run time loaded once and shared by both parents – one set of MCP servers, one knowledge index.
-- **One lockfile and one policy.** The `grauwolf.lock` and the tool policy (`grauwolf.toml`, or
-  `GRAUWOLF_TOOL_POLICY`) next to the root spec cover every agent of the tree, so no sub-agent
+- **One lockfile and one policy.** The `ahornblatt.lock` and the tool policy (`ahornblatt.toml`, or
+  `AHORNBLATT_TOOL_POLICY`) next to the root spec cover every agent of the tree, so no sub-agent
   brings a laxer policy. The entries of a sub-agent's tool packages and git skills are in the root
   lockfile under `<spec path relative to the root's directory>#<reference>`, for example
   `agents/writer.json#ghcr.io/acme/tools/math:1.0`; entries of the root spec keep the plain
-  reference. A `grauwolf.lock` next to a sub-agent's spec is not used (a warning says so).
+  reference. A `ahornblatt.lock` next to a sub-agent's spec is not used (a warning says so).
   `spec build` and `tools lock` cover the sub-agents, too. An entry that no agent of the tree uses
   any more (say, after you removed a sub-agent) is stale: `--locked` fails and names it, without
   `--locked` the entry is dropped from the lockfile.
@@ -287,13 +287,13 @@ of rules holds for the whole tree in every command (`spec validate`, `spec build
 `spec validate` checks the whole tree. Errors in it are shown with the sub-agent's file name:
 
 ```bash
-grauwolf spec validate docs/user-guide/examples/08-coordinator.json
+ahornblatt spec validate docs/user-guide/examples/08-coordinator.json
 ```
 
 A run, roughly:
 
 ```bash
-grauwolf spec run docs/user-guide/examples/08-coordinator.json \
+ahornblatt spec run docs/user-guide/examples/08-coordinator.json \
   "When paying with PayPal, only a blank white page appears. Please also provide this in German for our service provider."
 ```
 
@@ -308,7 +308,7 @@ With `--events` you can see when the coordinator calls which sub-agent.
 ## Remote agents via A2A
 
 **A2A** (Agent-to-Agent) is an open protocol through which agents of different frameworks give each
-other tasks. Every grauwolf agent that you start with `spec serve` is reachable through it
+other tasks. Every ahornblatt agent that you start with `spec serve` is reachable through it
 ([chapter 9](09-operations.md)) – and conversely, your agent can use remote A2A agents as
 sub-agents. Instead of `spec` you then specify `url`:
 
@@ -330,14 +330,14 @@ sub-agents. Instead of `spec` you then specify `url`:
 
 The file: [`examples/08-a2a.json`](examples/08-a2a.json).
 
-- `url` is the agent's base address (grauwolf then loads `/.well-known/agent-card.json`) or directly
+- `url` is the agent's base address (ahornblatt then loads `/.well-known/agent-card.json`) or directly
   the address of its **agent card** – the agent's self-description.
 - `headers` works as with MCP, `${VAR}` included.
-- `description` is optional here; if omitted, grauwolf takes the description from the agent card.
+- `description` is optional here; if omitted, ahornblatt takes the description from the agent card.
 - Every call is a new, separate message without a remembered conversation history. If the remote
   agent asks a follow-up question, it comes back as the result, and the model can respond to it.
-- If the agent card offers streaming (`capabilities.streaming`, always the case for grauwolf
-  services), grauwolf fetches the answer piece by piece. Long tasks then do not abort after ten
+- If the agent card offers streaming (`capabilities.streaming`, always the case for ahornblatt
+  services), ahornblatt fetches the answer piece by piece. Long tasks then do not abort after ten
   minutes at the read timeout: it applies only between two signs of life from the agent.
 - A call is tried again, at most twice (three attempts in all, waiting about 0.5 s and 1.5 s, never
   more than 5 s in total), when it certainly did not reach the agent's work: no connection, a
@@ -351,8 +351,8 @@ To try it out, start the knowledge agent from [chapter 7](07-conversations-and-k
 service and call it in a second terminal:
 
 ```bash
-GRAUWOLF_SERVER_TOKEN=secret grauwolf spec serve docs/user-guide/examples/07-knowledge.json
-CARETAKER_TOKEN=secret grauwolf spec run docs/user-guide/examples/08-a2a.json \
+AHORNBLATT_SERVER_TOKEN=secret ahornblatt spec serve docs/user-guide/examples/07-knowledge.json
+CARETAKER_TOKEN=secret ahornblatt spec run docs/user-guide/examples/08-a2a.json \
   "May I leave my bike in the stairwell?"
 ```
 
@@ -376,7 +376,7 @@ For an agent of your own cluster, `auth.spiffe` replaces the bearer token. The U
 }
 ```
 
-The called agent needs `GRAUWOLF_SPIFFE=1` and a callers file that names your agent (`GRAUWOLF_SPIFFE_USERS`); in a cluster `grauwolf-k8-ops agent allow reviewer --from <your agent>` does both the file and the NetworkPolicy. Mind that the agent card of the target is fetched while your agent starts, so a target that cannot be reached stops your agent at start.
+The called agent needs `AHORNBLATT_SPIFFE=1` and a callers file that names your agent (`AHORNBLATT_SPIFFE_USERS`); in a cluster `ahornblatt-k8-ops agent allow reviewer --from <your agent>` does both the file and the NetworkPolicy. Mind that the agent card of the target is fetched while your agent starts, so a target that cannot be reached stops your agent at start.
 
 A wrong `id` and an unreachable port look different:
 
@@ -397,13 +397,13 @@ When both agents are harnesses of one workspace ([chapter 13](13-setting-up-a-cl
 }
 ```
 
-The spec stays free of cluster details. `grauwolf harness generate` and the studio's generate resolve the reference into the project's copy of the spec (`build/<name>/`, the files you wrote are not changed): the URL becomes `https://<cluster name>.<namespace>.svc:8443` of the target (its name and namespace as in [chapter 13](13-setting-up-a-cluster.md#the-agents-name-in-the-cluster-and-its-owner) – with `name_prefix`, `cluster_name` and `namespace` applied) and `auth.spiffe` expects the target's identity `/ns/<namespace>/sa/<cluster name>` in the trust domain of the calling agent (the same cluster); the agent completes the trust domain from its own SVID when it starts. `headers` are not allowed; `auth.spiffe` may be left out or give the target's full `id` (it must match).
+The spec stays free of cluster details. `ahornblatt harness generate` and the studio's generate resolve the reference into the project's copy of the spec (`build/<name>/`, the files you wrote are not changed): the URL becomes `https://<cluster name>.<namespace>.svc:8443` of the target (its name and namespace as in [chapter 13](13-setting-up-a-cluster.md#the-agents-name-in-the-cluster-and-its-owner) – with `name_prefix`, `cluster_name` and `namespace` applied) and `auth.spiffe` expects the target's identity `/ns/<namespace>/sa/<cluster name>` in the trust domain of the calling agent (the same cluster); the agent completes the trust domain from its own SVID when it starts. `headers` are not allowed; `auth.spiffe` may be left out or give the target's full `id` (it must match).
 
-An unknown harness name, a harness that is the caller itself and a name that is no DNS label are errors at the entry's `url` (in the studio's validation, in `grauwolf harness generate`). `spec generate` and `agent deploy --spec` refuse a spec with a `harness:` reference ("cannot be resolved outside a workspace"); generate or deploy it through its harness. **Running it locally** – the studio's Run, `spec run`, `chat`, `serve` and `mcp` – works when the spec lies in a workspace (a folder tree with a `*.harness.json`, below the `grauwolf.toml` or the git root): the reference then stands for the target harness's root spec as a local sub-agent, as if you had written `{ "spec": "<path of that spec>", "description": … }`, because the cluster address is not reachable from your machine. One line per entry says so on stderr (in the studio: a note in the run): `billing: harness:billing runs locally as a sub-agent (agents/billing/billing.json); deployed it is an A2A call to https://billing.billing.svc:8443`. The entry's `description` is kept, `auth` is ignored locally (the line says so), and a harness that refers back to the running one (A → B → A) is refused with `sub-agents form a cycle: …` at the entry's `url`. Outside a workspace `spec run` refuses the reference and says that inside a workspace the run uses the target locally. Allowing the call in the cluster (`agent allow`) is still done by hand; the deployment will do it automatically in a later step.
+An unknown harness name, a harness that is the caller itself and a name that is no DNS label are errors at the entry's `url` (in the studio's validation, in `ahornblatt harness generate`). `spec generate` and `agent deploy --spec` refuse a spec with a `harness:` reference ("cannot be resolved outside a workspace"); generate or deploy it through its harness. **Running it locally** – the studio's Run, `spec run`, `chat`, `serve` and `mcp` – works when the spec lies in a workspace (a folder tree with a `*.harness.json`, below the `ahornblatt.toml` or the git root): the reference then stands for the target harness's root spec as a local sub-agent, as if you had written `{ "spec": "<path of that spec>", "description": … }`, because the cluster address is not reachable from your machine. One line per entry says so on stderr (in the studio: a note in the run): `billing: harness:billing runs locally as a sub-agent (agents/billing/billing.json); deployed it is an A2A call to https://billing.billing.svc:8443`. The entry's `description` is kept, `auth` is ignored locally (the line says so), and a harness that refers back to the running one (A → B → A) is refused with `sub-agents form a cycle: …` at the entry's `url`. Outside a workspace `spec run` refuses the reference and says that inside a workspace the run uses the target locally. Allowing the call in the cluster (`agent allow`) is still done by hand; the deployment will do it automatically in a later step.
 
 #### Types of a call to another harness
 
-The types of the target are checked against its root spec (read from its harness; only that file) in the studio's validation, in `grauwolf harness generate` and the studio's build, and on the Workspace tab. A flow step (an `agent` node, or a `for_each` whose body is an agent) that uses the entry declares the types it expects, and these must be the target's `input` and `output`, exactly as for a local sub-agent: `harness:billing (billing/billing.json) has the input type 'Invoice', but the node at /graph/nodes/0/params declares 'string'`. A call carries text only, so a flow step cannot pass or receive a typed value over A2A either: `harness:billing (billing/billing.json): an A2A call carries text only, but the node at /graph/nodes/0/params declares the input type 'Invoice'; declare 'string'` (a local run does not report this one, because there the target is a local sub-agent; deployed, the call would fail). Both are errors at `/agent_tools/<id>`. A target with a typed input is a warning for the model that calls the entry as a tool: `harness:billing (billing/billing.json) has the input type 'Invoice': over A2A the calling model sends it as JSON text in `request`, not as typed arguments`. Untyped (`string`) on both sides, or an entry that no flow step uses, is always fine.
+The types of the target are checked against its root spec (read from its harness; only that file) in the studio's validation, in `ahornblatt harness generate` and the studio's build, and on the Workspace tab. A flow step (an `agent` node, or a `for_each` whose body is an agent) that uses the entry declares the types it expects, and these must be the target's `input` and `output`, exactly as for a local sub-agent: `harness:billing (billing/billing.json) has the input type 'Invoice', but the node at /graph/nodes/0/params declares 'string'`. A call carries text only, so a flow step cannot pass or receive a typed value over A2A either: `harness:billing (billing/billing.json): an A2A call carries text only, but the node at /graph/nodes/0/params declares the input type 'Invoice'; declare 'string'` (a local run does not report this one, because there the target is a local sub-agent; deployed, the call would fail). Both are errors at `/agent_tools/<id>`. A target with a typed input is a warning for the model that calls the entry as a tool: `harness:billing (billing/billing.json) has the input type 'Invoice': over A2A the calling model sends it as JSON text in `request`, not as typed arguments`. Untyped (`string`) on both sides, or an entry that no flow step uses, is always fine.
 
 ### Typical errors
 

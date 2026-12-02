@@ -9,7 +9,7 @@
     "tool": "search_house_rules",
     "chunk_size": 500,
     "top_k": 2,
-    "index": "../../../.grauwolf/knowledge/house-rules.json"
+    "index": "../../../.ahornblatt/knowledge/house-rules.json"
   },
   "strategy": { "kind": "single_run" }
 }

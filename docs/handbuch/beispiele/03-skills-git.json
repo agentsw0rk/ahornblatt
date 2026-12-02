@@ -6,7 +6,7 @@
   "skills": [
     { "dir": "03-skills" },
     {
-      "git": "https://github.com/example/grauwolf-skills.git",
+      "git": "https://github.com/example/ahornblatt-skills.git",
       "path": "writing",
       "tag": "v1.0.0",
       "names": ["pirate-translator"]

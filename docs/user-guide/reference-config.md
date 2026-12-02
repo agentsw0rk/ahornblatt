@@ -1,13 +1,13 @@
-# Configuration reference: `grauwolf.toml`
+# Configuration reference: `ahornblatt.toml`
 
-`grauwolf.toml` is read from the directory of the spec. It holds two tables: the
+`ahornblatt.toml` is read from the directory of the spec. It holds two tables: the
 **tool policy** (`[tool_packages]`), which decides which tool packages ([chapter 3](03-tools.md#trust-the-tool-policy-and-signatures))
-may be used. The environment variable `GRAUWOLF_TOOL_POLICY` names another policy file in the same
-format; it wins over `grauwolf.toml`. Without either, everything is allowed and nothing has to be
+may be used. The environment variable `AHORNBLATT_TOOL_POLICY` names another policy file in the same
+format; it wins over `ahornblatt.toml`. Without either, everything is allowed and nothing has to be
 signed. The policy applies to every command that resolves tool packages (`spec run|chat|serve|mcp|
 resume|build|generate`, `tools lock|pull`; `tools inspect` applies the allowlists only). A
 file that cannot be read, unknown keys and wrong types are errors that name the file. A fully
-commented example: [`examples/03-policy/grauwolf.toml`](examples/03-policy/grauwolf.toml).
+commented example: [`examples/03-policy/ahornblatt.toml`](examples/03-policy/ahornblatt.toml).
 
 ## `[tool_packages]`
 
@@ -16,7 +16,7 @@ commented example: [`examples/03-policy/grauwolf.toml`](examples/03-policy/grauw
 | `allowed_registries` | list of text | any | OCI registries (`ghcr.io`) or registry/repository prefixes (`ghcr.io/acme`; whole path parts) that may be used. An empty list allows none |
 | `allowed_git_hosts` | list of text | any | Git hosts (`github.com`) or host/path prefixes (`github.com/acme`) that may be used. An empty list allows none |
 | `require_signatures` | boolean | `false` | Every package must carry a valid signature, checked with `oci_keys` (OCI) or `git_allowed_signers` (git). Needs at least one of the two keys |
-| `oci_keys` | list of paths | `[]` | PEM public keys (P-256) that verify the cosign-compatible signatures of OCI packages; files may hold several keys. Made by `grauwolf tools keygen` or cosign. Relative to the policy file |
+| `oci_keys` | list of paths | `[]` | PEM public keys (P-256) that verify the cosign-compatible signatures of OCI packages; files may hold several keys. Made by `ahornblatt tools keygen` or cosign. Relative to the policy file |
 | `git_allowed_signers` | path | – | File in the format of git's `gpg.ssh.allowedSignersFile` (`principals [namespaces="…"] keytype key`): who may sign commits and tags of git packages; principals are matched against the committer or tagger e-mail. Relative to the policy file |
 
 Details and walkthrough: [Trust: the tool policy and signatures](03-tools.md#trust-the-tool-policy-and-signatures).
@@ -24,13 +24,13 @@ Details and walkthrough: [Trust: the tool policy and signatures](03-tools.md#tru
 ## `[credentials]`
 
 Credential sources: variables that come from a file or from OpenBao instead of the environment
-([chapter 12](12-credentials-from-openbao.md)). Read from the same `grauwolf.toml`, or from the file
-named by `GRAUWOLF_CREDENTIALS` (which wins). Relative `file:` paths are relative to that file.
+([chapter 12](12-credentials-from-openbao.md)). Read from the same `ahornblatt.toml`, or from the file
+named by `AHORNBLATT_CREDENTIALS` (which wins). Relative `file:` paths are relative to that file.
 
 ```toml
 [credentials.openbao]
 address = "https://openbao.internal:8200"
-auth = { spiffe = { audience = "openbao", role = "grauwolf-agents", mount = "jwt" } }
+auth = { spiffe = { audience = "openbao", role = "ahornblatt-agents", mount = "jwt" } }
 refresh = "5m"
 
 [credentials.variables]
@@ -52,8 +52,8 @@ Unknown keys and wrong types are errors that name the file. The OpenBao login ne
 
 ## The identity service's policy file
 
-Not part of `grauwolf.toml`: the JSON file that `grauwolf identity serve` reads from
-`GRAUWOLF_IDENTITY_POLICY` ([chapter 14](14-acting-on-behalf-of-people.md#the-policy)). It names the
+Not part of `ahornblatt.toml`: the JSON file that `ahornblatt identity serve` reads from
+`AHORNBLATT_IDENTITY_POLICY` ([chapter 14](14-acting-on-behalf-of-people.md#the-policy)). It names the
 workloads that may request Txn-Tokens on behalf of people – the agents at the entry – and, in
 `grants`, which agents may run on people's grants and which workloads may start such runs.
 
@@ -89,3 +89,20 @@ Unknown keys, invalid SPIFFE IDs and wrong types are errors: at start they stop 
 the old policy stays and the error is logged. The file is checked for changes every 2 seconds
 (also a ConfigMap's symlink swap). Renewing a Txn-Token needs no entry: any workload of the token's
 trust domain may renew.
+
+## `[harness]`
+
+Settings of the workspace's `ahornblatt.toml` that harness files and the deployment use (found in the folder of the harness file or
+above; [chapter 13](13-setting-up-a-cluster.md#from-a-harness-file---harness); ahornblatt studio edits them in the deployment setup). Not read by `ahornblatt run`.
+
+| Key | Meaning |
+|---|---|
+| `registry` | The registry of a harness's default image `<registry>/<name>:<version>` (no URL scheme) |
+| `builder_image` | The `FROM` of the generated Dockerfile (no URL scheme) |
+| `name_prefix` | In front of a harness's `name` for its name in the cluster (a start of a DNS label) |
+| `ollama_host` | The Ollama address a deployed agent gets as `OLLAMA_HOST` (an http(s) URL, not localhost) |
+| `egress_cluster_cidr` | A list of CIDR ranges of the cluster's pods and services that the egress policy excludes from "all addresses" (default `["10.42.0.0/16", "10.43.0.0/16"]`) |
+| `egress_dns_namespace` | The namespace of the cluster's DNS pods (default `kube-system`) |
+| `egress_dns_selector` | The label of the DNS pods as `key=value` (default `k8s-app=kube-dns`) |
+
+The last three are the defaults of `agent deploy --harness --egress` and of the studio's Deploy ([the egress options](13-setting-up-a-cluster.md#the-egress-options-of-a-harness-and-a-workspace)); `--cluster-cidr`, `--egress-dns-namespace` and `--egress-dns-selector` override them.

@@ -15,7 +15,7 @@ die Beispiele nutzen dafür die Vorlage `single_run` aus [Kapitel 4](04-ablaeufe
 
 Das **Model Context Protocol** (MCP) ist ein offener Standard, über den Programme einem KI-Agenten Tools
 anbieten – für Dateien, Git, Datenbanken, Webseiten und vieles mehr. Ein lokaler MCP-Server ist ein
-Programm, das grauwolf beim Start des Agenten startet und über Standardeingabe und -ausgabe (stdio) mit
+Programm, das ahornblatt beim Start des Agenten startet und über Standardeingabe und -ausgabe (stdio) mit
 ihm spricht:
 
 ```json
@@ -46,10 +46,10 @@ Node.js (`npx`).
 | `tools` | die Tools des Servers, die dein Agent benutzen darf (Pflicht) |
 
 Der Server läuft im aktuellen Arbeitsverzeichnis – das `"."` in `args` meint hier also das Verzeichnis,
-aus dem du `grauwolf` aufrufst, nicht den Ordner der Spec.
+aus dem du `ahornblatt` aufrufst, nicht den Ordner der Spec.
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/08-mcp-dateien.json "Which chapters does the user guide have?"
+ahornblatt spec run docs/handbuch/beispiele/08-mcp-dateien.json "Which chapters does the user guide have?"
 ```
 
 Etwa so:
@@ -59,10 +59,10 @@ The folder docs/user-guide contains the chapters 01-getting-started.md to 11-cod
 plus README.md and the examples folder.
 ```
 
-**Warum Tools deklarieren?** Ein Server bietet oft viel mehr Tools an, als dein Agent braucht. grauwolf
+**Warum Tools deklarieren?** Ein Server bietet oft viel mehr Tools an, als dein Agent braucht. ahornblatt
 gibt dem Modell nur die aufgelisteten. Außerdem kann `spec validate` die Tool-Namen prüfen, ohne den
 Server zu starten. Welche Tools ein Server hat, steht in seiner Dokumentation. Fehlt beim Start ein
-deklariertes Tool, bricht grauwolf ab und nennt die verfügbaren, etwa so:
+deklariertes Tool, bricht ahornblatt ab und nennt die verfügbaren, etwa so:
 
 ```text
 MCP server 'files' does not offer tool 'read_file' (available: read_text_file, list_directory, …)
@@ -92,12 +92,12 @@ bekommen (ADR-0110):
 - **Das Kind bekommt die Identität des Agenten.** Der Kubernetes-Attestor von SPIRE unterscheidet die
   Prozesse eines Pods nicht; alles, was der Agent mit seinen SVIDs darf, darf also auch das Kind. Eine
   eigene Identität für das Kind braucht den Unix-Attestor von SPIRE (Selektoren für Benutzer-ID oder
-  Binärpfad): Clusterkonfiguration, die grauwolf nicht vornimmt. Nutze `workload_api` nur für Server, denen
+  Binärpfad): Clusterkonfiguration, die ahornblatt nicht vornimmt. Nutze `workload_api` nur für Server, denen
   du genauso vertraust wie dem Agenten.
 
 ## MCP-Server im Netz
 
-Viele MCP-Server laufen als Dienst im Internet. Statt `command` gibst du dann `url` an; grauwolf spricht
+Viele MCP-Server laufen als Dienst im Internet. Statt `command` gibst du dann `url` an; ahornblatt spricht
 sie über den Transport „Streamable HTTP“ an:
 
 ```json
@@ -112,7 +112,7 @@ sie über den Transport „Streamable HTTP“ an:
 Die vollständige Datei: [`beispiele/08-mcp-http.json`](beispiele/08-mcp-http.json).
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/08-mcp-http.json \
+ahornblatt spec run docs/handbuch/beispiele/08-mcp-http.json \
   "How is the repository tokio-rs/axum structured?"
 ```
 
@@ -133,15 +133,15 @@ eine Adresse schickt, die der Server ankündigt. Wähle ihn ausdrücklich mit `t
 }
 ```
 
-Die vollständige Datei: [`beispiele/08-mcp-sse.json`](beispiele/08-mcp-sse.json). grauwolf rät den
+Die vollständige Datei: [`beispiele/08-mcp-sse.json`](beispiele/08-mcp-sse.json). ahornblatt rät den
 Transport nicht: Wenn du `streamable_http` auf einen alten Server richtest (oder `sse` auf einen neuen),
 schlägt die Verbindung mit dem HTTP-Status des Servers fehl. Zum Ausprobieren ohne eigenen Server startest
 du den Beispielserver des Repositorys (ein Tool, `reverse`):
-`cargo run -p grauwolf-mcp --features test-sse-server --example serve_sse_mcp`. Hat ein AgentWeaver-`mcp-server`
+`cargo run -p ahornblatt-mcp --features test-sse-server --example serve_sse_mcp`. Hat ein AgentWeaver-`mcp-server`
 den Transport `sse`, nimm `"transport": "sse"`.
 
 Braucht ein Server Zugangsdaten, gibst du **Header** unter `headers` an. Schreibe das Geheimnis nicht in die
-Spec, sondern als `${VARIABLE}`; grauwolf setzt beim Start den Wert der Umgebungsvariable ein:
+Spec, sondern als `${VARIABLE}`; ahornblatt setzt beim Start den Wert der Umgebungsvariable ein:
 
 ```json
 "mcp_servers": {
@@ -155,7 +155,7 @@ Spec, sondern als `${VARIABLE}`; grauwolf setzt beim Start den Wert der Umgebung
 ```
 
 ```bash
-DOCS_TOKEN=secret grauwolf spec run my-spec.json "…"
+DOCS_TOKEN=secret ahornblatt spec run my-spec.json "…"
 ```
 
 Fehlt die Variable, bricht der Start mit `missing environment variable DOCS_TOKEN` ab.
@@ -172,7 +172,7 @@ Tools, benannt nach dem Server:
 ### Die Verbindung mit SPIFFE absichern
 
 Innerhalb eines Clusters mit SPIRE brauchst du für einen eigenen Server kein Token. Gib dem Eintrag statt
-`headers` einen `auth.spiffe` (die beiden schließen sich für `Authorization` aus); grauwolf weist sich
+`headers` einen `auth.spiffe` (die beiden schließen sich für `Authorization` aus); ahornblatt weist sich
 dann mit einem kurzlebigen Zertifikat aus:
 
 ```json
@@ -195,9 +195,9 @@ angegebene `id` ist (oder eine aus `ids`, oder irgendeine ID von `trust_domain`)
 `"mode": "jwt"` sendet eine JWT-SVID für `audience` als `Authorization: Bearer`, für Server hinter einem
 Ingress, der TLS beendet. `auth` braucht `SPIFFE_ENDPOINT_SOCKET` und funktioniert nicht mit `command`.
 
-Die aufgerufene Seite muss die Aufrufer ebenfalls prüfen: Ein grauwolf-Agent braucht `GRAUWOLF_SPIFFE=1`
-und eine Aufruferdatei (`GRAUWOLF_SPIFFE_USERS`), die deinen Agenten auflistet – in einem mit
-`grauwolf-k8-ops` eingerichteten Cluster mit `agent allow <ziel> --from <dein Agent>`.
+Die aufgerufene Seite muss die Aufrufer ebenfalls prüfen: Ein ahornblatt-Agent braucht `AHORNBLATT_SPIFFE=1`
+und eine Aufruferdatei (`AHORNBLATT_SPIFFE_USERS`), die deinen Agenten auflistet – in einem mit
+`ahornblatt-k8-ops` eingerichteten Cluster mit `agent allow <ziel> --from <dein Agent>`.
 
 Zwei Fehler unterscheiden die Ursachen:
 
@@ -268,7 +268,7 @@ So verhält sich ein Unteragent:
 - **Eigene Historie:** Jeder Aufruf beginnt neu, mit dem Modell und dem System-Prompt seiner Spec. Er sieht
   nicht, was der Koordinator bisher besprochen hat – formuliere Aufgaben deshalb vollständig.
 - **Fehler** des Unteragenten werden dem Modell als Tool-Fehler gezeigt, und es kann darauf reagieren.
-- Unteragenten dürfen selbst Tools, MCP-Server, Wissen und weitere Unteragenten haben; grauwolf lädt
+- Unteragenten dürfen selbst Tools, MCP-Server, Wissen und weitere Unteragenten haben; ahornblatt lädt
   alles beim Start.
 
 Die Specs eines Agenten und seiner lokalen Unteragenten (`agent_tools` mit `spec`) bilden einen Baum, und
@@ -283,12 +283,12 @@ für den ganzen Baum gilt in jedem Befehl (`spec validate`, `spec build`, `tools
   `spec validate` meldet sie wie ein Lauf es täte.
 - **Rauten.** Nennen zwei Agenten dieselbe Spec eines Unteragenten, ist es ein Unteragent: einmal gelesen und
   zur Laufzeit einmal geladen und von beiden Eltern geteilt – ein Satz MCP-Server, ein Wissensindex.
-- **Eine Lockdatei und eine Richtlinie.** Die `grauwolf.lock` und die Tool-Richtlinie (`grauwolf.toml` oder
-  `GRAUWOLF_TOOL_POLICY`) neben der Wurzel-Spec gelten für jeden Agenten des Baums, sodass kein Unteragent eine
+- **Eine Lockdatei und eine Richtlinie.** Die `ahornblatt.lock` und die Tool-Richtlinie (`ahornblatt.toml` oder
+  `AHORNBLATT_TOOL_POLICY`) neben der Wurzel-Spec gelten für jeden Agenten des Baums, sodass kein Unteragent eine
   lockerere Richtlinie mitbringt. Die Einträge der Tool-Pakete und Git-Skills eines Unteragenten stehen in der
   Lockdatei der Wurzel unter `<Spec-Pfad relativ zum Verzeichnis der Wurzel>#<Verweis>`, zum Beispiel
   `agents/writer.json#ghcr.io/acme/tools/math:1.0`; Einträge der Wurzel-Spec behalten den einfachen Verweis.
-  Eine `grauwolf.lock` neben der Spec eines Unteragenten wird nicht benutzt (eine Warnung sagt es).
+  Eine `ahornblatt.lock` neben der Spec eines Unteragenten wird nicht benutzt (eine Warnung sagt es).
   `spec build` und `tools lock` erfassen auch die Unteragenten. Ein Eintrag, den kein Agent des Baums mehr
   braucht (etwa nachdem du einen Unteragenten entfernt hast), ist veraltet: `--locked` schlägt fehl und nennt
   ihn, ohne `--locked` wird der Eintrag aus der Lockdatei entfernt.
@@ -297,13 +297,13 @@ für den ganzen Baum gilt in jedem Befehl (`spec validate`, `spec build`, `tools
 `spec validate` prüft den ganzen Baum. Fehler darin werden mit dem Dateinamen des Unteragenten angezeigt:
 
 ```bash
-grauwolf spec validate docs/handbuch/beispiele/08-koordinator.json
+ahornblatt spec validate docs/handbuch/beispiele/08-koordinator.json
 ```
 
 Ein Lauf, etwa so:
 
 ```bash
-grauwolf spec run docs/handbuch/beispiele/08-koordinator.json \
+ahornblatt spec run docs/handbuch/beispiele/08-koordinator.json \
   "When paying with PayPal, only a blank white page appears. Please also provide this in German for our service provider."
 ```
 
@@ -318,7 +318,7 @@ Mit `--events` siehst du, wann der Koordinator welchen Unteragenten aufruft.
 ## Entfernte Agenten über A2A
 
 **A2A** (Agent-to-Agent) ist ein offenes Protokoll, über das Agenten verschiedener Frameworks einander
-Aufgaben geben. Jeder grauwolf-Agent, den du mit `spec serve` startest, ist darüber erreichbar
+Aufgaben geben. Jeder ahornblatt-Agent, den du mit `spec serve` startest, ist darüber erreichbar
 ([Kapitel 9](09-betrieb.md)) – und umgekehrt kann dein Agent entfernte A2A-Agenten als Unteragenten nutzen.
 Statt `spec` gibst du dann `url` an:
 
@@ -340,22 +340,22 @@ Statt `spec` gibst du dann `url` an:
 
 Die Datei: [`beispiele/08-a2a.json`](beispiele/08-a2a.json).
 
-- `url` ist die Basisadresse des Agenten (grauwolf lädt dann `/.well-known/agent-card.json`) oder direkt die
+- `url` ist die Basisadresse des Agenten (ahornblatt lädt dann `/.well-known/agent-card.json`) oder direkt die
   Adresse seiner **Agentenkarte** – die Selbstbeschreibung des Agenten.
 - `headers` funktioniert wie bei MCP, `${VAR}` eingeschlossen.
-- `description` ist hier optional; fehlt sie, übernimmt grauwolf die Beschreibung aus der Agentenkarte.
+- `description` ist hier optional; fehlt sie, übernimmt ahornblatt die Beschreibung aus der Agentenkarte.
 - Jeder Aufruf ist eine neue, eigenständige Nachricht ohne gemerkte Gesprächshistorie. Stellt der entfernte
   Agent eine Rückfrage, kommt sie als Ergebnis zurück, und das Modell kann darauf antworten.
-- Bietet die Agentenkarte Streaming an (`capabilities.streaming`, bei grauwolf-Diensten immer der Fall), holt
-  grauwolf die Antwort Stück für Stück. Lange Aufgaben brechen dann nicht nach zehn Minuten am Lesetimeout ab:
+- Bietet die Agentenkarte Streaming an (`capabilities.streaming`, bei ahornblatt-Diensten immer der Fall), holt
+  ahornblatt die Antwort Stück für Stück. Lange Aufgaben brechen dann nicht nach zehn Minuten am Lesetimeout ab:
   Der gilt nur zwischen zwei Lebenszeichen des Agenten.
 
 Zum Ausprobieren startest du den Wissensagenten aus [Kapitel 7](07-gespraeche-und-wissen.md) als Dienst und
 rufst ihn in einem zweiten Terminal auf:
 
 ```bash
-GRAUWOLF_SERVER_TOKEN=secret grauwolf spec serve docs/handbuch/beispiele/07-wissen.json
-CARETAKER_TOKEN=secret grauwolf spec run docs/handbuch/beispiele/08-a2a.json \
+AHORNBLATT_SERVER_TOKEN=secret ahornblatt spec serve docs/handbuch/beispiele/07-wissen.json
+CARETAKER_TOKEN=secret ahornblatt spec run docs/handbuch/beispiele/08-a2a.json \
   "May I leave my bike in the stairwell?"
 ```
 
@@ -380,8 +380,8 @@ mTLS-Port des Ziels über `https`; bei einem Ziel hinter einem Ingress, der TLS 
 }
 ```
 
-Der aufgerufene Agent braucht `GRAUWOLF_SPIFFE=1` und eine Aufruferdatei, die deinen Agenten nennt
-(`GRAUWOLF_SPIFFE_USERS`); in einem Cluster erledigt `grauwolf-k8-ops agent allow reviewer --from <dein Agent>`
+Der aufgerufene Agent braucht `AHORNBLATT_SPIFFE=1` und eine Aufruferdatei, die deinen Agenten nennt
+(`AHORNBLATT_SPIFFE_USERS`); in einem Cluster erledigt `ahornblatt-k8-ops agent allow reviewer --from <dein Agent>`
 beides, die Datei und die NetworkPolicy. Beachte, dass die Agentenkarte des Ziels beim Start deines Agenten
 geholt wird: Ein Ziel, das sich nicht erreichen lässt, stoppt deinen Agenten schon beim Start.
 
@@ -408,7 +408,7 @@ nennst du das Ziel über sein Harness statt seine Clusteradresse zu tippen:
 }
 ```
 
-Die Spec bleibt frei von Clusterdetails. `grauwolf harness generate` und das Erzeugen der Studio lösen den
+Die Spec bleibt frei von Clusterdetails. `ahornblatt harness generate` und das Erzeugen der Studio lösen den
 Verweis in die Kopie der Spec im Projekt auf (`build/<name>/`; deine geschriebenen Dateien bleiben unverändert):
 Die URL wird zu `https://<Clustername>.<Namespace>.svc:8443` des Ziels (sein Name und Namespace wie in
 [Kapitel 13](13-cluster-einrichten.md#der-name-des-agenten-im-cluster-und-sein-besitzer) – mit `name_prefix`, `cluster_name` und `namespace`
@@ -418,11 +418,11 @@ aus seiner eigenen SVID. `headers` sind nicht erlaubt; `auth.spiffe` darf fehlen
 des Ziels nennen (sie muss passen).
 
 Ein unbekannter Harness-Name, ein Harness, das der Aufrufer selbst ist, und ein Name, der kein DNS-Label ist,
-sind Fehler an der `url` des Eintrags (in der Validierung der Studio, in `grauwolf harness generate`).
+sind Fehler an der `url` des Eintrags (in der Validierung der Studio, in `ahornblatt harness generate`).
 `spec generate` und `agent deploy --spec` lehnen eine Spec mit einem `harness:`-Verweis ab („cannot be resolved
 outside a workspace“); erzeuge oder rolle sie über ihr Harness aus. **Lokal ausführen** – das Ausführen der
 Studio, `spec run`, `chat`, `serve` und `mcp` – funktioniert, wenn die Spec in einem Arbeitsbereich liegt
-(ein Ordnerbaum mit einer `*.harness.json`, unterhalb der `grauwolf.toml` oder der Git-Wurzel): Der Verweis
+(ein Ordnerbaum mit einer `*.harness.json`, unterhalb der `ahornblatt.toml` oder der Git-Wurzel): Der Verweis
 steht dann für die Wurzel-Spec des Ziel-Harness als lokaler Unteragent, als hättest du
 `{ "spec": "<Pfad dieser Spec>", "description": … }` geschrieben, weil die Clusteradresse von deinem Rechner
 aus nicht erreichbar ist. Eine Zeile je Eintrag sagt es auf stderr (in der Studio: als Hinweis im Lauf):
@@ -436,7 +436,7 @@ Ausrollen erledigt es in einem späteren Schritt automatisch.
 #### Typen eines Aufrufs an ein anderes Harness
 
 Die Typen des Ziels werden gegen dessen Wurzel-Spec geprüft (gelesen aus seinem Harness; nur diese Datei) in der
-Validierung der Studio, in `grauwolf harness generate` und im Bauen der Studio sowie auf dem Reiter Arbeitsbereich.
+Validierung der Studio, in `ahornblatt harness generate` und im Bauen der Studio sowie auf dem Reiter Arbeitsbereich.
 Ein Ablaufschritt (ein `agent`-Knoten oder ein `for_each`, dessen Rumpf ein Agent ist), der den Eintrag benutzt,
 deklariert die Typen, die er erwartet, und diese müssen das `input` und `output` des Ziels sein, genau wie bei
 einem lokalen Unteragenten: `harness:billing (billing/billing.json) has the input type 'Invoice', but the node at /graph/nodes/0/params declares 'string'`.

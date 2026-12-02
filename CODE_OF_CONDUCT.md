@@ -1,6 +1,6 @@
 # Code of Conduct
 
-grauwolf follows the [CNCF Code of Conduct](https://github.com/cncf/foundation/blob/main/code-of-conduct.md).
+ahornblatt follows the [CNCF Code of Conduct](https://github.com/cncf/foundation/blob/main/code-of-conduct.md).
 
 Everyone who takes part in the project – in issues, pull requests, discussions, chats, meetings and
 events – is expected to follow it: be respectful, welcoming and constructive, and do not harass or

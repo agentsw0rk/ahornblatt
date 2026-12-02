@@ -8,9 +8,9 @@ Since ADR-0067, every call reports its token usage and the run reports their sum
 
 ## Decision
 - Price table as configuration, not in code: JSON `{ "currency": "USD", "models": { "<provider>:<id>": { "input", "output", "cache_read"?, "cache_write"? } } }`, prices per million tokens; if a cache price is missing, the input price applies.
-- `grauwolf_prompt::Prices::cost(model, usage)`: uncached input (`input_tokens − cache_read − cache_write`), cache reads, cache writes and output, each at its price. Without a price for the model or without usage: no amount (not estimated).
+- `ahornblatt_prompt::Prices::cost(model, usage)`: uncached input (`input_tokens − cache_read − cache_write`), cache reads, cache writes and output, each at its price. Without a price for the model or without usage: no amount (not estimated).
 - `AgentContext::with_prices` / `Interpreter::with_prices`: `llm_call_completed.cost` per call, `AgentContext::cost()` as sum including forks, `agent_completed.cost`/`agent_failed.cost`; fact requests of automatic memory count too. The currency appears only in the table.
-- OpenTelemetry: `grauwolf.cost` on the chat and agent span (there is no GenAI convention for it).
+- OpenTelemetry: `ahornblatt.cost` on the chat and agent span (there is no GenAI convention for it).
 - CLI: `--prices <file>` for `spec run`, `spec chat` and `spec serve`.
 
 ## Consequences

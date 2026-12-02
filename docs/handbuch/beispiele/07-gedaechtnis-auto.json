@@ -4,7 +4,7 @@
   "model": { "provider": "ollama", "id": "qwen3.5:9b" },
   "system_prompt": "Du bist ein persönlicher Assistent. Nutze bekannte Fakten über den Nutzer, wenn sie zur Frage passen. Antworte kurz.",
   "long_term_memory": {
-    "store": "../../../.grauwolf/memory/assistant-auto.json",
+    "store": "../../../.ahornblatt/memory/assistant-auto.json",
     "embedding_model": { "provider": "ollama", "id": "nomic-embed-text" },
     "auto_recall": true,
     "auto_remember": true,

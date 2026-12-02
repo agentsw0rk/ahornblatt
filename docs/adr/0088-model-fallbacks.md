@@ -4,7 +4,7 @@
 - **Date:** 2026-11-09
 
 ## Context
-If a provider fails or is overloaded, the run fails as soon as the retries (ADR-0032) are exhausted, even though grauwolf knows five provider families (F02.10).
+If a provider fails or is overloaded, the run fails as soon as the retries (ADR-0032) are exhausted, even though ahornblatt knows five provider families (F02.10).
 
 ## Decision
 - **Spec:** every model (`model`, a subgraph's model, `set_model`, a dedicated moderation model) can have `fallbacks: [{ provider, id }, …]`; fallbacks have no fallbacks of their own.

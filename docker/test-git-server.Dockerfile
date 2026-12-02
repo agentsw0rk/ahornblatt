@@ -1,4 +1,4 @@
-# The test git server with its mTLS mode (ADR-0110): the example `serve_folder` of grauwolf-git
+# The test git server with its mTLS mode (ADR-0110): the example `serve_folder` of ahornblatt-git
 # (feature `test-git-server`) as a container, for the live check of the git tools with SPIFFE.
 #
 # NOT PART OF THE RELEASE IMAGES. It serves a folder as a writable git repository without any
@@ -21,12 +21,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked -p grauwolf-git --features test-git-server --example serve_folder
+RUN cargo build --release --locked -p ahornblatt-git --features test-git-server --example serve_folder
 
 FROM debian:bookworm-slim AS runtime
 COPY --from=build /src/target/release/examples/serve_folder /usr/local/bin/serve_folder
 RUN mkdir /seed \
-    && echo "# test repository of the grauwolf live check" > /seed/README.md \
+    && echo "# test repository of the ahornblatt live check" > /seed/README.md \
     && chown -R 65532:65532 /seed
 USER 65532:65532
 EXPOSE 8443

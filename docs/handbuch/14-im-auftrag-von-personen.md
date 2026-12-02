@@ -16,9 +16,9 @@ Dies ist Stufe 1 von ADR-0111 – Eingang, Prüfung und Weitergabe, am 16.11.202
 
 | Begriff | Was er ist |
 |---|---|
-| **Token der Person** | Ein Entra-Access-Token, das die Person durch Anmeldung erhalten hat (hier: mit `grauwolf login`). Seine Zielgruppe (`aud`) ist die Anwendungs-ID der „grauwolf identity API“, sein Scope (`scp`) enthält `access_as_user`. Nur der Identitätsdienst prüft es. |
+| **Token der Person** | Ein Entra-Access-Token, das die Person durch Anmeldung erhalten hat (hier: mit `ahornblatt login`). Seine Zielgruppe (`aud`) ist die Anwendungs-ID der „ahornblatt identity API“, sein Scope (`scp`) enthält `access_as_user`. Nur der Identitätsdienst prüft es. |
 | **Txn-Token** | Ein JWT (ES256, JOSE-`typ` `txntoken+jwt`), vom Identitätsdienst signiert. `sub` ist die Entra-Objekt-ID der Person (`oid`), `aud` die Vertrauensdomäne, `txn` die ID der Kette, `req_wl` die SPIFFE-ID des Eingangsagenten. Es lebt 15 Minuten und kann bis `chain_exp` erneuert werden, 8 Stunden nach dem Eingang. Es wandert im Header `Txn-Token`. |
-| **Identitätsdienst** | `grauwolf identity serve`, einer pro Vertrauensdomäne. Er tauscht Tokens von Personen gegen Txn-Tokens, erneuert sie und veröffentlicht die Schlüssel, die sie prüfen. Der Signaturschlüssel bleibt in OpenBao Transit. |
+| **Identitätsdienst** | `ahornblatt identity serve`, einer pro Vertrauensdomäne. Er tauscht Tokens von Personen gegen Txn-Tokens, erneuert sie und veröffentlicht die Schlüssel, die sie prüfen. Der Signaturschlüssel bleibt in OpenBao Transit. |
 | **Eingangsagent** | Der Agent, den eine Person mit ihrem Token aufruft (`Authorization: Bearer`). Er tauscht das Token mit seiner eigenen Workload-Identität. Nur Eingangsagenten brauchen einen Eintrag in der Richtlinie. |
 | **Hop** | Ein Aufruf von einem Agenten zum nächsten (A2A, MCP über HTTP, `fetch` zu einem Host mit `auth`). Er trägt das Txn-Token; das Ziel prüft es und läuft für die Person. |
 | **Richtlinie** | Die Datei des Identitätsdienstes mit den Agenten (SPIFFE-IDs oder Präfixe), die Txn-Tokens im Auftrag von Personen anfordern dürfen: `identity allow` / `identity deny`. |
@@ -29,7 +29,7 @@ Die Teile und wer wem vertraut:
 ```mermaid
 flowchart LR
   person(["Person, z. B. Alice"])
-  cli["grauwolf login<br/>oder ein anderer Client"]
+  cli["ahornblatt login<br/>oder ein anderer Client"]
   entra["Entra ID oder Entra Local<br/>Aussteller und JWKS"]
   subgraph k8s ["Cluster: eine Vertrauensdomäne"]
     spire["SPIRE<br/>SVIDs für jede Workload"]
@@ -60,11 +60,11 @@ flowchart LR
 
 | Voraussetzung | So prüfst du sie |
 |---|---|
-| Ein Cluster mit SPIRE (Server, Agenten, spire-controller-manager), dem SPIFFE-CSI-Treiber und dem OIDC-Discovery-Provider ([Kapitel 13](13-cluster-einrichten.md#was-du-brauchst)) | `grauwolf-k8-ops doctor`: alle Zeilen `ok` |
-| OpenBao initialisiert und entsiegelt, `grauwolf-k8-ops openbao setup` erledigt – und **nach jedem Update von `grauwolf-k8-ops` mit einem Admin-Token erneut ausgeführt**, damit die eingeschränkte Richtlinie `grauwolf-k8-ops` den Transit-Mount und die Rolle `grauwolf-identity` abdeckt | `doctor`; `identity install` mit dem eingeschränkten Token scheitert sonst mit einem Berechtigungsfehler |
-| Ein Identitätsanbieter: Entra ID oder Entra Local, mit den drei Anwendungsregistrierungen „grauwolf identity API“, „grauwolf CLI“ und „grauwolf identity service“ ([Schritt 1](#1-die-anwendungen-registrieren)) | Die IDs gibt `examples/delegation/entra-local-apps.sh` aus, oder sie stehen im Azure-Portal |
+| Ein Cluster mit SPIRE (Server, Agenten, spire-controller-manager), dem SPIFFE-CSI-Treiber und dem OIDC-Discovery-Provider ([Kapitel 13](13-cluster-einrichten.md#was-du-brauchst)) | `ahornblatt-k8-ops doctor`: alle Zeilen `ok` |
+| OpenBao initialisiert und entsiegelt, `ahornblatt-k8-ops openbao setup` erledigt – und **nach jedem Update von `ahornblatt-k8-ops` mit einem Admin-Token erneut ausgeführt**, damit die eingeschränkte Richtlinie `ahornblatt-k8-ops` den Transit-Mount und die Rolle `ahornblatt-identity` abdeckt | `doctor`; `identity install` mit dem eingeschränkten Token scheitert sonst mit einem Berechtigungsfehler |
+| Ein Identitätsanbieter: Entra ID oder Entra Local, mit den drei Anwendungsregistrierungen „ahornblatt identity API“, „ahornblatt CLI“ und „ahornblatt identity service“ ([Schritt 1](#1-die-anwendungen-registrieren)) | Die IDs gibt `examples/delegation/entra-local-apps.sh` aus, oder sie stehen im Azure-Portal |
 | **Der Cluster erreicht den JWKS-Host des Ausstellers** aus einem Pod heraus: DNS löst ihn zu einer Adresse auf, die von den Pods aus erreichbar ist | Ein Probe-Pod (unten) bekommt das JWKS; siehe den Fallstrick [503 „the identity service is not available“](#503-the-identity-service-is-not-available) |
-| Ein Image-Pull-Secret, falls das grauwolf-Image aus einer Registry mit Anmeldung stammt | `kubectl get secret -n <namespace> <name>`; du übergibst es als `--pull-secret <namespace>/<name>` |
+| Ein Image-Pull-Secret, falls das ahornblatt-Image aus einer Registry mit Anmeldung stammt | `kubectl get secret -n <namespace> <name>`; du übergibst es als `--pull-secret <namespace>/<name>` |
 | Die Agenten sind für Agent-zu-Agent-Aufrufe mit SPIFFE eingerichtet ([Kapitel 13](13-cluster-einrichten.md#agenten-sich-gegenseitig-aufrufen-lassen)): `agent add`, `agent allow` und `agent_tools`-Einträge mit `auth.spiffe` am mTLS-Port | Ein Aufruf des Coordinators mit seinem Server-Token erreicht den Reviewer; `doctor` listet die Aufrufer |
 | Das Modell-Backend ist von den Agenten aus erreichbar (z. B. `OLLAMA_HOST`) | `agent deploy` wartet auf `/health`; ein Testaufruf antwortet |
 
@@ -88,7 +88,7 @@ flowchart TD
   s3 --> s4["4. agent add und agent allow"]
   s4 --> s5["5. agent deploy --identity"]
   s5 --> s6["6. identity allow für den Eingangsagenten"]
-  s6 --> s7["7. grauwolf login"]
+  s6 --> s7["7. ahornblatt login"]
   s7 --> s8["8. den Eingangsagenten aufrufen"]
   s8 --> s9["9. in den Ereignissen prüfen"]
   s9 -- "etwas scheitert" --> fix["Fehlersuche und Fallstricke"]
@@ -107,24 +107,24 @@ export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=...   # optional: speichert das 
 
 `ENTRA_URL` kommt aus der Umgebung, sonst aus `.env` im Wurzelverzeichnis des Repositorys (Vorlage: `.env.example`); das Skript liest nur diese eine Zeile der Datei und bricht mit einer Meldung ab, wenn keine von beiden sie hat.
 
-Es legt die drei Anwendungen nur an, wenn sie fehlen, gibt ihre IDs aus und dann einen Befehl `identity install` und einen Befehl `grauwolf login` mit den eingesetzten Werten:
+Es legt die drei Anwendungen nur an, wenn sie fehlen, gibt ihre IDs aus und dann einen Befehl `identity install` und einen Befehl `ahornblatt login` mit den eingesetzten Werten:
 
 ```text
-grauwolf identity API      <api id>  (api://grauwolf-identity, scope access_as_user)
-grauwolf CLI               <cli id>
-grauwolf identity service  <service id>
+ahornblatt identity API      <api id>  (api://ahornblatt-identity, scope access_as_user)
+ahornblatt CLI               <cli id>
+ahornblatt identity service  <service id>
 ```
 
-Mit einem echten Entra ID registrierst du dieselben drei Anwendungen im Azure-Portal ([unten](#entra-local-und-ein-echtes-entra-id)). In jedem Fall gilt: **Gib beide Zielgruppen an: die Anwendungs-ID (eine GUID) der „grauwolf identity API“ (die Tokens nach v2.0 in `aud` tragen) und ihre URI `api://…` (Tokens nach v1.0, der Token-Generator von Entra Local)**.
+Mit einem echten Entra ID registrierst du dieselben drei Anwendungen im Azure-Portal ([unten](#entra-local-und-ein-echtes-entra-id)). In jedem Fall gilt: **Gib beide Zielgruppen an: die Anwendungs-ID (eine GUID) der „ahornblatt identity API“ (die Tokens nach v2.0 in `aud` tragen) und ihre URI `api://…` (Tokens nach v1.0, der Token-Generator von Entra Local)**.
 
 ### 2. Den Identitätsdienst installieren
 
 ```sh
-grauwolf-k8-ops identity install --image registry.example.com/grauwolf:<version> \
+ahornblatt-k8-ops identity install --image registry.example.com/ahornblatt:<version> \
   --pull-secret default/registry \
   --tenant 11111111-1111-1111-1111-111111111111 \
   --issuer https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0 \
-  --audience <api id> --audience api://grauwolf-identity \
+  --audience <api id> --audience api://ahornblatt-identity \
   --jwks-url <jwks_uri, das das Skript ausgibt>
 ```
 
@@ -132,28 +132,28 @@ Lass `--pull-secret` weg, wenn das Image öffentlich ist, und `--jwks-url` bei e
 
 ```text
 identity service: ready, /health answers ok
-mTLS endpoint https://grauwolf-identity.identity.svc:8443 (agents: `grauwolf-k8-ops agent deploy <agent> --identity`)
-keys http://grauwolf-identity.identity.svc:8080/api/identity/jwks.json
-no agent may act on behalf of people yet: `grauwolf-k8-ops identity allow <agent>`
+mTLS endpoint https://ahornblatt-identity.identity.svc:8443 (agents: `ahornblatt-k8-ops agent deploy <agent> --identity`)
+keys http://ahornblatt-identity.identity.svc:8080/api/identity/jwks.json
+no agent may act on behalf of people yet: `ahornblatt-k8-ops identity allow <agent>`
 ```
 
-Was er anlegt, steht unter [Im Cluster mit grauwolf-k8-ops](#im-cluster-mit-grauwolf-k8-ops).
+Was er anlegt, steht unter [Im Cluster mit ahornblatt-k8-ops](#im-cluster-mit-ahornblatt-k8-ops).
 
 ### 3. Prüfen
 
 ```sh
-grauwolf-k8-ops identity status
-grauwolf-k8-ops doctor
+ahornblatt-k8-ops identity status
+ahornblatt-k8-ops doctor
 ```
 
-`identity status` muss `installed, ready` melden, die SPIFFE-ID `spiffe://<Vertrauensdomäne>/ns/identity/sa/grauwolf-identity` zeigen, die Einstellungen, die Richtlinie (bisher `0 caller(s)`) und `OpenBao role grauwolf-identity: exists, policy grauwolf-identity: exists, Transit key transit/keys/grauwolf-identity: …`. `doctor` hat eine Zeile `identity service`.
+`identity status` muss `installed, ready` melden, die SPIFFE-ID `spiffe://<Vertrauensdomäne>/ns/identity/sa/ahornblatt-identity` zeigen, die Einstellungen, die Richtlinie (bisher `0 caller(s)`) und `OpenBao role ahornblatt-identity: exists, policy ahornblatt-identity: exists, Transit key transit/keys/ahornblatt-identity: …`. `doctor` hat eine Zeile `identity service`.
 
 ### 4. Agenten anlegen und einander aufrufen lassen
 
 ```sh
-grauwolf-k8-ops agent add coordinator
-grauwolf-k8-ops agent add reviewer
-grauwolf-k8-ops agent allow reviewer --from coordinator
+ahornblatt-k8-ops agent add coordinator
+ahornblatt-k8-ops agent add reviewer
+ahornblatt-k8-ops agent allow reviewer --from coordinator
 ```
 
 Die Spec des Coordinators ruft den Reviewer am mTLS-Port mit `auth.spiffe` auf, wie in [Kapitel 13](13-cluster-einrichten.md#durchgang-coordinator-ruft-reviewer-auf) ([`13-koordinator.json`](beispiele/13-koordinator.json)). Ohne `auth.spiffe` wird das Txn-Token nicht weitergegeben.
@@ -163,20 +163,20 @@ Die Spec des Coordinators ruft den Reviewer am mTLS-Port mit `auth.spiffe` auf, 
 Zuerst das Ziel, dann der Aufrufer:
 
 ```sh
-grauwolf-k8-ops agent deploy reviewer --image registry.example.com/grauwolf:<version> \
+ahornblatt-k8-ops agent deploy reviewer --image registry.example.com/ahornblatt:<version> \
   --spec docs/handbuch/beispiele/13-pruefer.json \
   --env OLLAMA_HOST=http://ollama.ollama.svc:11434 --identity --events
-grauwolf-k8-ops agent deploy coordinator --image registry.example.com/grauwolf:<version> \
+ahornblatt-k8-ops agent deploy coordinator --image registry.example.com/ahornblatt:<version> \
   --spec docs/handbuch/beispiele/13-koordinator.json \
   --env OLLAMA_HOST=http://ollama.ollama.svc:11434 --identity --events --host coordinator.example.com
 ```
 
-`--identity` setzt `GRAUWOLF_IDENTITY_URL` und `GRAUWOLF_IDENTITY_SPIFFE_ID`; `--events` schreibt die Ereignisse ins Pod-Log für Schritt 9; `--host` legt einen Ingress für den Aufruf der Person an. `agent status coordinator` zeigt danach `identity: on (https://grauwolf-identity.identity.svc:8443)`.
+`--identity` setzt `AHORNBLATT_IDENTITY_URL` und `AHORNBLATT_IDENTITY_SPIFFE_ID`; `--events` schreibt die Ereignisse ins Pod-Log für Schritt 9; `--host` legt einen Ingress für den Aufruf der Person an. `agent status coordinator` zeigt danach `identity: on (https://ahornblatt-identity.identity.svc:8443)`.
 
 ### 6. Den Eingangsagenten zulassen
 
 ```sh
-grauwolf-k8-ops identity allow coordinator
+ahornblatt-k8-ops identity allow coordinator
 ```
 
 ```text
@@ -188,18 +188,18 @@ Nur der Eingangsagent braucht den Eintrag: `reviewer` prüft und erneuert nur. D
 ### 7. Anmelden
 
 ```sh
-grauwolf login --authority https://entra.example.com \
+ahornblatt login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
-  --client-id <cli id> --scope api://grauwolf-identity/access_as_user
+  --client-id <cli id> --scope api://ahornblatt-identity/access_as_user
 ```
 
-Er gibt eine Adresse und einen Code aus (`To sign in, open … in a browser and enter the code ….`); melde dich dort an, z. B. als `alice@entralocal.dev`. Am Ende steht `logged in as … at tenant …; tokens cached in …/login.json`. `grauwolf login --status` zeigt, wer angemeldet ist und wie lange das Token gültig ist.
+Er gibt eine Adresse und einen Code aus (`To sign in, open … in a browser and enter the code ….`); melde dich dort an, z. B. als `alice@entralocal.dev`. Am Ende steht `logged in as … at tenant …; tokens cached in …/login.json`. `ahornblatt login --status` zeigt, wer angemeldet ist und wie lange das Token gültig ist.
 
 ### 8. Den Eingangsagenten aufrufen
 
 ```sh
 curl -sS https://coordinator.example.com/run \
-  -H "Authorization: Bearer $(grauwolf login --print-token)" \
+  -H "Authorization: Bearer $(ahornblatt login --print-token)" \
   -H 'content-type: application/json' -d '{"input": "Prüfe: Der Himmel ist grün."}'
 ```
 
@@ -208,8 +208,8 @@ Ruf über den Ingress auf (oder von innerhalb des Clusters), **nicht über `kube
 ### 9. Überprüfen
 
 ```sh
-grauwolf-k8-ops agent logs coordinator --events-only
-grauwolf-k8-ops agent logs reviewer --events-only
+ahornblatt-k8-ops agent logs coordinator --events-only
+ahornblatt-k8-ops agent logs reviewer --events-only
 ```
 
 Schau dir die Zeilen `agent_starting` an:
@@ -231,10 +231,10 @@ Schau dir die Zeilen `agent_starting` an:
 ```mermaid
 sequenceDiagram
   participant person as Person
-  participant cli as grauwolf CLI
+  participant cli as ahornblatt CLI
   participant entra as Entra
   participant cache as login.json
-  person->>cli: grauwolf login
+  person->>cli: ahornblatt login
   cli->>entra: POST …/oauth2/v2.0/devicecode, client_id, scope plus offline_access
   entra-->>cli: device code, user code, Verifizierungsadresse
   cli-->>person: Adresse öffnen und den Code eingeben
@@ -245,7 +245,7 @@ sequenceDiagram
   end
   entra-->>cli: Access-Token und Refresh-Token
   cli->>cache: schreiben mit Modus 0600
-  person->>cli: grauwolf login --print-token
+  person->>cli: ahornblatt login --print-token
   alt mehr als 60 s übrig
     cli->>cache: lesen
   else weniger als 60 s übrig
@@ -273,7 +273,7 @@ sequenceDiagram
   ids->>ids: Richtlinie: darf dieser Agent für Personen handeln?
   ids->>entra: Schlüssel, zwischengespeichert und bei unbekannter kid neu geholt
   ids->>ids: Signatur RS256, tid, iss, aud, exp, nbf, scp
-  ids->>bao: transit/sign/grauwolf-identity, Token aus der Anmeldung per JWT-SVID
+  ids->>bao: transit/sign/ahornblatt-identity, Token aus der Anmeldung per JWT-SVID
   bao-->>ids: Signatur
   ids-->>coord: Txn-Token: sub = oid, txn, req_wl, exp in 15 min, chain_exp in 8 h
   coord->>coord: mit jwks.json prüfen, Lauf mit Benutzer = oid
@@ -309,7 +309,7 @@ Die Entscheidungen eines Agenten mit Identitätsdienst, in der Reihenfolge, in d
 
 ```mermaid
 flowchart TD
-  req(["Anfrage"]) --> t0{"Header Txn-Token oder Grauwolf-Grant, Agent ohne GRAUWOLF_IDENTITY_URL?"}
+  req(["Anfrage"]) --> t0{"Header Txn-Token oder Ahornblatt-Grant, Agent ohne AHORNBLATT_IDENTITY_URL?"}
   t0 -- ja --> r401a["401: dieser Agent akzeptiert weder Txn-Token noch Grant"]
   t0 -- nein --> tg{"beide Header?"}
   tg -- ja --> r400["400: entweder ein Txn-Token oder ein Grant"]
@@ -327,7 +327,7 @@ flowchart TD
   w0 -- "Workload API nicht erreichbar" --> r503c["503: the workload identity service is not available"]
   w0 -- ja --> w1{"in der Aufruferdatei?"}
   w1 -- nein --> r403b["403: authenticated but not allowed to call this agent"]
-  w1 -- ja --> g0{"Header Grauwolf-Grant?"}
+  w1 -- ja --> g0{"Header Ahornblatt-Grant?"}
   g0 -- ja --> g1{"Grant-Eintrag beim Identitätsdienst<br/>(Grant, Aufrufer als Auslöser, eigene Identität)"}
   g1 -- "nicht erreichbar, OpenBao oder Entra nicht erreichbar" --> r503g["503: the identity service is not available"]
   g1 -- "falscher Auslöser oder Agent, außerhalb der Grant-Richtlinie (403)" --> r403g["403: delegation refused: der Grund"]
@@ -357,8 +357,8 @@ flowchart TD
 | `Txn-Token` manipuliert, abgelaufen, für eine andere Vertrauensdomäne, mit einem anderen Schlüssel signiert | `401` `delegation refused: Txn-Token …` |
 | `Txn-Token` von einem Aufrufer ohne SPIFFE-Identität (gemeinsames Token, Benutzer-Token, anonym, Token einer Person) | `403` |
 | `Txn-Token` von einer nicht zugeordneten SPIFFE-ID | `403` (wie ohne Token) |
-| `Txn-Token` an einen Agenten ohne `GRAUWOLF_IDENTITY_URL` | `401` |
-| `Grauwolf-Grant` von einem zugeordneten SPIFFE-Aufrufer | siehe [Was ein Grant-Lauf als Antwort bekommt](#was-ein-grant-lauf-als-antwort-bekommt) |
+| `Txn-Token` an einen Agenten ohne `AHORNBLATT_IDENTITY_URL` | `401` |
+| `Ahornblatt-Grant` von einem zugeordneten SPIFFE-Aufrufer | siehe [Was ein Grant-Lauf als Antwort bekommt](#was-ein-grant-lauf-als-antwort-bekommt) |
 
 Ein `403` der Richtlinie des Identitätsdienstes erreicht den Aufrufer als `403` beim Agenten (ein abgelehntes Token einer Person bleibt `401`); der Body nennt den Grund (`… may not request tokens on behalf of people`). `gw_`-Benutzer-Tokens ([Kapitel 9](09-betrieb.md)) funktionieren in Aufbauten ohne Entra weiter; sie erzeugen nie ein Txn-Token.
 
@@ -379,7 +379,7 @@ Ein Aufruf an einen externen Host trägt es nie. Werkzeuge an der Grenze (Jira, 
 
 ## Der Identitätsdienst
 
-`grauwolf identity serve` läuft einmal pro Vertrauensdomäne, als eigenes Deployment aus dem CLI-Image ([CLI-Referenz](referenz-cli.md#grauwolf-identity-serve)). Er braucht eine Workload-Identität (`SPIFFE_ENDPOINT_SOCKET`) und bietet an:
+`ahornblatt identity serve` läuft einmal pro Vertrauensdomäne, als eigenes Deployment aus dem CLI-Image ([CLI-Referenz](referenz-cli.md#ahornblatt-identity-serve)). Er braucht eine Workload-Identität (`SPIFFE_ENDPOINT_SOCKET`) und bietet an:
 
 | Endpunkt | Wer | Zweck |
 |---|---|---|
@@ -394,14 +394,14 @@ Ein Aufruf an einen externen Host trägt es nie. Werkzeuge an der Grenze (Jira, 
 Der Signaturschlüssel bleibt in **OpenBao Transit** (ein Schlüssel `ecdsa-p256`); der Dienst meldet sich bei OpenBao mit seinem JWT-SVID an und hält den Schlüssel nie selbst. Seine Konfiguration:
 
 ```sh
-GRAUWOLF_IDENTITY_TENANT=11111111-1111-1111-1111-111111111111
-GRAUWOLF_IDENTITY_ISSUER=https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0
-GRAUWOLF_IDENTITY_AUDIENCE=22222222-2222-2222-2222-222222222222,api://grauwolf-identity   # Anwendungs-ID und URI der API, durch Komma getrennt
-GRAUWOLF_IDENTITY_PUBLIC_URL=https://grauwolf-identity.identity.svc:8443   # iss der Txn-Tokens
-GRAUWOLF_IDENTITY_POLICY=/etc/grauwolf/identity-policy.json
-GRAUWOLF_IDENTITY_TRANSIT_KEY=grauwolf-identity
-GRAUWOLF_IDENTITY_OPENBAO_ADDR=https://openbao.openbao.svc:8200
-GRAUWOLF_IDENTITY_OPENBAO_ROLE=grauwolf-identity
+AHORNBLATT_IDENTITY_TENANT=11111111-1111-1111-1111-111111111111
+AHORNBLATT_IDENTITY_ISSUER=https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0
+AHORNBLATT_IDENTITY_AUDIENCE=22222222-2222-2222-2222-222222222222,api://ahornblatt-identity   # Anwendungs-ID und URI der API, durch Komma getrennt
+AHORNBLATT_IDENTITY_PUBLIC_URL=https://ahornblatt-identity.identity.svc:8443   # iss der Txn-Tokens
+AHORNBLATT_IDENTITY_POLICY=/etc/ahornblatt/identity-policy.json
+AHORNBLATT_IDENTITY_TRANSIT_KEY=ahornblatt-identity
+AHORNBLATT_IDENTITY_OPENBAO_ADDR=https://openbao.openbao.svc:8200
+AHORNBLATT_IDENTITY_OPENBAO_ROLE=ahornblatt-identity
 ```
 
 Alle Variablen und ihre Standardwerte stehen in der [CLI-Referenz](referenz-cli.md#umgebungsvariablen).
@@ -437,61 +437,61 @@ Ein Agent nimmt mit zwei Variablen an der Delegation teil, neben seinen SPIFFE-E
 
 | Variable | Bedeutung |
 |---|---|
-| `GRAUWOLF_IDENTITY_URL` | Der Identitätsdienst. `https://` bedeutet mTLS mit der X.509-SVID des Agenten; `http://` bedeutet ein JWT-SVID als Bearer |
-| `GRAUWOLF_IDENTITY_SPIFFE_ID` | Die SPIFFE-ID des Dienstes: wird über `https://` geprüft (Standard: jede ID der eigenen Vertrauensdomäne), die Zielgruppe des JWT-SVID über `http://` (dort Pflicht) |
+| `AHORNBLATT_IDENTITY_URL` | Der Identitätsdienst. `https://` bedeutet mTLS mit der X.509-SVID des Agenten; `http://` bedeutet ein JWT-SVID als Bearer |
+| `AHORNBLATT_IDENTITY_SPIFFE_ID` | Die SPIFFE-ID des Dienstes: wird über `https://` geprüft (Standard: jede ID der eigenen Vertrauensdomäne), die Zielgruppe des JWT-SVID über `http://` (dort Pflicht) |
 
-`GRAUWOLF_IDENTITY_URL` braucht `GRAUWOLF_SPIFFE`: Ein Txn-Token wird nur von SPIFFE-Aufrufern akzeptiert, und der Agent spricht mit dem Identitätsdienst über seine eigene Identität. Ohne `GRAUWOLF_SPIFFE` scheitert der Start mit `GRAUWOLF_IDENTITY_URL needs GRAUWOLF_SPIFFE`, in `spec serve` wie in generierten Diensten.
+`AHORNBLATT_IDENTITY_URL` braucht `AHORNBLATT_SPIFFE`: Ein Txn-Token wird nur von SPIFFE-Aufrufern akzeptiert, und der Agent spricht mit dem Identitätsdienst über seine eigene Identität. Ohne `AHORNBLATT_SPIFFE` scheitert der Start mit `AHORNBLATT_IDENTITY_URL needs AHORNBLATT_SPIFFE`, in `spec serve` wie in generierten Diensten.
 
 ```sh
-GRAUWOLF_SPIFFE=1
-GRAUWOLF_SPIFFE_USERS=/etc/grauwolf/callers.json     # der Coordinator ist hier zugeordnet
-GRAUWOLF_IDENTITY_URL=https://grauwolf-identity.identity.svc:8443
-GRAUWOLF_IDENTITY_SPIFFE_ID=spiffe://agentswork.de/ns/identity/sa/grauwolf-identity
-grauwolf spec serve reviewer.json --addr 0.0.0.0:8080
+AHORNBLATT_SPIFFE=1
+AHORNBLATT_SPIFFE_USERS=/etc/ahornblatt/callers.json     # der Coordinator ist hier zugeordnet
+AHORNBLATT_IDENTITY_URL=https://ahornblatt-identity.identity.svc:8443
+AHORNBLATT_IDENTITY_SPIFFE_ID=spiffe://agentswork.de/ns/identity/sa/ahornblatt-identity
+ahornblatt spec serve reviewer.json --addr 0.0.0.0:8080
 ```
 
-## Im Cluster mit grauwolf-k8-ops
+## Im Cluster mit ahornblatt-k8-ops
 
-`grauwolf-k8-ops` ([Kapitel 13](13-cluster-einrichten.md)) richtet all das ein, wie in den [Schritten oben](#schritt-für-schritt-einrichtung). `identity install` legt wiederholbar an:
+`ahornblatt-k8-ops` ([Kapitel 13](13-cluster-einrichten.md)) richtet all das ein, wie in den [Schritten oben](#schritt-für-schritt-einrichtung). `identity install` legt wiederholbar an:
 
 | Wo | Was |
 |---|---|
-| Namespace `identity` | eingeschränkter Pod Security Standard, Label `grauwolf.io/component=identity` (er ist kein Agent) |
-| SPIRE | `ClusterSPIFFEID grauwolf-identity`: der Dienst ist `spiffe://<Vertrauensdomäne>/ns/identity/sa/grauwolf-identity` |
-| Service-Account `grauwolf-identity` | mit `--pull-secret <namespace>/<name>` wird das Secret in den Namespace `identity` kopiert und angehängt; ein gleiches Secret, das dort schon liegt (z. B. von Kyverno geklont), bleibt unberührt |
-| Deployment und Service `grauwolf-identity` | das CLI-Image mit `grauwolf identity serve`, HTTP-Port 8080 (Health, Schlüssel, Konfiguration) und mTLS-Port 8443; jede Einstellung als Variable `GRAUWOLF_IDENTITY_*` |
-| ConfigMap `grauwolf-identity-policy` | die Richtlinie (`policy.json`), als Verzeichnis eingehängt und nicht Teil des Pod-Hashs: eine Änderung wirkt ohne Neustart, sobald der Kubelet sie synchronisiert hat (etwa 60–90 s) |
-| NetworkPolicies | `grauwolf-identity-ingress`: der mTLS-Port nur von Namespaces mit dem Label `grauwolf.io/agent`, der HTTP-Port von überall; `grauwolf-egress`: DNS, OpenBao und der Schlüssel-Host (`--jwks-url`, sonst der Aussteller) – ein externer Host-Name nur per Port, zu allen Adressen außerhalb der Cluster-Bereiche (`--cluster-cidr`) |
-| OpenBao | der Mount `transit/`, der Schlüssel `grauwolf-identity` (`ecdsa-p256`, `--transit-key`; wird angelegt, wenn er fehlt, nie ersetzt oder rotiert), eine Richtlinie, die nur damit signieren und seine öffentlichen Schlüssel lesen darf, und eine JWT-Rolle, die an die SPIFFE-ID des Dienstes gebunden ist |
+| Namespace `identity` | eingeschränkter Pod Security Standard, Label `ahornblatt.io/component=identity` (er ist kein Agent) |
+| SPIRE | `ClusterSPIFFEID ahornblatt-identity`: der Dienst ist `spiffe://<Vertrauensdomäne>/ns/identity/sa/ahornblatt-identity` |
+| Service-Account `ahornblatt-identity` | mit `--pull-secret <namespace>/<name>` wird das Secret in den Namespace `identity` kopiert und angehängt; ein gleiches Secret, das dort schon liegt (z. B. von Kyverno geklont), bleibt unberührt |
+| Deployment und Service `ahornblatt-identity` | das CLI-Image mit `ahornblatt identity serve`, HTTP-Port 8080 (Health, Schlüssel, Konfiguration) und mTLS-Port 8443; jede Einstellung als Variable `AHORNBLATT_IDENTITY_*` |
+| ConfigMap `ahornblatt-identity-policy` | die Richtlinie (`policy.json`), als Verzeichnis eingehängt und nicht Teil des Pod-Hashs: eine Änderung wirkt ohne Neustart, sobald der Kubelet sie synchronisiert hat (etwa 60–90 s) |
+| NetworkPolicies | `ahornblatt-identity-ingress`: der mTLS-Port nur von Namespaces mit dem Label `ahornblatt.io/agent`, der HTTP-Port von überall; `ahornblatt-egress`: DNS, OpenBao und der Schlüssel-Host (`--jwks-url`, sonst der Aussteller) – ein externer Host-Name nur per Port, zu allen Adressen außerhalb der Cluster-Bereiche (`--cluster-cidr`) |
+| OpenBao | der Mount `transit/`, der Schlüssel `ahornblatt-identity` (`ecdsa-p256`, `--transit-key`; wird angelegt, wenn er fehlt, nie ersetzt oder rotiert), eine Richtlinie, die nur damit signieren und seine öffentlichen Schlüssel lesen darf, und eine JWT-Rolle, die an die SPIFFE-ID des Dienstes gebunden ist |
 
 Seine Optionen: `--tenant`, `--issuer`, `--audience` (wiederholbar), `--image` (Pflicht), `--pull-secret`, `--jwks-url` (Standard: die OpenID-Discovery des Ausstellers), `--scope` (Standard `access_as_user`), `--public-url` (`iss` der Txn-Tokens; Standard: die mTLS-URL im Cluster), `--policy <file>` (ersetzt die Richtlinie; ohne sie bleibt die Richtlinie erhalten), `--transit-key`, `--port`, `--mtls-port`, `--cluster-cidr`, `--egress-dns-namespace`, `--egress-dns-selector`, `--timeout` ([CLI-Referenz](referenz-cli.md)).
 
-`agent deploy --identity` setzt `GRAUWOLF_IDENTITY_URL` (`https://grauwolf-identity.identity.svc:8443`) und `GRAUWOLF_IDENTITY_SPIFFE_ID`; er bricht ab, wenn der Identitätsdienst nicht installiert ist, und `--env` darf keine der beiden Variablen setzen. Ein ausgerollter Agent läuft immer mit SPIFFE, sodass die Regel „`GRAUWOLF_IDENTITY_URL` braucht `GRAUWOLF_SPIFFE`“ von selbst gilt. Mit `--egress` ist der Identitätsdienst ein erlaubtes Ziel. `agent status` zeigt `identity: on (<url>)`; `agent check` und `doctor` melden, wenn ein Agent den Dienst nutzt und er fehlt oder nicht bereit ist.
+`agent deploy --identity` setzt `AHORNBLATT_IDENTITY_URL` (`https://ahornblatt-identity.identity.svc:8443`) und `AHORNBLATT_IDENTITY_SPIFFE_ID`; er bricht ab, wenn der Identitätsdienst nicht installiert ist, und `--env` darf keine der beiden Variablen setzen. Ein ausgerollter Agent läuft immer mit SPIFFE, sodass die Regel „`AHORNBLATT_IDENTITY_URL` braucht `AHORNBLATT_SPIFFE`“ von selbst gilt. Mit `--egress` ist der Identitätsdienst ein erlaubtes Ziel. `agent status` zeigt `identity: on (<url>)`; `agent check` und `doctor` melden, wenn ein Agent den Dienst nutzt und er fehlt oder nicht bereit ist.
 
 `identity allow <agent> [--purpose <p>]…` trägt den Agenten in die Richtlinie des Dienstes ein (ohne `--purpose`: jeder Zweck; der Agent muss existieren), `identity deny <agent>` nimmt ihn heraus (auch die Einträge eines Agenten, der nicht mehr existiert).
 
-## Auf der Kommandozeile anmelden: `grauwolf login`
+## Auf der Kommandozeile anmelden: `ahornblatt login`
 
 ```sh
-grauwolf login --authority https://entra.example.com \
+ahornblatt login --authority https://entra.example.com \
   --tenant 11111111-1111-1111-1111-111111111111 \
-  --client-id <Anwendungs-ID der grauwolf CLI> --scope api://grauwolf-identity/access_as_user
+  --client-id <Anwendungs-ID der ahornblatt CLI> --scope api://ahornblatt-identity/access_as_user
 ```
 
-`grauwolf login` nutzt den Device-Code-Flow: Er gibt eine Adresse und einen Code aus, du meldest dich im Browser an, und er wartet, bis die Anmeldung abgeschlossen ist (oder der Code abläuft). Die Tokens – das Access-Token und, weil `offline_access` immer angefordert wird, ein Refresh-Token – werden in `<Konfigurationsverzeichnis>/login.json` mit Modus 0600 zwischengespeichert (Konfigurationsverzeichnis: `--config-dir`, `GRAUWOLF_CONFIG_DIR`, `$XDG_CONFIG_HOME/grauwolf`, `~/.config/grauwolf`). Die Einstellungen kommen aus den Flags, sonst aus `GRAUWOLF_LOGIN_TENANT`, `GRAUWOLF_LOGIN_AUTHORITY`, `GRAUWOLF_LOGIN_CLIENT_ID`, `GRAUWOLF_LOGIN_SCOPE`, sonst aus der letzten Anmeldung; der Aussteller ist standardmäßig `https://login.microsoftonline.com`. Die Endpunkte sind `<authority>/<tenant>/oauth2/v2.0/devicecode` und `…/token`.
+`ahornblatt login` nutzt den Device-Code-Flow: Er gibt eine Adresse und einen Code aus, du meldest dich im Browser an, und er wartet, bis die Anmeldung abgeschlossen ist (oder der Code abläuft). Die Tokens – das Access-Token und, weil `offline_access` immer angefordert wird, ein Refresh-Token – werden in `<Konfigurationsverzeichnis>/login.json` mit Modus 0600 zwischengespeichert (Konfigurationsverzeichnis: `--config-dir`, `AHORNBLATT_CONFIG_DIR`, `$XDG_CONFIG_HOME/ahornblatt`, `~/.config/ahornblatt`). Die Einstellungen kommen aus den Flags, sonst aus `AHORNBLATT_LOGIN_TENANT`, `AHORNBLATT_LOGIN_AUTHORITY`, `AHORNBLATT_LOGIN_CLIENT_ID`, `AHORNBLATT_LOGIN_SCOPE`, sonst aus der letzten Anmeldung; der Aussteller ist standardmäßig `https://login.microsoftonline.com`. Die Endpunkte sind `<authority>/<tenant>/oauth2/v2.0/devicecode` und `…/token`.
 
 | Befehl | Was er tut |
 |---|---|
-| `grauwolf login --status` | wer angemeldet ist (Name, UPN, `oid`), der Mandant, wie lange das Access-Token gilt, ob ein Refresh-Token vorhanden ist; Exit-Code 1, wenn niemand angemeldet ist |
-| `grauwolf login --print-token` | nur das Access-Token auf stdout, vorher erneuert, wenn weniger als eine Minute übrig ist |
-| `grauwolf logout` | entfernt den Zwischenspeicher |
+| `ahornblatt login --status` | wer angemeldet ist (Name, UPN, `oid`), der Mandant, wie lange das Access-Token gilt, ob ein Refresh-Token vorhanden ist; Exit-Code 1, wenn niemand angemeldet ist |
+| `ahornblatt login --print-token` | nur das Access-Token auf stdout, vorher erneuert, wenn weniger als eine Minute übrig ist |
+| `ahornblatt logout` | entfernt den Zwischenspeicher |
 
 Kein Befehl der CLI ruft einen Agenten auf; du übergibst das Token also selbst, wie in [Schritt 8](#8-den-eingangsagenten-aufrufen).
 
 
 ## Unbeaufsichtigte Läufe: Grants und Zeitpläne
 
-Ein Zeitplan lässt einen Agenten nachts oder jeden Morgen laufen, wenn niemand angemeldet ist. Um im Auftrag von Anna zu handeln, braucht er ihre Erlaubnis im Voraus: einen **Grant**. Anna legt ihn einmal an; der Zeitplan schickt danach nur die ID des Grants (`Grauwolf-Grant: grt_…`), und der Identitätsdienst macht daraus ein Txn-Token für Anna – bei jedem Lauf wird erneut geprüft, dass Anna noch aktiv ist und noch zustimmt.
+Ein Zeitplan lässt einen Agenten nachts oder jeden Morgen laufen, wenn niemand angemeldet ist. Um im Auftrag von Anna zu handeln, braucht er ihre Erlaubnis im Voraus: einen **Grant**. Anna legt ihn einmal an; der Zeitplan schickt danach nur die ID des Grants (`Ahornblatt-Grant: grt_…`), und der Identitätsdienst macht daraus ein Txn-Token für Anna – bei jedem Lauf wird erneut geprüft, dass Anna noch aktiv ist und noch zustimmt.
 
 | Ein Grant enthält | Bedeutung |
 |---|---|
@@ -517,7 +517,7 @@ sequenceDiagram
   participant bao as OpenBao KV
   participant entra as Entra
   participant rev as reviewer
-  cron->>coord: POST /run über mTLS (eigene SVID)<br/>Grauwolf-Grant: grt_…
+  cron->>coord: POST /run über mTLS (eigene SVID)<br/>Ahornblatt-Grant: grt_…
   coord->>coord: Aufruferdatei: morning ist ein Aufrufer
   coord->>ids: POST /api/identity/token über mTLS<br/>Grant-ID, trigger = SPIFFE-ID von morning
   ids->>bao: identity/grants/grt_… und das Refresh-Token lesen
@@ -532,30 +532,30 @@ sequenceDiagram
 ```
 
 Der Identitätsdienst protokolliert jede Nutzung in einer Zeile:
-`grauwolf identity: grant grt_… used: oid=… trigger=spiffe://…/sa/morning agent=spiffe://…/sa/coordinator txn=…`.
-`agent_starting` nennt den Grant in `on_behalf_of.grant` (und der Agenten-Span in `grauwolf.grant`), sodass sich ein Lauf auf einem Grant von einem interaktiven unterscheiden lässt.
+`ahornblatt identity: grant grt_… used: oid=… trigger=spiffe://…/sa/morning agent=spiffe://…/sa/coordinator txn=…`.
+`agent_starting` nennt den Grant in `on_behalf_of.grant` (und der Agenten-Span in `ahornblatt.grant`), sodass sich ein Lauf auf einem Grant von einem interaktiven unterscheiden lässt.
 
 ### Schritt für Schritt
 
-1. **Grants im Identitätsdienst aktivieren.** Grants brauchen den öffentlichen Client, dessen Refresh-Tokens sie halten – „grauwolf CLI“, derselbe wie bei `grauwolf login`:
+1. **Grants im Identitätsdienst aktivieren.** Grants brauchen den öffentlichen Client, dessen Refresh-Tokens sie halten – „ahornblatt CLI“, derselbe wie bei `ahornblatt login`:
 
    ```sh
-   grauwolf-k8-ops identity install … --grant-client-id <cli id>
+   ahornblatt-k8-ops identity install … --grant-client-id <cli id>
    ```
 
-   Der Dienst bekommt `GRAUWOLF_IDENTITY_GRANT_CLIENT_ID` und den KV-Mount; seine OpenBao-Richtlinie darf genau `<kv>/identity/grants/` und `<kv>/identity/grant-tokens/` verwenden. Führe `openbao setup` nach einem Update von `grauwolf-k8-ops` mit einem Admin-Token erneut aus, damit seine eigene Richtlinie Grants für `identity grants` lesen kann.
+   Der Dienst bekommt `AHORNBLATT_IDENTITY_GRANT_CLIENT_ID` und den KV-Mount; seine OpenBao-Richtlinie darf genau `<kv>/identity/grants/` und `<kv>/identity/grant-tokens/` verwenden. Führe `openbao setup` nach einem Update von `ahornblatt-k8-ops` mit einem Admin-Token erneut aus, damit seine eigene Richtlinie Grants für `identity grants` lesen kann.
 
 2. **Den Eingangsagenten und den Auslöser** im Abschnitt `grants` der Richtlinie zulassen:
 
    ```sh
-   grauwolf-k8-ops identity allow coordinator --grants --purpose review
-   grauwolf-k8-ops identity allow --trigger morning      # spiffe://<td>/ns/schedules/sa/morning
+   ahornblatt-k8-ops identity allow coordinator --grants --purpose review
+   ahornblatt-k8-ops identity allow --trigger morning      # spiffe://<td>/ns/schedules/sa/morning
    ```
 
-3. **Anna legt den Grant an.** Sie ist angemeldet (`grauwolf login --identity-url https://identity.example.org`, die öffentliche URL des Identitätsdienstes):
+3. **Anna legt den Grant an.** Sie ist angemeldet (`ahornblatt login --identity-url https://identity.example.org`, die öffentliche URL des Identitätsdienstes):
 
    ```sh
-   grauwolf identity grant create \
+   ahornblatt identity grant create \
      --agent spiffe://agentswork.de/ns/coordinator/sa/coordinator \
      --trigger spiffe://agentswork.de/ns/schedules/sa/morning \
      --purpose review --valid 30d --max-run 4h
@@ -575,22 +575,22 @@ Der Identitätsdienst protokolliert jede Nutzung in einer Zeile:
 4. **Den Zeitplan anlegen:**
 
    ```sh
-   grauwolf-k8-ops schedule add morning --agent coordinator --grant grt_5f0c… \
+   ahornblatt-k8-ops schedule add morning --agent coordinator --grant grt_5f0c… \
      --cron "0 7 * * 1-5" --input "Fasse die Nacht zusammen." \
-     --image registry.example.org/grauwolf:latest --pull-secret default/registry
+     --image registry.example.org/ahornblatt:latest --pull-secret default/registry
    ```
 
-   Er legt den Namespace `schedules` (eingeschränkt), den Service-Account `morning` mit einer eigenen `ClusterSPIFFEID` (`spiffe://<td>/ns/schedules/sa/morning`), eine NetworkPolicy, die den Pods nur DNS und den mTLS-Port des Agenten erlaubt, und den CronJob an, der `grauwolf call https://coordinator.coordinator.svc:8443/run --spiffe-id <coordinator> --grant grt_… --input …` ausführt, mit dem SPIFFE-CSI-Volume. Der Coordinator lässt `morning` als Aufrufer zu (Aufruferdatei und NetworkPolicy seines mTLS-Ports), so wie `agent allow` es tut. Die Ausgabe nennt, was der Identitätsdienst in seiner Richtlinie noch fehlt.
+   Er legt den Namespace `schedules` (eingeschränkt), den Service-Account `morning` mit einer eigenen `ClusterSPIFFEID` (`spiffe://<td>/ns/schedules/sa/morning`), eine NetworkPolicy, die den Pods nur DNS und den mTLS-Port des Agenten erlaubt, und den CronJob an, der `ahornblatt call https://coordinator.coordinator.svc:8443/run --spiffe-id <coordinator> --grant grt_… --input …` ausführt, mit dem SPIFFE-CSI-Volume. Der Coordinator lässt `morning` als Aufrufer zu (Aufruferdatei und NetworkPolicy seines mTLS-Ports), so wie `agent allow` es tut. Die Ausgabe nennt, was der Identitätsdienst in seiner Richtlinie noch fehlt.
 
 5. **Ausprobieren**, ohne auf die Cron-Zeile zu warten, und beobachten:
 
    ```sh
-   grauwolf-k8-ops schedule run-now morning
+   ahornblatt-k8-ops schedule run-now morning
    kubectl -n schedules logs job/morning-manual-<n>
-   kubectl -n identity logs deploy/grauwolf-identity | grep "grant grt_5f0c"
+   kubectl -n identity logs deploy/ahornblatt-identity | grep "grant grt_5f0c"
    ```
 
-6. **Verwalten:** `grauwolf identity grant list` und `grauwolf identity grant revoke grt_…` (Anna, ihre eigenen Grants); `grauwolf-k8-ops identity grants [--revoke grt_…]` (Admins, alle Grants, nie ein Token); `grauwolf-k8-ops schedule list | remove <name>`.
+6. **Verwalten:** `ahornblatt identity grant list` und `ahornblatt identity grant revoke grt_…` (Anna, ihre eigenen Grants); `ahornblatt-k8-ops identity grants [--revoke grt_…]` (Admins, alle Grants, nie ein Token); `ahornblatt-k8-ops schedule list | remove <name>`.
 
 ### Was ein Grant-Lauf als Antwort bekommt
 
@@ -600,12 +600,12 @@ Der Identitätsdienst protokolliert jede Nutzung in einer Zeile:
 | Ein anderer Auslöser (auch einer aus der Aufruferdatei), ein anderer Agent oder ein Agent oder Zweck außerhalb von `grants` in der Richtlinie | `403` `delegation refused: …` |
 | Unbekannter, abgelaufener oder widerrufener Grant; das Refresh-Token wird abgelehnt (Person deaktiviert, Zustimmung widerrufen) | `401` `delegation refused: …` |
 | Identitätsdienst, OpenBao oder Entra nicht erreichbar | `503` `the identity service is not available` |
-| `Grauwolf-Grant` von einem Aufrufer ohne SPIFFE-Identität (gemeinsames Token, Benutzer-Token, Token einer Person) | `403` |
-| `Grauwolf-Grant` von einer nicht zugeordneten SPIFFE-ID | `403` (nicht in der Aufruferdatei) |
-| `Grauwolf-Grant` und `Txn-Token` zusammen | `400` |
-| `Grauwolf-Grant` an einen Agenten ohne `GRAUWOLF_IDENTITY_URL` | `401` |
+| `Ahornblatt-Grant` von einem Aufrufer ohne SPIFFE-Identität (gemeinsames Token, Benutzer-Token, Token einer Person) | `403` |
+| `Ahornblatt-Grant` von einer nicht zugeordneten SPIFFE-ID | `403` (nicht in der Aufruferdatei) |
+| `Ahornblatt-Grant` und `Txn-Token` zusammen | `400` |
+| `Ahornblatt-Grant` an einen Agenten ohne `AHORNBLATT_IDENTITY_URL` | `401` |
 
-`grauwolf call` endet mit 0, wenn der Lauf geantwortet hat, mit 3, wenn er abgelehnt wurde (`401`/`403`), und mit 1 bei allem anderen. So zeigt ein fehlgeschlagener CronJob-Lauf sich in `schedule list` und `kubectl get jobs`.
+`ahornblatt call` endet mit 0, wenn der Lauf geantwortet hat, mit 3, wenn er abgelehnt wurde (`401`/`403`), und mit 1 bei allem anderen. So zeigt ein fehlgeschlagener CronJob-Lauf sich in `schedule list` und `kubectl get jobs`.
 
 ### Wo Grants gespeichert werden
 
@@ -624,21 +624,21 @@ Das Txn-Token eines Laufs lebt 15 Minuten und wird von jedem Hop still erneuert,
 
 ### Die Richtlinie ändern
 
-`identity allow` und `identity deny` bearbeiten die ConfigMap `grauwolf-identity-policy`; `identity install --policy <file>` ersetzt sie. Der Dienst braucht keinen Neustart, aber **Kubernetes aktualisiert eine eingehängte ConfigMap erst beim nächsten Sync des Kubelets, etwa 60–90 Sekunden später**; der Dienst liest die Datei dann innerhalb von 2 Sekunden und protokolliert `policy … reloaded`. Der Befehl sagt das: `ConfigMap identity/grauwolf-identity-policy: updated (Kubernetes passes it to the pod within about a minute or two; the service then reads it again)`. Bis dahin gilt die alte Richtlinie: Ein `deny` stoppt den nächsten Aufruf nicht sofort. `identity status` zeigt die Richtlinie in der ConfigMap, nicht die, die der Pod bereits geladen hat.
+`identity allow` und `identity deny` bearbeiten die ConfigMap `ahornblatt-identity-policy`; `identity install --policy <file>` ersetzt sie. Der Dienst braucht keinen Neustart, aber **Kubernetes aktualisiert eine eingehängte ConfigMap erst beim nächsten Sync des Kubelets, etwa 60–90 Sekunden später**; der Dienst liest die Datei dann innerhalb von 2 Sekunden und protokolliert `policy … reloaded`. Der Befehl sagt das: `ConfigMap identity/ahornblatt-identity-policy: updated (Kubernetes passes it to the pod within about a minute or two; the service then reads it again)`. Bis dahin gilt die alte Richtlinie: Ein `deny` stoppt den nächsten Aufruf nicht sofort. `identity status` zeigt die Richtlinie in der ConfigMap, nicht die, die der Pod bereits geladen hat.
 
 Ein `deny` stoppt nur neue Eingänge. Bereits ausgestellte Txn-Tokens bleiben bis zu ihrem Ablauf gültig, und die Agenten einer laufenden Kette können sie bis `chain_exp` erneuern.
 
 ### Den Signaturschlüssel rotieren
 
-`grauwolf-k8-ops` legt den Transit-Schlüssel an und rotiert ihn nie. Zum Rotieren verwendest du OpenBao mit einem Admin-Token (die eigene Richtlinie des Dienstes darf nur signieren und lesen):
+`ahornblatt-k8-ops` legt den Transit-Schlüssel an und rotiert ihn nie. Zum Rotieren verwendest du OpenBao mit einem Admin-Token (die eigene Richtlinie des Dienstes darf nur signieren und lesen):
 
 ```sh
-bao write -f transit/keys/grauwolf-identity/rotate
+bao write -f transit/keys/ahornblatt-identity/rotate
 ```
 
 Dann passiert Folgendes:
 
-- Der Dienst liest die Versionen des Schlüssels innerhalb einer Minute neu und signiert neue Txn-Tokens mit der neuesten Version (`kid` `grauwolf-identity-v<version>`).
+- Der Dienst liest die Versionen des Schlüssels innerhalb einer Minute neu und signiert neue Txn-Tokens mit der neuesten Version (`kid` `ahornblatt-identity-v<version>`).
 - `jwks.json` listet jede Version, die Transit noch hat, sodass Tokens mit der alten Version bis zu ihrem Ablauf gültig bleiben (Rotation mit Überlappung).
 - Agenten holen die Schlüssel neu, wenn ein Token eine `kid` nennt, die sie nicht kennen (höchstens alle 10 Sekunden).
 - Wenn du alte Versionen in Transit entfernst, bekommen Tokens, die mit ihnen signiert wurden, am nächsten Hop `401`; warte mindestens die längste Kette ab (`chain_exp`, 8 Stunden), bevor du das tust.
@@ -646,10 +646,10 @@ Dann passiert Folgendes:
 ### Deinstallieren und aufräumen
 
 ```sh
-grauwolf-k8-ops identity uninstall            # fragt nach; --yes überspringt die Frage
+ahornblatt-k8-ops identity uninstall            # fragt nach; --yes überspringt die Frage
 ```
 
-Er entfernt den Namespace `identity` (Deployment, Service, Richtlinie, NetworkPolicies), die `ClusterSPIFFEID` und die OpenBao-Rolle und -Richtlinie `grauwolf-identity`. **Der Transit-Schlüssel bleibt**, sodass eine spätere `identity install` mit demselben Schlüssel signiert; `--delete-key` löscht ihn ebenfalls, danach können die damit signierten Tokens nicht mehr geprüft werden. Er warnt vor Agenten, die noch mit `--identity` ausgerollt sind: Rolle sie ohne `--identity` neu aus, sonst bekommen Tokens von Personen `503`. Eine NetworkPolicy, die du von Hand für den Schlüssel-Host angelegt hast ([unten](#503-the-identity-service-is-not-available)), entfernst du zusammen mit dem Namespace – sie liegt dort – und den CoreDNS-Eintrag in `kube-system` von Hand. `grauwolf logout` entfernt die zwischengespeicherten Tokens einer Person.
+Er entfernt den Namespace `identity` (Deployment, Service, Richtlinie, NetworkPolicies), die `ClusterSPIFFEID` und die OpenBao-Rolle und -Richtlinie `ahornblatt-identity`. **Der Transit-Schlüssel bleibt**, sodass eine spätere `identity install` mit demselben Schlüssel signiert; `--delete-key` löscht ihn ebenfalls, danach können die damit signierten Tokens nicht mehr geprüft werden. Er warnt vor Agenten, die noch mit `--identity` ausgerollt sind: Rolle sie ohne `--identity` neu aus, sonst bekommen Tokens von Personen `503`. Eine NetworkPolicy, die du von Hand für den Schlüssel-Host angelegt hast ([unten](#503-the-identity-service-is-not-available)), entfernst du zusammen mit dem Namespace – sie liegt dort – und den CoreDNS-Eintrag in `kube-system` von Hand. `ahornblatt logout` entfernt die zwischengespeicherten Tokens einer Person.
 
 ## Fehlersuche und Fallstricke
 
@@ -657,7 +657,7 @@ Gefunden in der Live-Prüfung vom 16.11.2026 (k3s, Entra Local hinter dem eigene
 
 ### 503 "the identity service is not available"
 
-**Symptom.** Der Aufruf der Person bekommt `503` mit `{"error": "the identity service is not available"}`; das Log des Identitätsdienstes (`kubectl -n identity logs deploy/grauwolf-identity`) zeigt `error sending request for url (…/keys)`.
+**Symptom.** Der Aufruf der Person bekommt `503` mit `{"error": "the identity service is not available"}`; das Log des Identitätsdienstes (`kubectl -n identity logs deploy/ahornblatt-identity`) zeigt `error sending request for url (…/keys)`.
 
 **Ursache.** Der Identitätsdienst kann die Schlüssel des Ausstellers nicht abrufen. In der Live-Prüfung löste sich der Host des Ausstellers auch im Cluster zu seiner öffentlichen IP auf, die von den Pods aus nicht erreichbar ist (kein Hairpin-NAT am Router).
 
@@ -681,13 +681,13 @@ data:
 
 Statt `hosts` leitet `forward . <interner DNS-Server>` den Namen an einen DNS-Server weiter, der die interne Adresse kennt. Starte CoreDNS neu, wenn es die Änderung nicht übernimmt (`kubectl -n kube-system rollout restart deployment coredns`), und prüfe dann mit dem Probe-Pod aus den [Voraussetzungen](#voraussetzungen).
 
-**Und die Egress-Regel.** Wird der Host vom eigenen Ingress des Clusters ausgeliefert (seine LoadBalancer-IP oder sein Service), enden die Pakete bei den Pods des Ingress-Controllers: Verkehr zu einer LoadBalancer-IP wird im Cluster zu einem Pod umgeleitet. Diese Pods liegen in den Cluster-Bereichen, die `grauwolf-egress` des Identitätsdienstes für einen externen Namen ausschließt. `identity install` behandelt das selbst: Er löst den Schlüssel-Host auf (den Host von `--jwks-url`, sonst den von `--issuer`), und liegt eine Adresse auf der LoadBalancer-IP oder einer externen IP eines Service im Cluster, erlaubt die Richtlinie zusätzlich die Pods dieses Service (seinen Selektor, seinen Namespace und die Pod-Ports hinter Port 443; ein benannter Zielport wird über die Deployments aufgelöst, die der Service auswählt), neben der Regel für externe Adressen. Die Ausgabe der Installation sagt es:
+**Und die Egress-Regel.** Wird der Host vom eigenen Ingress des Clusters ausgeliefert (seine LoadBalancer-IP oder sein Service), enden die Pakete bei den Pods des Ingress-Controllers: Verkehr zu einer LoadBalancer-IP wird im Cluster zu einem Pod umgeleitet. Diese Pods liegen in den Cluster-Bereichen, die `ahornblatt-egress` des Identitätsdienstes für einen externen Namen ausschließt. `identity install` behandelt das selbst: Er löst den Schlüssel-Host auf (den Host von `--jwks-url`, sonst den von `--issuer`), und liegt eine Adresse auf der LoadBalancer-IP oder einer externen IP eines Service im Cluster, erlaubt die Richtlinie zusätzlich die Pods dieses Service (seinen Selektor, seinen Namespace und die Pod-Ports hinter Port 443; ein benannter Zielport wird über die Deployments aufgelöst, die der Service auswählt), neben der Regel für externe Adressen. Die Ausgabe der Installation sagt es:
 
 ```text
 egress: entra.example.com resolves to the LoadBalancer of kube-system/traefik; allowing its pods (port 8443)
 ```
 
-Der Host wird von dem Rechner aufgelöst, auf dem `grauwolf-k8-ops` läuft; er muss also dieselbe Adresse sehen wie der Cluster (das geteilte DNS oben). `agent deploy --egress` tut dasselbe für die Hosts von `fetch`, MCP-Servern und Modellen. Kann die Installation die Adresse nicht kennen (sie löst auf deinem Rechner anders auf, oder der Service hat keinen Selektor), bleibt die manuelle Richtlinie als Rückfall; NetworkPolicies addieren sich, daher erweitert sie `grauwolf-egress`, ohne es zu verändern:
+Der Host wird von dem Rechner aufgelöst, auf dem `ahornblatt-k8-ops` läuft; er muss also dieselbe Adresse sehen wie der Cluster (das geteilte DNS oben). `agent deploy --egress` tut dasselbe für die Hosts von `fetch`, MCP-Servern und Modellen. Kann die Installation die Adresse nicht kennen (sie löst auf deinem Rechner anders auf, oder der Service hat keinen Selektor), bleibt die manuelle Richtlinie als Rückfall; NetworkPolicies addieren sich, daher erweitert sie `ahornblatt-egress`, ohne es zu verändern:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -698,7 +698,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      grauwolf.io/agent: grauwolf-identity
+      ahornblatt.io/agent: ahornblatt-identity
   policyTypes: ["Egress"]
   egress:
     - to:
@@ -726,15 +726,15 @@ spec:
 
 ### 401 wegen der Zielgruppe
 
-**Symptom.** `401` `delegation refused: … access token is for another audience`. **Ursache.** Der Identitätsdienst vergleicht `aud` mit den Werten von `--audience`. Access-Tokens nach v2.0 tragen die **Anwendungs-ID (GUID)** der „grauwolf identity API“ in `aud`; Tokens nach v1.0 und der Token-Generator von Entra Local verwenden `api://grauwolf-identity`. **Abhilfe.** Gib beide an: `--audience <GUID> --audience api://grauwolf-identity` (ein Token wird akzeptiert, wenn sein `aud` eines davon ist), und hol das Token mit `grauwolf login` (Scope `api://grauwolf-identity/access_as_user`).
+**Symptom.** `401` `delegation refused: … access token is for another audience`. **Ursache.** Der Identitätsdienst vergleicht `aud` mit den Werten von `--audience`. Access-Tokens nach v2.0 tragen die **Anwendungs-ID (GUID)** der „ahornblatt identity API“ in `aud`; Tokens nach v1.0 und der Token-Generator von Entra Local verwenden `api://ahornblatt-identity`. **Abhilfe.** Gib beide an: `--audience <GUID> --audience api://ahornblatt-identity` (ein Token wird akzeptiert, wenn sein `aud` eines davon ist), und hol das Token mit `ahornblatt login` (Scope `api://ahornblatt-identity/access_as_user`).
 
 ### `invalid_grant` beim Erneuern des Tokens
 
-**Symptom.** `grauwolf login --print-token` scheitert mit `the refresh was refused (HTTP 400): invalid_grant …; run grauwolf login again`. **Ursache.** Refresh-Tokens rotieren: Jede Erneuerung liefert ein neues und kann das alte ungültig machen. Ein kopierter Zwischenspeicher (ein anderer Rechner, ein altes Backup) enthält ein verbrauchtes Refresh-Token. **Abhilfe.** Führe `grauwolf login` erneut aus; teile `login.json` nicht.
+**Symptom.** `ahornblatt login --print-token` scheitert mit `the refresh was refused (HTTP 400): invalid_grant …; run ahornblatt login again`. **Ursache.** Refresh-Tokens rotieren: Jede Erneuerung liefert ein neues und kann das alte ungültig machen. Ein kopierter Zwischenspeicher (ein anderer Rechner, ein altes Backup) enthält ein verbrauchtes Refresh-Token. **Abhilfe.** Führe `ahornblatt login` erneut aus; teile `login.json` nicht.
 
 ### Der Name fehlt in den Ereignissen
 
-**Symptom.** `on_behalf_of` hat `oid` und `txn`, aber kein `name` oder `upn`; `grauwolf login` sagt `logged in as oid …`. **Ursache.** Die Access-Tokens von Entra Local tragen weder `name`, `upn` noch `preferred_username`; die eines echten Entra ID tun es. **Abhilfe.** Nicht nötig: Die `oid` ist die Identität der Person.
+**Symptom.** `on_behalf_of` hat `oid` und `txn`, aber kein `name` oder `upn`; `ahornblatt login` sagt `logged in as oid …`. **Ursache.** Die Access-Tokens von Entra Local tragen weder `name`, `upn` noch `preferred_username`; die eines echten Entra ID tun es. **Abhilfe.** Nicht nötig: Die `oid` ist die Identität der Person.
 
 ### Die Richtlinie verweigert: der Agent antwortet mit 403
 
@@ -752,7 +752,7 @@ Die Live-Prüfung nutzt Entra Local, ein Emulator eines Ausschnitts von Entra ID
 Er unterstützt **nicht**:
 
 - **On-Behalf-Of (OBO).** Annas Token gegen ein Token einer anderen, von Entra geschützten API zu tauschen, ist Stufe 2 und wird gegen ein echtes Entra ID geprüft.
-- **Föderierte Anmeldedaten (`client_assertion`).** Der Identitätsdienst kann sich nicht mit seinem JWT-SVID bei Entra ausweisen; wo er ein vertraulicher Client sein muss (ADR-0125, vorgeschlagen), verwendet er ein Client-Secret. Grants brauchen das nicht: Der Dienst löst ihre Refresh-Tokens als öffentlicher Client „grauwolf CLI“ ein.
+- **Föderierte Anmeldedaten (`client_assertion`).** Der Identitätsdienst kann sich nicht mit seinem JWT-SVID bei Entra ausweisen; wo er ein vertraulicher Client sein muss (ADR-0125, vorgeschlagen), verwendet er ein Client-Secret. Grants brauchen das nicht: Der Dienst löst ihre Refresh-Tokens als öffentlicher Client „ahornblatt CLI“ ein.
 
 **Sicherheit:** Die Admin-API von Entra Local (`/admin/…`) ist nicht authentifiziert: Wer sie erreicht, kann Anwendungen und Tokens anlegen. Verwende Entra Local nur für interne Tests, und **lass den Ingress `/admin` nicht nach außen**: Blockiere diesen Pfad am Ingress, oder registriere die Anwendungen über ein `kubectl port-forward` und stelle nur die Token- und Discovery-Endpunkte bereit.
 
@@ -760,12 +760,12 @@ Er unterstützt **nicht**:
 |---|---|---|
 | Anwendungen | `examples/delegation/entra-local-apps.sh` | Azure-Portal oder `az ad app create` ([Schritte](../../examples/delegation/README.md#with-a-real-entra-id)) |
 | `--issuer` | wie vom Skript ausgegeben, `https://<entra local>/<tenant>/v2.0` | `https://login.microsoftonline.com/<tenant>/v2.0` (im Manifest der API `accessTokenAcceptedVersion` auf 2 setzen, sonst sind die Tokens v1.0 mit einem anderen Aussteller) |
-| `--audience` | beide: die Anwendungs-ID der „grauwolf identity API“ und `api://grauwolf-identity` | ebenso: v2.0-Tokens tragen die Anwendungs-ID in `aud`, v1.0-Tokens die URI |
+| `--audience` | beide: die Anwendungs-ID der „ahornblatt identity API“ und `api://ahornblatt-identity` | ebenso: v2.0-Tokens tragen die Anwendungs-ID in `aud`, v1.0-Tokens die URI |
 | `--jwks-url` | wie vom Skript ausgegeben | weglassen: die Schlüssel kommen aus der OpenID-Discovery des Ausstellers |
-| `grauwolf login --authority` | die Adresse von Entra Local | weglassen (Standard `https://login.microsoftonline.com`) |
+| `ahornblatt login --authority` | die Adresse von Entra Local | weglassen (Standard `https://login.microsoftonline.com`) |
 | `name`, `upn` in den Ereignissen | fehlen | vorhanden |
 
-Die drei Anwendungen sind die **grauwolf identity API** (stellt den Scope `access_as_user` bereit; die Zielgruppe der Tokens von Personen), die **grauwolf CLI** (ein öffentlicher Client mit Device-Code-Flow) und der **grauwolf identity service** (ein vertraulicher Client, nur für den Zustimmungsfluss von ADR-0125 nötig; Grants nutzen den öffentlichen Client „grauwolf CLI“). Für ein echtes Entra ID ist der Schlüssel-Host `login.microsoftonline.com`: Der Egress des Identitätsdienstes erlaubt dafür Port 443 zu allen Adressen außerhalb des Clusters, weil eine NetworkPolicy keine Host-Namen abgleichen kann.
+Die drei Anwendungen sind die **ahornblatt identity API** (stellt den Scope `access_as_user` bereit; die Zielgruppe der Tokens von Personen), die **ahornblatt CLI** (ein öffentlicher Client mit Device-Code-Flow) und der **ahornblatt identity service** (ein vertraulicher Client, nur für den Zustimmungsfluss von ADR-0125 nötig; Grants nutzen den öffentlichen Client „ahornblatt CLI“). Für ein echtes Entra ID ist der Schlüssel-Host `login.microsoftonline.com`: Der Egress des Identitätsdienstes erlaubt dafür Port 443 zu allen Adressen außerhalb des Clusters, weil eine NetworkPolicy keine Host-Namen abgleichen kann.
 
 ## Grenzen dieser Stufe
 
@@ -778,4 +778,4 @@ Die drei Anwendungen sind die **grauwolf identity API** (stellt den Scope `acces
 - `identity install` richtet kein geteiltes DNS für den Schlüssel-Host ein; es öffnet aber den Egress zum eigenen Ingress des Clusters, wenn der Host dorthin auflöst ([Fallstrick](#503-the-identity-service-is-not-available)).
 - Ein `deny` widerruft bereits ausgestellte Txn-Tokens nicht; sie laufen mit ihrer Kette ab.
 
-Zu den Interna (das Crate `grauwolf-identity`, die Eingangs- und Hop-Logik in `grauwolf-server`, die Weitergabe) siehe [Entwicklerhandbuch Kapitel 9](../entwickler/09-identitaet-zugangsdaten-und-cluster-werkzeug.md#99-delegation-grauwolf-identity).
+Zu den Interna (das Crate `ahornblatt-identity`, die Eingangs- und Hop-Logik in `ahornblatt-server`, die Weitergabe) siehe [Entwicklerhandbuch Kapitel 9](../entwickler/09-identitaet-zugangsdaten-und-cluster-werkzeug.md#99-delegation-ahornblatt-identity).

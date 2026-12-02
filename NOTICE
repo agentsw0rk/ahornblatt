@@ -1,9 +1,9 @@
-grauwolf
+ahornblatt
 
-crates/support/grauwolf-codegen is a fork of codegen 0.3.0
+crates/support/ahornblatt-codegen is a fork of codegen 0.3.0
 (https://crates.io/crates/codegen, https://gitlab.com/yovoslav/codegen),
 Copyright (c) 2018 Carl Lerche, licensed under the MIT License
-(see crates/support/grauwolf-codegen/LICENSE-MIT).
+(see crates/support/ahornblatt-codegen/LICENSE-MIT).
 
 studio/web/app/shadcn-tailwind.css is a copy of shadcn/tailwind.css from the npm
 package "shadcn" 4.11.0 (https://www.npmjs.com/package/shadcn), licensed under the

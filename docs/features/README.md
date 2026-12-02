@@ -1,6 +1,6 @@
-# grauwolf – Feature catalog
+# ahornblatt – Feature catalog
 
-grauwolf is a standalone Rust framework for AI agents. The API follows Rust idioms
+ahornblatt is a standalone Rust framework for AI agents. The API follows Rust idioms
 (builder + generics, proc macros, `async`/`tokio`, axum).
 
 ## Epics
@@ -20,7 +20,7 @@ grauwolf is a standalone Rust framework for AI agents. The API follows Rust idio
 | E11 | Integrations & runtime | [E11-integrations.md](E11-integrations.md) |
 | E12 | Testing | [E12-testing.md](E12-testing.md) |
 | E13 | **Generative agents: JSON DSL → GraphAgent (codegen + interpreter)** | [E13-generative-agents.md](E13-generative-agents.md) |
-| E14 | AgentWeaver integration: grauwolf as an export backend, then grauwolf studio (ADR-0126) | [E14-agentweaver.md](E14-agentweaver.md) |
+| E14 | AgentWeaver integration: ahornblatt as an export backend, then ahornblatt studio (ADR-0126) | [E14-agentweaver.md](E14-agentweaver.md) |
 
 ## Priorities
 
@@ -43,7 +43,7 @@ Decisions D1–D15 are recorded as ADRs: [../adr/README.md](../adr/README.md) (D
 |------|-------------|------|
 | E01 | Messages with parts (text, tool calls, reasoning), prompt builder, tool choice, structured responses, moderation port (OpenAI native, otherwise classification) | Markdown/XML prompt builder |
 | E02 | Ollama, OpenAI (+ compatible), Anthropic with prompt cache, Gemini, Amazon Bedrock; streaming; executor with routing, retries, fallback models and response cache; multiple responses | further providers |
-| E03 | Typed tools (`#[tool]`, `#[toolset]`, also via the facade), registry, tool packages from OCI registries and git repositories (pull, lockfile), tool code in WASM (also from files, tools directory at runtime, built by the agent itself; ADR-0073–0075), built-in file/user tools incl. regex search, agent as tool, parallel execution | Rollback; dropped: shell tool (ADR-0046); tool packages from OCI registries: pull and push, `grauwolf.lock`, Docker credential store, `tools pull/inspect/lock/pack/push` (F03.18, F03.21; ADR-0107 stages 1–2); git sources (F03.19, stage 3) and the tool policy with signatures (F03.22, stage 4) |
+| E03 | Typed tools (`#[tool]`, `#[toolset]`, also via the facade), registry, tool packages from OCI registries and git repositories (pull, lockfile), tool code in WASM (also from files, tools directory at runtime, built by the agent itself; ADR-0073–0075), built-in file/user tools incl. regex search, agent as tool, parallel execution | Rollback; dropped: shell tool (ADR-0046); tool packages from OCI registries: pull and push, `ahornblatt.lock`, Docker credential store, `tools pull/inspect/lock/pack/push` (F03.18, F03.21; ADR-0107 stages 1–2); git sources (F03.19, stage 3) and the tool policy with signatures (F03.22, stage 4) |
 | E04 | Context with history, model, tools, storage, model switching, fork for branches | Agent service for many parallel runs |
 | E05 | Graph engine (typed and on `Value`), subgraphs, catalogs, strategy templates (single_run, react, verified, chat), parallel branches, history compression (also to facts, F05.15, ADR-0076), limits per run (ADR-0078), Mermaid export (`spec graph`), chat as dialogue loop (`spec chat`, ADR-0064), content moderation (`llm_moderate`, `single_run` with `moderate`, ADR-0066) | – |
 | E06 | Events, features, JSONL log, OpenTelemetry (with token usage, cost and budget per run, ADR-0067/0071/0072), interceptors, asynchronous approval of tool calls (also via `spec serve`) | Remote debugger |
@@ -51,7 +51,7 @@ Decisions D1–D15 are recorded as ADRs: [../adr/README.md](../adr/README.md) (D
 | E08 | Embeddings (Ollama, OpenAI), splitting into chunks, in-memory vector store with a persistent index (only changed content is re-embedded), search tool | Vector database for very large collections |
 | E09 | MCP client (stdio, Streamable HTTP; tools, resources, prompts), A2A server (JSON-RPC, streaming), A2A client (remote agents in `agent_tools`), MCP server (stdio, HTTP; tools, resources, prompts), A2A streaming in the client | ACP (Agent Client Protocol for editors); A2A calls retried at most twice and only where the request did not run (ADR-0133) |
 | E10 | LLM planner with critic (also as node `plan`), GOAP as Rust API and in the DSL (node `goap`, ADR-0070; numbers, operators, priorities and sub-agent executors: F14.15) | – |
-| E11 | CLI, HTTP service (axum, `spec serve` with `/run`, `/run/stream`, bearer token, user tokens via `--users`/`grauwolf token`, also for A2A) | Bedrock AgentCore, user management at runtime |
+| E11 | CLI, HTTP service (axum, `spec serve` with `/run`, `/run/stream`, bearer token, user tokens via `--users`/`ahornblatt token`, also for A2A) | Bedrock AgentCore, user management at runtime |
 | E12 | Mock LLM, conformance suite for providers, equivalence tests interpreter ⇔ codegen | – |
 | E13 | JSON DSL with validation, interpreter, codegen, builder agent with repair | –; dropped: source map for compile errors in the generated code (ADR-0053) |
-| E14 | Decision node with an external decider (`decide`, `on_decision`, the model or a System One service such as RKEV; F14.12, ADR-0100) | AgentWeaver backend: (generated service ✅ F14.1, F14.10, F14.11, ADR-0093), `/api/chat`, `/api/signature` (F14.2–F14.4 ✅, ADR-0094), tool sources (F14.5 ✅, ADR-0095), images (CLI, offline builder image, `--dockerfile`: F14.6 ✅), model parameters, more built-in tools, command tool (F14.9 ✅, ADR-0099); Jira, Confluence and git tools (F14.17, ADR-0104); skills (F14.16 ✅, ADR-0103); flows (F14.13 ✅, ADR-0101), Bedrock (F14.18 ✅, ADR-0105), then code in graph agents, pgvector; grauwolf studio (F14.27–F14.34, ADR-0126, ADR-0128–0133): spec editor with runs, MCP editor, undo, ELK layout, harnesses with A2A between them (`harness:` references, call grants, canvas edges), deployment setup, in-cluster builds, project repository, cluster overview with callers, assistant (ADR-0132); planned studio gaps F14.35–F14.44 and improving a harness from its runs F14.45 (ADR-0134, proposed) |
+| E14 | Decision node with an external decider (`decide`, `on_decision`, the model or a System One service such as RKEV; F14.12, ADR-0100) | AgentWeaver backend: (generated service ✅ F14.1, F14.10, F14.11, ADR-0093), `/api/chat`, `/api/signature` (F14.2–F14.4 ✅, ADR-0094), tool sources (F14.5 ✅, ADR-0095), images (CLI, offline builder image, `--dockerfile`: F14.6 ✅), model parameters, more built-in tools, command tool (F14.9 ✅, ADR-0099); Jira, Confluence and git tools (F14.17, ADR-0104); skills (F14.16 ✅, ADR-0103); flows (F14.13 ✅, ADR-0101), Bedrock (F14.18 ✅, ADR-0105), then code in graph agents, pgvector; ahornblatt studio (F14.27–F14.34, ADR-0126, ADR-0128–0133): spec editor with runs, MCP editor, undo, ELK layout, harnesses with A2A between them (`harness:` references, call grants, canvas edges), deployment setup, in-cluster builds, project repository, cluster overview with callers, assistant (ADR-0132); planned studio gaps F14.35–F14.44 and improving a harness from its runs F14.45 (ADR-0134, proposed) |

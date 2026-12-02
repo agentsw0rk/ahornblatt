@@ -1,13 +1,13 @@
-# ADR-0054: A2A server – making grauwolf agents reachable for other agents
+# ADR-0054: A2A server – making ahornblatt agents reachable for other agents
 
 - **Status:** Accepted (User, 2026-11-08: "yes, do that" on token protection and A2A)
 - **Date:** 2026-11-08
 
 ## Context
-The Agent2Agent protocol (A2A, version 1.0, a2a-protocol.org) lets agents of different frameworks work together: an agent describes itself in an agent card and accepts messages via JSON-RPC, gRPC or HTTP+JSON; work runs as a task with status and artifacts (E09). grauwolf has had an HTTP service since ADR-0053.
+The Agent2Agent protocol (A2A, version 1.0, a2a-protocol.org) lets agents of different frameworks work together: an agent describes itself in an agent card and accepts messages via JSON-RPC, gRPC or HTTP+JSON; work runs as a task with status and artifacts (E09). ahornblatt has had an HTTP service since ADR-0053.
 
 ## Decision
-- `grauwolf-server` gets the A2A binding **JSON-RPC** (protocol version `1.0`):
+- `ahornblatt-server` gets the A2A binding **JSON-RPC** (protocol version `1.0`):
   - `GET /.well-known/agent-card.json`: `name`, `description` (system prompt or default text), `supportedInterfaces` (`url` = public address + `/a2a`, `protocolBinding: "JSONRPC"`, `protocolVersion: "1.0"`), `version`, `capabilities.streaming = true`, `defaultInputModes`/`defaultOutputModes` (`text/plain`, `application/json` for named types), one skill with the name of the spec.
   - `POST /a2a` with the methods `SendMessage` (result `{ task }` with state `TASK_STATE_COMPLETED` or `TASK_STATE_FAILED`, answer as an artifact and in `history`), `SendStreamingMessage` (SSE with JSON-RPC responses: first `task` in state `TASK_STATE_WORKING`, then `artifactUpdate` per text delta with `append`, finally `statusUpdate` with the final state), `GetTask`, `CancelTask` (finished tasks: `TaskNotCancelableError -32002`); unknown tasks `-32001`, unknown methods `-32601`, unsupported `A2A-Version` `-32009`.
   - Input: text parts are joined; for named input types the first `data` part or the text counts as JSON. The `contextId` becomes the conversation (ADR-0037); without a `contextId` the service assigns one.

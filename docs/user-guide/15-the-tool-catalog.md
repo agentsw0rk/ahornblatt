@@ -9,31 +9,31 @@ repositories. This chapter shows
 - what a package says about itself: description, licence, build date, source, sandbox limits;
 - the **tool catalog**: one index per registry that lists every package version with that
   information, and how your tool policy judges each entry;
-- how to start a tool repository of your own with `grauwolf-tools new`, with a CI workflow that
+- how to start a tool repository of your own with `ahornblatt-tools new`, with a CI workflow that
   publishes into the catalog.
 
-Everything here is a command of the lean program `grauwolf-tools` (and of `grauwolf tools …`, which
+Everything here is a command of the lean program `ahornblatt-tools` (and of `ahornblatt tools …`, which
 has the same commands).
 
 ## The flow
 
 ```mermaid
 flowchart LR
-    author([Tool author]) -->|grauwolf-tools new| repo[Tool repository<br/>grauwolf-tools.json, src/, tests/]
+    author([Tool author]) -->|ahornblatt-tools new| repo[Tool repository<br/>ahornblatt-tools.json, src/, tests/]
     repo -->|git tag v1.0.0| ci[CI: validate, test, pack]
     ci -->|push --sign-key| registry[(Registry<br/>package + signature)]
-    registry -->|push adds the entry| catalog[(grauwolf-catalog:latest<br/>index, signed)]
+    registry -->|push adds the entry| catalog[(ahornblatt-catalog:latest<br/>index, signed)]
     user([Agent author]) -->|catalog list / search / show| catalog
     user -->|reference in the spec| spec[spec.json<br/>tool_packages]
-    spec -->|grauwolf tools lock| lock[grauwolf.lock<br/>pinned digest]
+    spec -->|ahornblatt tools lock| lock[ahornblatt.lock<br/>pinned digest]
 ```
 
 The catalog helps you *find* a package. Your spec still names the package by its reference, and
-`grauwolf.lock` pins its digest – there is no "latest from the catalog" in a spec.
+`ahornblatt.lock` pins its digest – there is no "latest from the catalog" in a spec.
 
 ## What a package says about itself
 
-`grauwolf-tools.json` may carry a few more fields besides name, version and tools. All of them
+`ahornblatt-tools.json` may carry a few more fields besides name, version and tools. All of them
 are optional:
 
 ```json
@@ -65,18 +65,18 @@ are optional:
 - Without `source`, `pack` takes the `origin` remote of the git checkout the folder lies in, and
   in any case the checked-out commit as the revision.
 
-`pack` writes all of this, plus the build date, the grauwolf version and the `rustc` version, as
+`pack` writes all of this, plus the build date, the ahornblatt version and the `rustc` version, as
 **standard OCI annotations** on the package manifest (`org.opencontainers.image.created`,
 `.description`, `.source`, `.revision`, `.licenses`, `.authors`, `.version`, `.title`, and
-grauwolf's own `vnd.grauwolf.tools.abi`, `…built-with`, `…rustc`). Other registry tools show them
+ahornblatt's own `vnd.ahornblatt.tools.abi`, `…built-with`, `…rustc`). Other registry tools show them
 too. The build date is the time of packing; set `SOURCE_DATE_EPOCH` (seconds since 1970, for
 example the commit time) and the same folder gives the same digest again:
 
 ```sh
-SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) grauwolf-tools pack .
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) ahornblatt-tools pack .
 ```
 
-`grauwolf-tools inspect <ref>` shows the metadata of a pushed package:
+`ahornblatt-tools inspect <ref>` shows the metadata of a pushed package:
 
 ```text
 registry.example.com/team/text-tools:1.2.0
@@ -90,7 +90,7 @@ source: https://github.com/acme/text-tools
 revision: 4b1e9c…
 license: Apache-2.0
 authors: Ada Lovelace <ada@example.com>
-built with: grauwolf 0.1.0
+built with: ahornblatt 0.1.0
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 sources: included
 tools:
@@ -105,35 +105,35 @@ Packages packed before these fields existed still pull and inspect; they just sh
 ## The catalog
 
 The catalog is a small JSON index stored **in the registry itself**, as an OCI artifact next to
-the packages: by default `<registry>/grauwolf-catalog:latest`. It has one entry per package
+the packages: by default `<registry>/ahornblatt-catalog:latest`. It has one entry per package
 version with the reference (pinned by digest), the description, the tools with their arguments,
-module sizes and limits, build date, source and revision, licence, authors, the grauwolf and rustc
+module sizes and limits, build date, source and revision, licence, authors, the ahornblatt and rustc
 versions, and the package's signatures.
 
 ### Which catalog
 
 Every catalog command takes `--catalog`: either a registry (`registry.example.com`, meaning
-`registry.example.com/grauwolf-catalog:latest`) or a full reference
+`registry.example.com/ahornblatt-catalog:latest`) or a full reference
 (`registry.example.com/team/tools-index:latest`). Without it, the environment variable
-`GRAUWOLF_TOOLS_CATALOG` decides; `catalog add` and `push` fall back to the catalog of the
+`AHORNBLATT_TOOLS_CATALOG` decides; `catalog add` and `push` fall back to the catalog of the
 package's own registry. Set the variable once and the commands below need no option:
 
 ```sh
-export GRAUWOLF_TOOLS_CATALOG=registry.example.com
+export AHORNBLATT_TOOLS_CATALOG=registry.example.com
 ```
 
-Credentials are the ones of all registry commands (`GRAUWOLF_REGISTRY_AUTH` or the Docker
+Credentials are the ones of all registry commands (`AHORNBLATT_REGISTRY_AUTH` or the Docker
 configuration). Reading needs read access, writing needs push rights to the catalog repository –
 the registry's own permissions decide who may change the catalog.
 
 ### Finding tools: `catalog list`, `search`, `show`
 
 ```sh
-grauwolf-tools catalog list
+ahornblatt-tools catalog list
 ```
 
 ```text
-catalog registry.example.com/grauwolf-catalog:latest (updated 2026-11-16T10:02:11Z, 3 entries)
+catalog registry.example.com/ahornblatt-catalog:latest (updated 2026-11-16T10:02:11Z, 3 entries)
 index: signed by SHA256:Jx3k…: valid
 NAME        VERSION  TOOLS  DESCRIPTION                  POLICY
 math        1.0.0    2      Arithmetic for agents        allowed
@@ -146,8 +146,8 @@ contain the text (ignoring case). `catalog show <name>` shows the newest version
 `--version 1.1.0` another one:
 
 ```sh
-grauwolf-tools catalog search words
-grauwolf-tools catalog show text-tools
+ahornblatt-tools catalog search words
+ahornblatt-tools catalog show text-tools
 ```
 
 ```text
@@ -160,7 +160,7 @@ revision: 4b1e9c…
 license: Apache-2.0
 authors: Ada Lovelace <ada@example.com>
 abi: 1
-built with: grauwolf 0.1.0
+built with: ahornblatt 0.1.0
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 versions: 1.1.0, 1.2.0
 signature: signed by SHA256:Jx3k…
@@ -187,9 +187,9 @@ To use a package, copy its reference into the spec and lock it as in
 
 ### Your policy decides, every time you read
 
-The **POLICY** column is not stored in the catalog. Each time you read it, grauwolf applies *your*
-tool policy (`[tool_packages]` of a `grauwolf.toml` in the working directory, or the file named by
-`GRAUWOLF_TOOL_POLICY`; see [chapter 3](03-tools.md#trust-the-tool-policy-and-signatures)) to each
+The **POLICY** column is not stored in the catalog. Each time you read it, ahornblatt applies *your*
+tool policy (`[tool_packages]` of a `ahornblatt.toml` in the working directory, or the file named by
+`AHORNBLATT_TOOL_POLICY`; see [chapter 3](03-tools.md#trust-the-tool-policy-and-signatures)) to each
 entry: `allowed_registries`, and with `require_signatures` a signature of one of your `oci_keys`.
 The entry stores the package's signatures themselves, so your keys check them – not the keys of
 whoever wrote the entry. The same package can be "allowed" for one team and "refused" for another.
@@ -207,25 +207,25 @@ keys is refused as a whole.
 `push` adds the pushed version to the catalog by default:
 
 ```sh
-grauwolf-tools push dist registry.example.com/team/text-tools:1.2.0 --sign-key signing.key
+ahornblatt-tools push dist registry.example.com/team/text-tools:1.2.0 --sign-key signing.key
 ```
 
 ```text
 registry.example.com/team/text-tools:1.2.0@sha256:5f0c…
 signed
-catalog registry.example.com/grauwolf-catalog:latest: added text-tools@1.2.0
+catalog registry.example.com/ahornblatt-catalog:latest: added text-tools@1.2.0
 ```
 
 With `--sign-key`, the key signs the package **and** the updated index. `--catalog` names another
 catalog, `--no-catalog` skips it. If the package was pushed but the catalog could not be updated
-(no push rights to `grauwolf-catalog`, for example), the command says so and exits with 1; add it
+(no push rights to `ahornblatt-catalog`, for example), the command says so and exits with 1; add it
 later with `catalog add`.
 
 ```sh
-grauwolf-tools catalog add registry.example.com/team/math:1.0.0      # add or refresh one entry
-grauwolf-tools catalog remove text-tools@1.1.0                        # drop one version
-grauwolf-tools catalog sync                                           # rebuild from the registry
-grauwolf-tools catalog sync --repository team/math --repository team/text-tools
+ahornblatt-tools catalog add registry.example.com/team/math:1.0.0      # add or refresh one entry
+ahornblatt-tools catalog remove text-tools@1.1.0                        # drop one version
+ahornblatt-tools catalog sync                                           # rebuild from the registry
+ahornblatt-tools catalog sync --repository team/math --repository team/text-tools
 ```
 
 `catalog add` reads the package's manifest, metadata and signatures from the registry; adding the
@@ -244,36 +244,36 @@ always rebuilt this way.
 an unsigned index – so if you sign, sign every write.
 
 **Several writers at once.** Two pipelines that push at the same moment both update the index.
-grauwolf reads the index with its digest, makes its change and writes it back on the condition that
+ahornblatt reads the index with its digest, makes its change and writes it back on the condition that
 the digest is still the same. If another writer was faster, it reads again and applies its change
 again – up to five times, then it gives up with "the catalog … kept changing" and you simply run
-the command again. Many registries (the CNCF distribution `registry:2` among them) ignore the condition. grauwolf
+the command again. Many registries (the CNCF distribution `registry:2` among them) ignore the condition. ahornblatt
 notices that on the first write and prints `note: <registry> ignores conditional writes; concurrent
 catalog writers are checked after the fact`. Then it waits a short random time (0.3 to 1 s; set
-`GRAUWOLF_TOOLS_CATALOG_SETTLE_MS` to a fixed number of milliseconds), reads the index again and
+`AHORNBLATT_TOOLS_CATALOG_SETTLE_MS` to a fixed number of milliseconds), reads the index again and
 checks that *its own change* is in it: the entry with its digest after `add` and `sync`, no entry
 after `remove`. If another writer overwrote it in the meantime, it repeats the round. The check
 is not airtight: a writer that overwrites the index after the check, and only then, still loses
 your entry unnoticed. On such registries let only one writer work at a time (for example one CI
 job for all pushes) and repair a lost entry with `catalog sync`.
 
-## A repository for your tools: `grauwolf-tools new`
+## A repository for your tools: `ahornblatt-tools new`
 
 `new` scaffolds a package folder that validates, packs and tests as it is:
 
 ```sh
-grauwolf-tools new text-tools --tool count_words
+ahornblatt-tools new text-tools --tool count_words
 ```
 
 ```text
 text-tools/
-  grauwolf-tools.json                  name, version, description, license, authors; the tool
+  ahornblatt-tools.json                  name, version, description, license, authors; the tool
                                        count_words with arguments, limits and capabilities
   src/count_words.rs                   the code body of the example tool
   tests/count_words.rs                 tests of the code body (`cargo test`)
-  Cargo.toml, tests/support/           only for `cargo test`; grauwolf ignores them
+  Cargo.toml, tests/support/           only for `cargo test`; ahornblatt ignores them
   README.md                            build, validate, test, pack, push and catalog steps
-  .github/workflows/grauwolf-tools.yml CI: validate, test, pack; on a tag v* sign and push
+  .github/workflows/ahornblatt-tools.yml CI: validate, test, pack; on a tag v* sign and push
   .gitignore
 ```
 
@@ -282,7 +282,7 @@ sentence" and its code upper-cases an `input` argument; replace both with your o
 `--tool` it is called `hello`; `--dir` writes somewhere else than
 `./<name>`. The folder must not exist yet or must be empty.
 
-The test runs the code body as a plain Rust function, the way grauwolf embeds it, so you can test
+The test runs the code body as a plain Rust function, the way ahornblatt embeds it, so you can test
 your tools with `cargo test` without building WASM:
 
 ```rust
@@ -293,16 +293,16 @@ fn count_words(args: Value) -> Result<String, String> {
 
 ### The CI workflow
 
-`.github/workflows/grauwolf-tools.yml` runs in the image `ghcr.io/agentsw0rk/grauwolf-tools`, which
+`.github/workflows/ahornblatt-tools.yml` runs in the image `ghcr.io/agentsw0rk/ahornblatt-tools`, which
 contains the Rust toolchain with the WASM target – CI needs no Rust setup. On every push and pull
 request it validates, tests and packs (with `SOURCE_DATE_EPOCH` set to the commit time). On a tag
-`v<version>` – the version must match `grauwolf-tools.json` – it also pushes the package, signs it
+`v<version>` – the version must match `ahornblatt-tools.json` – it also pushes the package, signs it
 and so adds it to the catalog. Configure in the repository settings:
 
 | Setting | Kind | Content |
 |---|---|---|
-| `GRAUWOLF_REGISTRY_AUTH` | secret | `{"registry.example.com": "user:token"}`, a token with push rights to the package repository and to `grauwolf-catalog` |
-| `GRAUWOLF_TOOLS_SIGNING_KEY` | secret | the content of the private key from `grauwolf-tools keygen signing` |
+| `AHORNBLATT_REGISTRY_AUTH` | secret | `{"registry.example.com": "user:token"}`, a token with push rights to the package repository and to `ahornblatt-catalog` |
+| `AHORNBLATT_TOOLS_SIGNING_KEY` | secret | the content of the private key from `ahornblatt-tools keygen signing` |
 | `TOOLS_REGISTRY` | variable | the registry, e.g. `registry.example.com` |
 | `TOOLS_REPOSITORY` | variable | optional; default `<owner>/<name>` |
 
@@ -311,13 +311,13 @@ Give the public key (`signing.pub`) to the people who use your tools: they list 
 
 ## Key points
 
-- `grauwolf-tools.json` can describe a package (`description`, `license`, `authors`, `source`) and
+- `ahornblatt-tools.json` can describe a package (`description`, `license`, `authors`, `source`) and
   ask for stricter sandbox `limits` per tool; `pack` records this as OCI annotations, with the
   build date (`SOURCE_DATE_EPOCH`) and the git revision.
-- The catalog is an index in the registry, `<registry>/grauwolf-catalog:latest` by default
-  (`--catalog`, `GRAUWOLF_TOOLS_CATALOG`). `push` keeps it current; `catalog sync` rebuilds it.
+- The catalog is an index in the registry, `<registry>/ahornblatt-catalog:latest` by default
+  (`--catalog`, `AHORNBLATT_TOOLS_CATALOG`). `push` keeps it current; `catalog sync` rebuilds it.
 - `catalog list|search|show` judge every entry with *your* tool policy at the moment you read; a
   signed index is checked against your keys.
-- Specs keep naming packages by reference, and `grauwolf.lock` keeps pinning their digests.
-- `grauwolf-tools new` gives a tool repository with tests and a CI workflow that publishes into the
+- Specs keep naming packages by reference, and `ahornblatt.lock` keeps pinning their digests.
+- `ahornblatt-tools new` gives a tool repository with tests and a CI workflow that publishes into the
   catalog.
