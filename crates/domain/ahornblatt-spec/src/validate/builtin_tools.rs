@@ -81,8 +81,7 @@ pub(super) fn check_atlassian_git(
             );
         }
         for (index, host) in fetch.allowed_hosts.iter().enumerate() {
-            let body = host.strip_prefix("*.").unwrap_or(host);
-            if body.is_empty() || body.contains(['/', ':', ' ', '@', '*']) && !body.contains("::") {
+            if is_invalid_host(host) {
                 push(
                     &format!("/builtin_tools/fetch/allowed_hosts/{index}"),
                     ValidationErrorKind::InvalidAllowedHost { host: host.clone() },
@@ -114,6 +113,12 @@ pub(super) fn check_atlassian_git(
     }
 }
 
+/// Whether `host` is not a host name, an IP address or `*.domain` (no scheme, path or port).
+pub(super) fn is_invalid_host(host: &str) -> bool {
+    let body = host.strip_prefix("*.").unwrap_or(host);
+    body.is_empty() || body.contains(['/', ':', ' ', '@', '*']) && !body.contains("::")
+}
+
 /// Whether two host patterns (exact or `*.domain`) can match the same host.
 fn patterns_overlap(a: &str, b: &str) -> bool {
     let (a, b) = (a.trim().to_ascii_lowercase(), b.trim().to_ascii_lowercase());
@@ -128,7 +133,7 @@ fn patterns_overlap(a: &str, b: &str) -> bool {
 }
 
 /// Whether `name` is an HTTP header name (a token, RFC 9110).
-fn is_header_name(name: &str) -> bool {
+pub(super) fn is_header_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()

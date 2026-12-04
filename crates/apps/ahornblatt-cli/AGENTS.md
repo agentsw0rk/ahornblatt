@@ -10,7 +10,7 @@ Skills (ADR-0103): `spec validate` also checks the local `skills` directories (`
 
 Egress (ADR-0110 stage 6): `spec egress <file> [--format text|json] [--otel]` (`commands/spec/egress.rs`) prints `ahornblatt_egress::derive_tree` of the agent tree (with the `ahornblatt.toml` next to the spec for OpenBao); `spec generate --dockerfile` writes the same as JSON to `app/egress.json` (all phases). Test `tests/egress.rs`.
 
-Warnings: `spec validate` prints `AgentSpec::warnings()` of every valid file as `warning: <file>:<pointer>: <message>` on stderr (exit code unchanged); `load_spec` (run/chat/serve/mcp/build/generate/create/resume) prints them once to stderr.
+Network policy (ADR-0135): `spec validate` also checks the network grants of every node against the tool policy (`AgentTree::network_policy_violations`, `ahornblatt.toml` next to the spec or `AHORNBLATT_TOOL_POLICY`) and fails with `<file>:/tools/<i>/network/…: <text>` per violation; tests in `tests/commands.rs`. Warnings: `spec validate` prints `AgentSpec::warnings()` of every valid file as `warning: <file>:<pointer>: <message>` on stderr (exit code unchanged); `load_spec` (run/chat/serve/mcp/build/generate/create/resume) prints them once to stderr.
 
 ## Structure
 Library (`ahornblatt_cli`) plus the thin binary `ahornblatt` (`src/main.rs`: `dispatch(Cli::parse(), &Io::stdio())`) and its short alias `ab` (`src/bin/ab.rs`, the same body; ADR-0139). ADR-0108 stage 2a.

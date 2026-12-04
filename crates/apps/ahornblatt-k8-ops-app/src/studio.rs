@@ -276,7 +276,7 @@ async fn deploy(
     }
     io.line("next:");
     io.line(&format!(
-        "  - tokens: ahornblatt-k8-ops studio secret set github-token --namespace {namespace} (also github-login, registry-server, registry-username, registry-token, openbao-token)"
+        "  - tokens: ahornblatt-k8-ops studio secret set github-token --namespace {namespace} (also github-login, optional: git user, x-access-token without it; registry-server, registry-username, registry-token, openbao-token)"
     ));
     io.line(&format!(
         "  - access: the tunnel is yours: point it at http://{}.{namespace}.svc:80 (only {} may reach the Service)",

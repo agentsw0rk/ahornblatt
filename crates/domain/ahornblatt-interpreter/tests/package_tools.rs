@@ -31,6 +31,8 @@ fn package_tool() -> ResolvedTool {
             hash: "test".into(),
         },
         limits: Default::default(),
+        network: None,
+        warnings: Vec::new(),
     }
 }
 

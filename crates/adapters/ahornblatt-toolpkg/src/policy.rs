@@ -113,7 +113,7 @@ impl Policy {
 }
 
 /// The PEM blocks (`-----BEGIN … -----END …-----`) of `text`, each with its markers.
-fn pem_blocks(text: &str) -> Vec<String> {
+pub fn pem_blocks(text: &str) -> Vec<String> {
     let mut blocks = Vec::new();
     let mut current: Option<String> = None;
     for line in text.lines() {

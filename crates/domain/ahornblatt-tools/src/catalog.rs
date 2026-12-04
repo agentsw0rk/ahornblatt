@@ -94,6 +94,9 @@ pub struct CatalogTool {
     /// What the tool needs from the host (empty under tool ABI v1).
     #[serde(default)]
     pub capabilities: Vec<serde_json::Value>,
+    /// The network access the tool declares (ADR-0135); absent when it declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<crate::NetworkDeclaration>,
 }
 
 /// The signature block of an entry: a fact about the registry when the entry was written. Whether

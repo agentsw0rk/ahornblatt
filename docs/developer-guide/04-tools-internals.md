@@ -363,8 +363,9 @@ A minimal module following ABI v1, written directly as WAT (the WASM text format
 
 `ahornblatt-sandbox` implements `ToolRuntime` with wasmtime:
 
-- `instantiate` compiles the module and **rejects every module with imports**
-  (`tool '…' imports … – tool ABI v1 allows no imports (ADR-0029)`).
+- `instantiate` compiles the module and rejects every import except the one of tool ABI v2
+  (`ahornblatt::http_request`, see 4.6a): `tool 'x' imports env::foo – a tool may import only
+  ahornblatt::http_request (tool ABI v2, ADR-0135)`.
 - Every call runs in a **fresh instance**; nothing is kept between calls.
 - **Limits** (`Limits { fuel, max_memory_bytes }`): default 100,000,000 fuel (compute budget) and
   64 MiB of memory. When the fuel is used up, the tool reports `the tool's compute budget is
@@ -393,9 +394,85 @@ tools with `instantiate_limited` and `ResolvedTool.limits`; the generator emits
 `runtime.instantiate_limited(…, &ahornblatt_tools::ToolLimits { … })` for package tools that have
 limits (`generate_lib_limited`) and leaves the rest of the generated code as it was.
 
-Note: the sandbox runs the call synchronously; the future is already complete when it
-is returned. `ahornblatt-sandbox` has its own `rust-version` 1.97 because wasmtime requires it
+Note: a v1 module runs the call synchronously; the future is already complete when it
+is returned (a v2 module is asynchronous, see below). `ahornblatt-sandbox` has its own `rust-version` 1.97 because wasmtime requires it
 (the rest of the workspace stays at 1.85).
+
+## 4.6a Tool ABI v2: `ahornblatt::http_request` (ADR-0135)
+
+ABI v2 is v1 plus one import, `ahornblatt::http_request(ptr: i32, len: i32) -> i64`, and exists so
+a tool can call web services **without** getting a socket, TLS or a secret. The sandbox decides by
+the imports of the module: none → v1; exactly this import with the type `(i32, i32) -> i64` → v2;
+anything else, or v2 without a grant → refused at load (`SandboxRuntime::with_network(limits,
+http, grants_by_tool_name)`, `with_fallback_grant` for self-made and `tools_dir` tools;
+`SandboxRuntime::new()` has no network).
+
+**Protocol.** The guest writes a request JSON into its own memory and passes pointer and length:
+
+```json
+{ "method": "POST", "url": "https://api.example.com/v2/x", "headers": [["Accept", "application/json"]], "body": "text" }
+```
+
+The host reads it (out of bounds = trap; above 2 MiB = `err` without reading), runs the request and
+calls the guest's own `gw_alloc` **from inside the host function** to put the answer into guest
+memory, packed like `gw_call` (`ptr << 32 | len`): `{"ok":{"status","headers","body","base64","truncated"}}`
+or `{"err":"…"}`. Every refusal, transport error and timeout is an `err` the tool can handle,
+never a trap; traps only for a broken protocol.
+
+**Async only for v2.** wasmtime's `async` feature runs a v2 call on a fiber (`func_wrap_async`,
+`instantiate_async`, `call_async`; an `InstancePre` is built once at load), so an executor thread
+is free while a request is in flight and dropping the `call_json` future cancels the request. A v1
+module keeps the synchronous path on the **same engine** (the spike that decided this: both work on
+one engine in wasmtime 50, no second engine is needed).
+
+**Limits.** Per call: at most `MAX_REQUESTS_PER_CALL` = 32 requests; each request gets
+`min(grant.request_timeout, time left of the call)`, and with no time left it is not sent; a v2 tool
+without its own time limit gets 120 s (`DEFAULT_V2_TIME`). Fuel keeps counting guest work only.
+
+**Masking.** The grant's `Masker` (`NetworkGrant::masker()`: header values, their part after the
+scheme word, extra secrets such as the raw parts of `${basic:…}`; secrets under 4 characters are
+ignored) replaces secrets with `***` in the answer handed to the guest, in every `err` and in the
+tool's final output and error.
+
+**Layers.** The pure types live in `ahornblatt-tools`: `NetworkGrant`, `GuestHttpRequest`,
+`GuestHttpResponse`, `Masker`, the port `ToolHttp` and `ToolPolicy::check_network`. The sandbox
+knows only the port. `ahornblatt-http-guard` is the adapter: `Guard` (scheme rules, allow list,
+resolve and pin, methods, per-hop headers, body cap, one timeout, manual redirects with a recheck of
+every hop, https to http refused, a `HopHook` for what only `fetch` has) and `GuardedToolHttp`,
+which turns a grant into a `GuardConfig`. `fetch` is the same guard plus its workload identity.
+The host's `tool_network` resolves grants (header values from the environment) and builds the
+runtime; the loader and `ProvisionedAgent::tool_runtime()` both use it, so interpreter and
+generated code behave the same (equivalence test `generated_apps_run_tools_with_a_network_grant_like_the_interpreter`).
+
+**The guest side.** `ahornblatt-toolbuild` appends `HTTP_GLUE` to the guest source of **tools** (not
+of code pieces): `HttpRequest` (`get`/`post`/…, `header`, `body`, `json`, `send`) and `HttpResponse`.
+The linker drops the import for a tool that never calls `send`, so such a tool remains a v1
+module. The template version is `abi-v2.0`.
+
+**Packages (stage 2).** A package tool declares what it needs and the spec grants it:
+
+- `PackageTool.network: Option<NetworkDeclaration>` (`ahornblatt-tools`, `declaration.rs`: `hosts`,
+  `credentials`, `methods`, `insecure_http`, `headers` as a template). It needs `"abi": 2`
+  (`TOOL_ABI_NETWORK`; `from_source_json` derives 2 when a tool declares one; v1 manifests parse as
+  before) and is validated by `NetworkDeclaration::problem()`. The manifest is the config blob, so the
+  OCI manifest digest – what a cosign signature covers – changes with the declaration; the same JSON is
+  also the annotation `vnd.ahornblatt.tools.network` (`NETWORK_ANNOTATION`).
+- `imports_http_request(bytes)` (a pure parser of the import section) lets `pack_sources` and the studio
+  build refuse a module that imports the function without a declaration, and `Package::network_warnings`
+  warn about a declaration the module does not use.
+- `tools_of` (toolpkg `resolve.rs`) joins declaration and grant: `NetworkDeclaration::narrow` cuts the
+  grant of `tool_packages[i].network.<tool>` down to the declaration (a wildcard grant over a declared exact
+  host becomes that host; methods and `insecure_http` are intersected; limits stay) and fills
+  `ResolvedTool.network` and `ResolvedTool.warnings`. No grant, no declared host left, or declared
+  credentials that no header uses are errors with a message that names hosts and credentials. A module
+  that imports `http_request` without a declaration is refused as well.
+- The host (`tool_network::grants/runtime_for(spec, package_tools, env)`) resolves `ResolvedTool.network`
+  under the tool's name; the generator copies it into the tool spec of the derived spec, so generated
+  code is generated like a spec tool with a grant. The policy bound, `spec egress` and
+  `external_variables()` read the spec's own grants (`/tool_packages/<i>/network/<tool>`).
+- `Lockfile` entries carry the declarations (`LockedPackage.network`, `LockedGit.network`);
+  `network_changes(old, new)` and `lock_tree_with_changes` give the lines that `tools lock` and the agent
+  tree print as `note: …`.
 
 ## 4.7 Tools from outside
 

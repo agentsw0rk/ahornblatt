@@ -139,9 +139,46 @@ pub fn load_allowed_signers(path: &Path) -> Result<AllowedSigners, String> {
 }
 
 /// The isolated tool build (ADR-0030) as the module builder of tool packages built from sources.
-struct Builds(ToolBuilder);
+pub struct Builds(pub ToolBuilder);
 
 impl ModuleBuilder for Builds {
+    fn build_diagnosed(&self, tool: &ToolSpec) -> Result<Vec<u8>, Vec<crate::ToolDiagnostic>> {
+        use ahornblatt_toolbuild::BuildError;
+        self.0
+            .build(tool)
+            .map(|artifact| artifact.bytes)
+            .map_err(|error| match error {
+                BuildError::Compile {
+                    diagnostics,
+                    output,
+                    ..
+                } => {
+                    let mut found: Vec<_> = diagnostics
+                        .into_iter()
+                        .filter(|d| d.level == "error")
+                        .map(|d| crate::ToolDiagnostic {
+                            message: d.message,
+                            line: d.line,
+                            column: d.column,
+                        })
+                        .collect();
+                    if found.is_empty() {
+                        found.push(crate::ToolDiagnostic {
+                            message: output.trim().to_owned(),
+                            line: None,
+                            column: None,
+                        });
+                    }
+                    found
+                }
+                other => vec![crate::ToolDiagnostic {
+                    message: other.to_string(),
+                    line: None,
+                    column: None,
+                }],
+            })
+    }
+
     fn prepare(&self) -> Result<(), String> {
         self.0.prepare().map_err(|error| error.to_string())
     }
@@ -189,10 +226,31 @@ pub fn generate_key(name: &Path) -> Result<(PathBuf, PathBuf, String), String> {
     for parent in [private.parent(), public.parent()].into_iter().flatten() {
         create_private_dir(parent)?;
     }
+    let pair = generate_key_pair();
+    write_new(&private, pair.private_pem.as_bytes(), true)?;
+    write_new(&public, pair.public_pem.as_bytes(), false)?;
+    Ok((private, public, pair.fingerprint))
+}
+
+/// A new signing key pair in memory (what [`generate_key`] writes to files): the studio stores
+/// it in OpenBao instead.
+pub struct KeyPair {
+    /// PKCS#8 PEM, unencrypted: secret.
+    pub private_pem: String,
+    /// SPKI PEM, what the policy lists under `oci_keys`.
+    pub public_pem: String,
+    /// `SHA256:<base64>` of the public key.
+    pub fingerprint: String,
+}
+
+/// Makes a new key pair; nothing is written.
+pub fn generate_key_pair() -> KeyPair {
     let key = SigningKey::generate();
-    write_new(&private, key.to_pem().as_bytes(), true)?;
-    write_new(&public, key.public_key().to_pem().as_bytes(), false)?;
-    Ok((private, public, key.public_key().fingerprint()))
+    KeyPair {
+        private_pem: key.to_pem(),
+        public_pem: key.public_key().to_pem(),
+        fingerprint: key.public_key().fingerprint(),
+    }
 }
 
 /// Creates a missing folder (and its missing parents); new folders are private (0700).
@@ -304,6 +362,30 @@ pub async fn push_package_signed_with(
 pub fn pack_folder(dir: &Path, builder: &ToolBuilder) -> Result<PackedPackage, String> {
     let created = BuildInfo::created_from(std::env::var("SOURCE_DATE_EPOCH").ok().as_deref())?;
     pack_folder_built_at(dir, builder, created)
+}
+
+/// Packs the folder `dir` with any module builder and the build facts `info` (the caller says
+/// which checkout the package belongs to: the studio's package lies in the workspace, its git
+/// checkout is the project repository's clone).
+pub fn pack_folder_with(
+    dir: &Path,
+    builder: &dyn ModuleBuilder,
+    info: &BuildInfo,
+) -> Result<PackedPackage, String> {
+    let file = |relative: &str| dir.join(relative);
+    let mut read = |relative: &str| {
+        std::fs::read(file(relative))
+            .map_err(|error| format!("{}: {error}", file(relative).display()))
+    };
+    let manifest = read(MANIFEST_FILE)?;
+    let packed = pack_sources(
+        manifest,
+        &mut read,
+        &|relative| file(relative).display().to_string(),
+        builder,
+    )?;
+    let package = packed.package().map_err(|error| error.to_string())?;
+    Ok(packed.with_annotations(crate::package_annotations(&package.manifest, info)))
 }
 
 /// Like [`pack_folder`] with the build date `created` (seconds since 1970) instead of

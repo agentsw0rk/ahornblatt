@@ -1,0 +1,19 @@
+[package]
+name = "ahornblatt-http-guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ahornblatt-tools.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }
+
+[dev-dependencies]
+ahornblatt-spiffe = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt", "io-util", "net"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+wiremock.workspace = true

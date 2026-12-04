@@ -14,6 +14,10 @@ Node `for_each` (ADR-0101): `graph_function` builds `ahornblatt_agents::for_each
 `generate_lib_limited(spec, limits)` (ADR-0124): `generate_crate_with` passes the limits of package tools that ask for some; those tools are loaded with `runtime.instantiate_limited(…, &ahornblatt_tools::ToolLimits { … })` in the generated `tools()`, all others as before (`generate_lib` = no limits, unchanged output).
 
 
+Network grants (ADR-0135): a spec whose tools have `network` is generated with `pub fn tools_in(runtime: &SandboxRuntime, [external])` (the body of `tools`; `tools([external])` stays as a wrapper in a closed sandbox), an entry point `run_with_runtime(.., tool_runtime: SandboxRuntime, ..)` between `run_with_decider` and `run_observed` (the plain entry points pass `SandboxRuntime::new()?`), `run_handled` takes `tool_runtime` and calls `tools_in(&tool_runtime, ..)`, `run_with_options` passes `provisioned.tool_runtime()?` (`ProvisionedAgent::tool_runtime`, built once from the grants and the provisioning environment, so OpenBao-backed header variables work in services), and the manifest enables the facade feature `tool-network`. Specs without grants generate exactly as before (all other snapshots unchanged); snapshot `network_tool_lib`; slow equivalence test `generated_apps_run_tools_with_a_network_grant_like_the_interpreter` (`examples/specs/http_tool.json`: a tool with a grant for 127.0.0.1 and a header `${EQUIV_TOKEN}`, mocked Ollama and service; the generated app and the loader give the same output and the same events, and the token is in no event). Dependencies are unchanged.
+
+Package tools with a network grant (ADR-0135 stage 2): `with_package_tools` copies `ResolvedTool.network` into the tool spec, so the generated crate is generated like a spec tool with a grant (`tool-network`).
+
 ## Purpose
 Generates a Rust crate from an AgentSpec (`Cargo.toml`, `src/lib.rs`, tool artifacts under `tools/`).
 

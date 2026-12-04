@@ -132,6 +132,7 @@ async fn a_tag_resolves_to_its_commit_and_the_other_lock_sections_stay() {
         LockedGit {
             commit: "4e1a9c2".repeat(5) + "abcde",
             modules: BTreeMap::new(),
+            network: BTreeMap::new(),
         },
     );
     before.save(&lock).unwrap();

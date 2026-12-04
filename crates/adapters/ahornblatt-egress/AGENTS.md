@@ -12,6 +12,10 @@ One derivation for the CLI (`spec egress`, `spec generate --dockerfile`) and for
 
 - A `fetch.allowed_hosts` entry inside the cluster (`target::is_cluster_host`: `<svc>.<ns>.svc[...]`, `*.<ns>.svc`) has `port: None` and `any_port: true` (the spec does not name a port; the Service decides, `target` prints `:*`); an external one keeps 443, and 80 with `allow_http`. Other kinds carry explicit ports or their scheme's default.
 
+- Network grants (ADR-0135): every `tools[].network` / `self_tools.network` host is listed with `https`/443 (purpose `tool <name> (network)` / `self-made tools (network)`, pointer `…/allowed_hosts/<j>`), a cluster host with any port; each `insecure_http` entry as `http` with its port, else 80 (cluster host: any port), pointer `…/insecure_http/<j>`. `app/egress.json` and `agent deploy --egress` follow automatically.
+
+- Package tool grants (ADR-0135 stage 2): `tool_packages[].network.<tool>` hosts are listed like tool grants (purpose `package tool <name> (network)`, pointer `/tool_packages/<i>/network/<tool>/allowed_hosts/<j>`); the grant of the spec, which may be wider than the package's declaration.
+
 ## Features / ADRs
 ADR-0110 (addendum B, stage 6), ADR-0115
 

@@ -15,6 +15,7 @@ fn names_the_missing_program_when_the_toolchain_is_not_installed() {
         description: "Does nothing".into(),
         args: json!({ "type": "object" }),
         code: "Ok(String::new())".into(),
+        network: None,
     };
 
     let error = builder.build(&tool).unwrap_err();

@@ -4,7 +4,7 @@
 
 pub use ahornblatt_agent_tree::{
     APP_TOOL_CACHE, AgentNode, AgentTree, Child, ReadErrors, ReadOptions, Resolution,
-    ResolveOptions, ResolvedSkill,
+    ResolveOptions, ResolvedSkill, check_network_policy, load_network_policy,
 };
 
 /// The read options of the host: every check, with the providers of [`crate::providers::BUILTIN`].

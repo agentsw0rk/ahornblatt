@@ -337,8 +337,8 @@ Der Dienst hört auf Port 8080 (`ENV SERVER_PORT=8080`, `EXPOSE 8080`) und wird 
 `docker/agent.Dockerfile` kompiliert bei jedem Build alle Abhängigkeiten und braucht crates.io. Für eine Plattform, die viele Agenten baut (etwa mit kaniko, mit Zeitlimit und ohne Netz außer der Registry), gibt es das **Builder-Image** `ghcr.io/agentsw0rk/ahornblatt-builder:<version>`:
 
 ```bash
-docker build -f docker/builder.Dockerfile --build-arg AHORNBLATT_VERSION=0.2.0 \
-  -t ahornblatt-builder:0.2.0 .
+docker build -f docker/builder.Dockerfile --build-arg AHORNBLATT_VERSION=0.3.0 \
+  -t ahornblatt-builder:0.3.0 .
 ```
 
 Es enthält die Rust-Toolchain mit `wasm32-unknown-unknown`, das CLI `ahornblatt`, die ahornblatt-Quellen genau dieser Version in `/opt/ahornblatt/crates`, **alle Abhängigkeiten vendored** in `/opt/ahornblatt/vendor` (`$CARGO_HOME/config.toml` ersetzt crates.io durch sie und setzt `net.offline`) und ein **vorgebautes Zielverzeichnis** `/opt/ahornblatt/target`: Die Abhängigkeiten eines generierten Dienstes sind bereits kompiliert. Das Image ist groß (mehrere GiB) und wird einmal pro Knoten gezogen.
@@ -347,13 +347,13 @@ Ein Agent wird in zwei Schritten gebaut, keiner braucht ein Netzwerk:
 
 ```bash
 # 1. Crate und Dockerfile im Builder-Image erzeugen (Tool-Code wird hier kompiliert).
-docker run --rm -v "$PWD:/work" -w /work ahornblatt-builder:0.2.0 \
-  ahornblatt spec generate spec.json --dockerfile --out agent --builder-image ahornblatt-builder:0.2.0
+docker run --rm -v "$PWD:/work" -w /work ahornblatt-builder:0.3.0 \
+  ahornblatt spec generate spec.json --dockerfile --out agent --builder-image ahornblatt-builder:0.3.0
 # 2. Das Agenten-Image bauen; nur die Agenten-Crate wird kompiliert.
 docker build --network none agent
 ```
 
-`--dockerfile` ([Kapitel 11](11-code-erzeugen.md#ein-dockerfile-für-das-builder-image---dockerfile)) schreibt ein `Dockerfile`, das `FROM` das Builder-Image startet, mit `cargo build --release --offline --features service` baut und das Binary in ein Distroless-Laufzeit-Image kopiert (Debian slim mit `git` für Specs mit Git-Tools). Die Dateien, die die Spec zur Laufzeit liest, werden nach `app/` kopiert und werden zu `/app`. Ohne `--builder-image` lautet der Name `ghcr.io/agentsw0rk/ahornblatt-builder:<Version des CLI>`. Verwende daher ein CLI und ein Builder-Image derselben Version: Die vorgebauten Abhängigkeiten passen nur zu den ahornblatt-Quellen dieser Version. Das `Dockerfile` erzwingt das (der Builder setzt `AHORNBLATT_VERSION`; eine Abweichung lässt den ersten Build-Schritt mit einer Meldung scheitern, die beide Versionen nennt; `--allow-builder-mismatch` lässt die Sperre weg). Ein Tool, das den Build steuert, kann beide mit `ahornblatt version --json` lesen: `{"version": "0.2.0", "builder_image": "ghcr.io/agentsw0rk/ahornblatt-builder:0.2.0"}`. Halte das generierte Verzeichnis aus jedem anderen Build-Kontext heraus: Es enthält die Crate, das `Dockerfile` und `app/`.
+`--dockerfile` ([Kapitel 11](11-code-erzeugen.md#ein-dockerfile-für-das-builder-image---dockerfile)) schreibt ein `Dockerfile`, das `FROM` das Builder-Image startet, mit `cargo build --release --offline --features service` baut und das Binary in ein Distroless-Laufzeit-Image kopiert (Debian slim mit `git` für Specs mit Git-Tools). Die Dateien, die die Spec zur Laufzeit liest, werden nach `app/` kopiert und werden zu `/app`. Ohne `--builder-image` lautet der Name `ghcr.io/agentsw0rk/ahornblatt-builder:<Version des CLI>`. Verwende daher ein CLI und ein Builder-Image derselben Version: Die vorgebauten Abhängigkeiten passen nur zu den ahornblatt-Quellen dieser Version. Das `Dockerfile` erzwingt das (der Builder setzt `AHORNBLATT_VERSION`; eine Abweichung lässt den ersten Build-Schritt mit einer Meldung scheitern, die beide Versionen nennt; `--allow-builder-mismatch` lässt die Sperre weg). Ein Tool, das den Build steuert, kann beide mit `ahornblatt version --json` lesen: `{"version": "0.2.0", "builder_image": "ghcr.io/agentsw0rk/ahornblatt-builder:0.3.0"}`. Halte das generierte Verzeichnis aus jedem anderen Build-Kontext heraus: Es enthält die Crate, das `Dockerfile` und `app/`.
 
 ### Was der Workflow veröffentlicht
 

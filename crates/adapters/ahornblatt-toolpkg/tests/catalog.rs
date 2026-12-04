@@ -446,3 +446,148 @@ async fn a_registry_that_honours_conditions_needs_no_wait() {
 
     assert!(updated.written && !updated.ignores_conditions);
 }
+
+#[tokio::test]
+async fn a_sync_rebuilds_the_index_from_the_registry_and_counts_what_changed() {
+    let registry = TestRegistry::start().await;
+    registry.offer_catalog();
+    registry.push("acme/a", "1", &package("a", "1"));
+    registry.push("acme/b", "1", &package("b", "1"));
+    let client = RegistryClient::default();
+    let store = store(&client, catalog_reference(&registry.host()).unwrap());
+
+    let first = store.sync(&[], &[], false, &now, None).await.unwrap();
+
+    assert_eq!(
+        (first.added, first.updated, first.removed, first.entries),
+        (2, 0, 0, 2)
+    );
+    assert!(first.written.written);
+    assert_eq!(first.repositories, 2);
+    let names: Vec<_> = store
+        .read()
+        .await
+        .unwrap()
+        .index
+        .list()
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect();
+    assert_eq!(names, ["a", "b"]);
+
+    // Nothing moved: nothing is written.
+    let again = store.sync(&[], &[], false, &now, None).await.unwrap();
+    assert_eq!((again.added, again.updated, again.removed), (0, 0, 0));
+    assert!(!again.written.written);
+
+    // Reading only acme/b drops a, and a new version of b is added.
+    registry.push("acme/b", "2", &package("b", "2"));
+    let narrowed = store
+        .sync(&["acme/b".to_owned()], &[], false, &now, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        (narrowed.added, narrowed.updated, narrowed.removed),
+        (1, 0, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_sync_names_what_it_skipped_and_signs_the_index_when_given_a_key() {
+    let registry = TestRegistry::start().await;
+    registry.offer_catalog();
+    registry.push("acme/a", "1", &package("a", "1"));
+    let config = registry.add_blob(b"{}");
+    let image = json!({ "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": { "mediaType": "application/vnd.oci.image.config.v1+json", "digest": config, "size": 2 },
+        "layers": [] });
+    registry.push_raw_manifest("acme/app", "1", image.to_string().as_bytes());
+    let client = RegistryClient::default();
+    let store = store(&client, catalog_reference(&registry.host()).unwrap());
+    let key = SigningKey::generate();
+
+    let quiet = store.sync(&[], &[], false, &now, Some(&key)).await.unwrap();
+
+    assert_eq!((quiet.entries, quiet.other, quiet.failed), (1, 1, 0));
+    assert!(quiet.lines.is_empty(), "{:?}", quiet.lines);
+    let digest = quiet.written.digest.unwrap();
+    assert_eq!(
+        store.signature(&digest, &[key.public_key()]).await.unwrap(),
+        IndexSignature::Valid {
+            fingerprint: key.public_key().fingerprint()
+        }
+    );
+    let verbose = store.sync(&[], &[], true, &now, None).await.unwrap();
+    assert!(
+        verbose
+            .lines
+            .iter()
+            .any(|line| line.contains("acme/app:1: not a tool package")),
+        "{:?}",
+        verbose.lines
+    );
+}
+
+#[tokio::test]
+async fn a_version_is_removed_from_the_index_and_the_image_stays() {
+    let registry = TestRegistry::start().await;
+    registry.push("acme/a", "1", &package("a", "1"));
+    registry.push("acme/a", "2", &package("a", "2"));
+    let client = RegistryClient::default();
+    let store = store(&client, catalog_reference(&registry.host()).unwrap());
+    for tag in ["1", "2"] {
+        let e = entry(&registry, &format!("acme/a:{tag}")).await;
+        store
+            .update(&mut add(e.clone()), &holds(&e), &now, None)
+            .await
+            .unwrap();
+    }
+
+    let removed = store.remove("a", "1", &now, None).await.unwrap();
+
+    assert!(removed.found && removed.written.written);
+    let versions: Vec<_> = store
+        .read()
+        .await
+        .unwrap()
+        .index
+        .list()
+        .iter()
+        .map(|entry| entry.version.clone())
+        .collect();
+    assert_eq!(versions, ["2"]);
+    let gone = store.remove("a", "1", &now, None).await.unwrap();
+    assert!(!gone.found && !gone.written.written);
+    // The image is still in the registry.
+    entry(&registry, "acme/a:1").await;
+}
+
+#[tokio::test]
+async fn an_index_is_signed_again_and_a_missing_index_is_refused() {
+    let registry = TestRegistry::start().await;
+    registry.push("acme/a", "1", &package("a", "1"));
+    let client = RegistryClient::default();
+    let store = store(&client, catalog_reference(&registry.host()).unwrap());
+    let key = SigningKey::generate();
+    assert!(store.resign(&key).await.is_err(), "no index yet");
+    let a = entry(&registry, "acme/a:1").await;
+    let written = store
+        .update(&mut add(a.clone()), &holds(&a), &now, None)
+        .await
+        .unwrap();
+    let digest = written.digest.unwrap();
+    assert_eq!(
+        store.signature(&digest, &[key.public_key()]).await.unwrap(),
+        IndexSignature::Unsigned
+    );
+
+    let signed = store.resign(&key).await.unwrap();
+
+    assert_eq!(signed, digest, "the index itself is not rewritten");
+    assert_eq!(
+        store.signature(&digest, &[key.public_key()]).await.unwrap(),
+        IndexSignature::Valid {
+            fingerprint: key.public_key().fingerprint()
+        }
+    );
+}

@@ -5,6 +5,9 @@
 ## Purpose
 Test kit: `MockLlmClient`, the conformance suite for `LlmClient` (`conformance::check_llm_client`) and `TestDir`. **Goal:** MockTool, event recorder, test clock, conformance suite for `ToolRuntime`.
 
+## Scripts
+`TestDir::write_script(name, content)` / `write_script(path, content)` write an executable (`0o755`) script and return once it can be started: the helper starts it once (stdin closed, output discarded, `AHORNBLATT_SCRIPT_PROBE=1`) and retries while that fails with ETXTBSY, the sporadic "Text file busy" that appears when another test thread forks while the script's write descriptor is still open in the child. For `sh`/`bash` scripts a line after the shebang makes that probe exit at once, so a logging stub keeps no trace of it; a script of another interpreter really runs once. `set_mode(path, mode)` sets the mode of a directory or data file. Tests never set `0o7xx` by hand (`cargo xtask check-arch` rejects it, `xtask/src/rules.rs`).
+
 ## Features / ADRs
 E12 (F12.1–F12.7)
 

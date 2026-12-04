@@ -99,6 +99,37 @@ pub struct Updated {
     pub ignores_conditions: bool,
 }
 
+/// What a sync did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncOutcome {
+    /// Entries in the index now.
+    pub entries: usize,
+    /// Entries that were not in the index before.
+    pub added: usize,
+    /// Entries that were there and changed.
+    pub updated: usize,
+    /// Entries that were there and are gone from the registry (or not read).
+    pub removed: usize,
+    /// Repositories read.
+    pub repositories: usize,
+    /// Tags that hold no tool package (counted, named in `lines` only when verbose).
+    pub other: usize,
+    /// Tags that could not be read (always named in `lines`).
+    pub failed: usize,
+    /// The `skipped <ref>: <why>` lines.
+    pub lines: Vec<String>,
+    /// The write of the index.
+    pub written: Updated,
+}
+
+/// The result of removing a version from the index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removed {
+    /// The entry was in the index.
+    pub found: bool,
+    pub written: Updated,
+}
+
 /// The catalog at one reference.
 pub struct CatalogStore<'a> {
     client: &'a RegistryClient,
@@ -201,9 +232,9 @@ impl<'a> CatalogStore<'a> {
     /// read again, and when `present` does not hold the round is repeated.
     pub async fn update(
         &self,
-        change: &mut dyn FnMut(&mut CatalogIndex) -> Result<bool, String>,
-        present: &dyn Fn(&CatalogIndex) -> bool,
-        updated: &dyn Fn() -> String,
+        change: &mut (dyn FnMut(&mut CatalogIndex) -> Result<bool, String> + Send),
+        present: &(dyn Fn(&CatalogIndex) -> bool + Sync),
+        updated: &(dyn Fn() -> String + Sync),
         key: Option<&SigningKey>,
     ) -> Result<Updated, PackageFetchError> {
         let mut ignores = None;
@@ -285,6 +316,206 @@ impl<'a> CatalogStore<'a> {
                 catalog_name(&self.reference)
             ),
         })
+    }
+
+    /// Rebuilds the index from the registry: every tag of every repository (the given ones, else
+    /// the registry's `/v2/_catalog`) that holds a tool package becomes an entry; `sha256-*` tags
+    /// and other artifacts are skipped. `keys` name the signers recorded in the entries. With
+    /// `key` the written index is signed. Errors are plain messages.
+    pub async fn sync(
+        &self,
+        repositories: &[String],
+        keys: &[PublicKey],
+        verbose: bool,
+        updated: &(dyn Fn() -> String + Sync),
+        key: Option<&SigningKey>,
+    ) -> Result<SyncOutcome, String> {
+        let catalog = &self.reference;
+        let name = catalog_name(catalog);
+        let repositories = if repositories.is_empty() {
+            self.client
+                .repositories(&catalog.registry)
+                .await
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| {
+                    format!(
+                        "the registry {} does not list its repositories (`/v2/_catalog`); name them \
+                         with --repository",
+                        catalog.registry
+                    )
+                })?
+        } else {
+            repositories.to_vec()
+        };
+        let mut found = CatalogIndex::new(String::new());
+        let (mut other, mut failed, mut lines) = (0, 0, Vec::new());
+        for repository in &repositories {
+            if *repository == catalog.repository || *repository == CATALOG_REPOSITORY {
+                continue;
+            }
+            let at_repository = OciReference {
+                registry: catalog.registry.clone(),
+                repository: repository.clone(),
+                tag: None,
+                digest: None,
+            };
+            let tags = self
+                .client
+                .tags(&at_repository)
+                .await
+                .map_err(|error| format!("{repository}: {error}"))?;
+            for tag in tags {
+                // Cosign signatures and attachments live next to the packages.
+                if tag.starts_with("sha256-") {
+                    continue;
+                }
+                let reference = OciReference {
+                    tag: Some(tag.clone()),
+                    ..at_repository.clone()
+                };
+                let label = format!("{}/{repository}:{tag}", catalog.registry);
+                match other_than_tool_package(self.client, &reference).await {
+                    Ok(None) => {}
+                    Ok(Some(media_type)) => {
+                        if verbose {
+                            lines.push(format!(
+                                "skipped {label}: not a tool package ({media_type})"
+                            ));
+                        }
+                        other += 1;
+                        continue;
+                    }
+                    Err(error) => {
+                        lines.push(format!("skipped {label}: {error}"));
+                        failed += 1;
+                        continue;
+                    }
+                }
+                match catalog_entry(self.client, &reference, keys).await {
+                    Ok(entry) => {
+                        found.upsert(entry);
+                    }
+                    Err(error) => {
+                        lines.push(format!("skipped {label}: {error}"));
+                        failed += 1;
+                    }
+                }
+            }
+        }
+        let entries = found.entries.clone();
+        let (mut added, mut changed, mut removed) = (0, 0, 0);
+        let written = self
+            .update(
+                &mut |current: &mut CatalogIndex| {
+                    added = entries
+                        .keys()
+                        .filter(|key| !current.entries.contains_key(*key))
+                        .count();
+                    changed = entries
+                        .iter()
+                        .filter(|(key, entry)| {
+                            current.entries.get(*key).is_some_and(|old| old != *entry)
+                        })
+                        .count();
+                    removed = current
+                        .entries
+                        .keys()
+                        .filter(|key| !entries.contains_key(*key))
+                        .count();
+                    let differs = current.entries != entries;
+                    current.entries = entries.clone();
+                    Ok(differs)
+                },
+                &|current: &CatalogIndex| {
+                    entries
+                        .iter()
+                        .all(|(key, entry)| current.entries.get(key) == Some(entry))
+                },
+                updated,
+                key,
+            )
+            .await
+            .map_err(|error| format!("catalog {name}: {error}"))?;
+        Ok(SyncOutcome {
+            entries: entries.len(),
+            added,
+            updated: changed,
+            removed,
+            repositories: repositories.len(),
+            other,
+            failed,
+            lines,
+            written,
+        })
+    }
+
+    /// Takes the version out of the index (the image stays in the registry); with `key` the
+    /// written index is signed.
+    pub async fn remove(
+        &self,
+        name: &str,
+        version: &str,
+        updated: &(dyn Fn() -> String + Sync),
+        key: Option<&SigningKey>,
+    ) -> Result<Removed, PackageFetchError> {
+        let mut found = false;
+        let gone = ahornblatt_tools::catalog::entry_key(name, version);
+        let written = self
+            .update(
+                &mut |index: &mut CatalogIndex| {
+                    found |= index.remove(name, version).is_some();
+                    Ok(found)
+                },
+                &|index: &CatalogIndex| !index.entries.contains_key(&gone),
+                updated,
+                key,
+            )
+            .await?;
+        Ok(Removed { found, written })
+    }
+
+    /// Adds the package at `reference` (its entry as `catalog_entry` builds it) to the index, or
+    /// replaces the entry of that version; with `key` the written index is signed. Returns the
+    /// entry's key (`name@version`) and how the write went (`written` is false when the entry
+    /// was there already).
+    pub async fn add_package(
+        &self,
+        reference: &OciReference,
+        keys: &[PublicKey],
+        updated: &(dyn Fn() -> String + Sync),
+        key: Option<&SigningKey>,
+    ) -> Result<(String, Updated), PackageFetchError> {
+        let entry = catalog_entry(self.client, reference, keys).await?;
+        let key_name = entry.key();
+        let wanted = entry.clone();
+        let written = self
+            .update(
+                &mut |index: &mut CatalogIndex| Ok(index.upsert(entry.clone())),
+                &|index: &CatalogIndex| index.entries.get(&wanted.key()) == Some(&wanted),
+                updated,
+                key,
+            )
+            .await?;
+        Ok((key_name, written))
+    }
+
+    /// Signs the index as it is (it is not rewritten) and returns its digest.
+    pub async fn resign(&self, key: &SigningKey) -> Result<String, PackageFetchError> {
+        let read = self.read().await?;
+        let digest = read.digest.ok_or_else(|| {
+            PackageFetchError::Lock(format!(
+                "the catalog {} has no index yet: sync it first",
+                catalog_name(&self.reference)
+            ))
+        })?;
+        self.client
+            .push_signature(&self.reference, &digest, key)
+            .await
+            .map_err(|error| PackageFetchError::Registry {
+                registry: self.reference.registry.clone(),
+                reason: format!("signing the catalog failed: {error}"),
+            })?;
+        Ok(digest)
     }
 
     /// The signature of the index with manifest `digest`, checked against `keys`.
@@ -401,6 +632,7 @@ pub async fn catalog_entry(
             size: sizes.get(digest.as_str()).copied().unwrap_or(0),
             limits: tool.limits,
             capabilities: tool.capabilities.clone(),
+            network: tool.network.clone(),
         });
     }
     let annotation = |key: &str| layout.annotations.get(key).cloned();

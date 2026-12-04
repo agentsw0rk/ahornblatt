@@ -31,6 +31,15 @@ impl TestDir {
         &self.0
     }
 
+    /// Writes the executable script `name` below the directory (see [`crate::write_script`]: it can be
+    /// started when this returns, ETXTBSY included) and returns its path.
+    #[cfg(unix)]
+    pub fn write_script(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.0.join(name);
+        crate::write_script(&path, content);
+        path
+    }
+
     /// A path below the directory.
     pub fn join(&self, child: impl AsRef<Path>) -> PathBuf {
         self.0.join(child)

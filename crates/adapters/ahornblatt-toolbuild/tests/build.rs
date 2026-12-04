@@ -31,6 +31,7 @@ fn add_tool() -> ToolSpec {
             Ok((a + b).to_string())
         "#
         .into(),
+        network: None,
     }
 }
 

@@ -57,6 +57,8 @@ pub mod spiffe;
 #[cfg(feature = "systemone")]
 pub mod systemone;
 mod tool_files;
+#[cfg(feature = "sandbox")]
+pub mod tool_network;
 pub mod urls;
 pub use tool_files::spec_schema;
 #[cfg(feature = "sandbox")]

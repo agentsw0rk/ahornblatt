@@ -206,9 +206,6 @@ async fn run_helper(
 }
 
 fn call_helper(program: &str, path: &Path, server: &str) -> Result<Option<Credential>, String> {
-    // Tests write their helper scripts while other tests start helpers; see `tests::SPAWNING`.
-    #[cfg(test)]
-    let spawning = tests::SPAWNING.read().unwrap_or_else(|e| e.into_inner());
     let mut child = Command::new(path)
         .arg("get")
         .stdin(Stdio::piped())
@@ -216,8 +213,6 @@ fn call_helper(program: &str, path: &Path, server: &str) -> Result<Option<Creden
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| format!("credential helper {program} could not be started: {error}"))?;
-    #[cfg(test)]
-    drop(spawning);
     if let Some(mut stdin) = child.stdin.take() {
         // A helper that does not read its input is judged by its exit status.
         let _ = stdin.write_all(server.as_bytes());
@@ -271,15 +266,6 @@ mod tests {
     use super::*;
     use crate::RegistryAuth;
 
-    /// Cause of the sporadic "Text file busy (os error 26)": `fork` copies every open file
-    /// descriptor of the process until the child has called `exec`. When one test writes its
-    /// helper script while another test is between `fork` and `exec` of its own helper, that
-    /// child still holds the script's write descriptor, and executing the script fails with
-    /// ETXTBSY. Writing a script takes the write lock, starting a helper (`call_helper`) the read
-    /// lock until `spawn` returned (after `exec`), so no child can hold a descriptor of a script
-    /// that is written later.
-    pub(super) static SPAWNING: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
     fn dir(name: &str) -> PathBuf {
         // Below the build directory (next to the test executable), not in a shared temp dir.
         let dir = std::env::current_exe()
@@ -305,19 +291,15 @@ mod tests {
 
     /// A helper script that answers `get` with `answer` (stdout), exiting with `status`.
     fn helper(dir: &Path, name: &str, answer: &str, status: i32) {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join(format!("docker-credential-{name}"));
-        let _writing = SPAWNING.write().unwrap_or_else(|e| e.into_inner());
-        std::fs::write(
+        ahornblatt_test::write_script(
             &path,
-            format!(
+            &format!(
                 "#!/bin/sh\n[ \"$1\" = get ] || exit 2\nread server\n\
                  printf '%s' \"{}\" | sed \"s|@SERVER@|$server|\"\nexit {status}\n",
                 answer.replace('"', "\\\"")
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
     }
 
     async fn lookup(

@@ -78,6 +78,30 @@ fn the_cluster_role_grants_every_right_the_doctor_checks_or_reads() {
     );
 }
 
+/// The KUBERNETES tab shows the usage of the agents' pods (ADR-0128 H12 follow-up 2026-12-02): the
+/// studio may read PodMetrics (metrics.k8s.io), and nothing else of that group – the API has no
+/// write verbs anyway, so a create would only be a wrong right.
+#[test]
+fn the_cluster_role_reads_the_metrics_of_pods_and_never_writes_them() {
+    let objects = studio::render(&settings());
+    let role = objects.iter().find(|o| o["kind"] == "ClusterRole").unwrap();
+    let rules: Vec<_> = role["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|rule| {
+            rule["apiGroups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|g| g == "metrics.k8s.io")
+        })
+        .collect();
+    assert_eq!(rules.len(), 1, "{rules:?}");
+    assert_eq!(rules[0]["resources"], serde_json::json!(["pods"]));
+    assert_eq!(rules[0]["verbs"], serde_json::json!(["get", "list"]));
+}
+
 /// Every apply is a server-side apply (HTTP PATCH, `Cluster::ensure`), so what the studio may
 /// create it must also be allowed to patch. Subresources that are never applied are the exceptions.
 #[test]

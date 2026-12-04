@@ -58,6 +58,17 @@ pub enum Step {
     },
     /// The layer rules (ADR-0016), checked in this process.
     Arch,
+    /// The studio's start smoke test (`scripts/studio-smoke.sh`): the real backend and the static
+    /// export in a headless Chromium, failing on any page or console error. Skipped in a tree
+    /// without `studio/web` (the public one).
+    StudioSmoke,
+    /// Lint (errors only), types and unit tests of the frontend (`scripts/studio-smoke.sh --checks`,
+    /// the same private copy as the smoke test). Skipped in a tree without `studio/web`.
+    StudioWeb,
+    /// The interaction e2e of the light shell (`scripts/studio-smoke.sh --light-e2e`, `studio/web/e2e/light.mjs`): the real
+    /// backend, a model stand-in and a headless Chromium send messages, answer approvals and switch modes; about 20 s after the
+    /// smoke test has built the export. Skipped in a tree without `studio/web`.
+    StudioLightE2e,
 }
 
 impl Step {
@@ -72,6 +83,9 @@ impl Step {
         match self {
             Step::Cargo { title, .. } => title,
             Step::Arch => "check-arch",
+            Step::StudioSmoke => "studio-smoke",
+            Step::StudioWeb => "studio-web",
+            Step::StudioLightE2e => "light-e2e",
         }
     }
 }
@@ -164,6 +178,47 @@ pub fn affected_plan(selection: &Selection) -> Vec<Step> {
     steps
 }
 
+/// Does the change need the frontend's lint, type check and unit tests? When a file of the
+/// frontend (other than a document) or the script that prepares its private copy changed. The
+/// backend alone cannot break them. (Lint was once not part of the commit check, so the rule
+/// against unstable store selectors did not stop a commit.)
+pub fn studio_web_needed(changed: &[String]) -> bool {
+    changed.iter().any(|path| {
+        (path.starts_with("studio/web/") && !path.ends_with(".md"))
+            || path == "scripts/studio-smoke.sh"
+    })
+}
+
+/// Does the change need the studio's start smoke test? When a file of the frontend (other than a
+/// document) or the script itself changed, when the studio backend is among the selected packages
+/// (it serves the frontend and its API), or when the change is workspace-wide. A page that loops
+/// or throws is only seen in a browser (React error #185 passed lint, types and every unit test).
+pub fn studio_smoke_needed(selection: &Selection, changed: &[String]) -> bool {
+    let ui_file = |path: &String| {
+        (path.starts_with("studio/web/") && !path.ends_with(".md"))
+            || path == "scripts/studio-smoke.sh"
+    };
+    changed.iter().any(ui_file)
+        || match selection {
+            Selection::All(_) => true,
+            Selection::Packages(packages) => packages.contains_key("ahornblatt-studio"),
+        }
+}
+
+/// The frontend steps of `check --affected`, in order: lint, types and unit tests; the start smoke test; the light shell's
+/// interaction e2e (it runs wherever the smoke test does: it needs the same build and only localhost).
+pub fn studio_steps(selection: &Selection, changed: &[String]) -> Vec<Step> {
+    let mut steps = Vec::new();
+    if studio_web_needed(changed) {
+        steps.push(Step::StudioWeb);
+    }
+    if studio_smoke_needed(selection, changed) {
+        steps.push(Step::StudioSmoke);
+        steps.push(Step::StudioLightE2e);
+    }
+    steps
+}
+
 /// The plan for `check --affected`: reads the workspace and the changes since `base` (the
 /// working tree and the index are included, as are untracked files), prints which packages are
 /// selected and why, and returns the workspace root with the steps.
@@ -175,7 +230,9 @@ pub fn affected(base: &str) -> Result<(PathBuf, Vec<Step>), String> {
     let changed = changed_paths(&diff, &status);
     let selection = select(&members_from_metadata(&metadata), &changed);
     println!("{} changed files; {}", changed.len(), selection.summary());
-    Ok((root, affected_plan(&selection)))
+    let mut plan = affected_plan(&selection);
+    plan.extend(studio_steps(&selection, &changed));
+    Ok((root, plan))
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -210,6 +267,28 @@ pub fn run(steps: &[Step], workspace_root: &Path) -> bool {
     true
 }
 
+/// Runs `scripts/studio-smoke.sh` (with an option); skipped in a tree without `studio/web`.
+fn studio_script(workspace_root: &Path, option: Option<&str>) -> Result<(), String> {
+    if !workspace_root.join("studio/web/package.json").is_file() {
+        return Ok(());
+    }
+    let output = std::process::Command::new("bash")
+        .arg(workspace_root.join("scripts/studio-smoke.sh"))
+        .args(option)
+        .current_dir(workspace_root)
+        .output()
+        .map_err(|error| format!("cannot run scripts/studio-smoke.sh: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ))
+    }
+}
+
 /// Runs one step; the error is what the step printed.
 fn execute(step: &Step, workspace_root: &Path) -> Result<(), String> {
     match step {
@@ -230,6 +309,9 @@ fn execute(step: &Step, workspace_root: &Path) -> Result<(), String> {
                 ))
             }
         }
+        Step::StudioSmoke => studio_script(workspace_root, None),
+        Step::StudioWeb => studio_script(workspace_root, Some("--checks")),
+        Step::StudioLightE2e => studio_script(workspace_root, Some("--light-e2e")),
         Step::Arch => {
             let (_, violations) = crate::arch::workspace_violations()?;
             if violations.is_empty() {

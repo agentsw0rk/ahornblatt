@@ -14,21 +14,31 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 pub mod catalog;
+mod declaration;
 mod delegation;
+mod network;
 mod package;
 mod policy;
 mod sources;
 mod trace_headers;
 
 pub use ahornblatt_prompt::ToolDescriptor;
+pub use declaration::{Narrowed, NetworkDeclaration, header_variables, imports_http_request};
 pub use delegation::{
     Delegation, TXN_TOKEN_HEADER, current_delegation, delegation_header, with_delegation,
 };
+pub use network::{
+    GuestHttpRequest, GuestHttpResponse, HTTP_METHODS, HostHeaders, Masker, NetworkGrant, ToolHttp,
+    error_json,
+};
 pub use package::{
     MANIFEST_FILE, PACKAGE_FORMAT, PackageError, PackageManifest, PackageTool, ResolvedTool,
-    TOOL_ABI, ToolLimits,
+    TOOL_ABI, TOOL_ABI_NETWORK, ToolLimits,
 };
-pub use policy::{PolicyError, PolicyViolation, ToolPolicy};
+pub use policy::{
+    DEFAULT_MAX_NETWORK_REQUEST_TIMEOUT_MS, DEFAULT_MAX_NETWORK_RESPONSE_BYTES, NetworkRequest,
+    PolicyError, PolicyViolation, ToolPolicy,
+};
 pub use sources::{
     TOOL_SOURCES_FILE, TOOL_SOURCES_FORMAT, ToolSourceCrate, ToolSourceEntry, ToolSourceKind,
     ToolSourcesError, ToolSourcesManifest,

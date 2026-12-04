@@ -139,6 +139,13 @@ rules:
   - create
   - patch
 - apiGroups:
+  - metrics.k8s.io
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+- apiGroups:
   - ""
   resources:
   - pods/portforward

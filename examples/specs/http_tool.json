@@ -1,0 +1,43 @@
+{
+  "spec_version": 1,
+  "name": "http_tool",
+  "model": {
+    "provider": "ollama",
+    "id": "llama3.2"
+  },
+  "system_prompt": "You check the status of a service. Use the tool fetch_status with the URL you are given.",
+  "tools": [
+    {
+      "name": "fetch_status",
+      "description": "Fetches the status text of a URL",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "code": "let url = args[\"url\"].as_str().ok_or(\"url is missing\")?;\nlet response = HttpRequest::get(url).header(\"Accept\", \"text/plain\").send()?;\nOk(format!(\"{} {}\", response.status, response.body))",
+      "network": {
+        "allowed_hosts": [
+          "127.0.0.1"
+        ],
+        "insecure_http": [
+          "127.0.0.1"
+        ],
+        "headers": {
+          "127.0.0.1": {
+            "X-Api-Key": "${EQUIV_TOKEN}"
+          }
+        }
+      }
+    }
+  ],
+  "strategy": {
+    "kind": "single_run"
+  }
+}

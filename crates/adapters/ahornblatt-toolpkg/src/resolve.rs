@@ -497,8 +497,13 @@ impl PackageResolver {
                     };
                     let package = self.pull(&pinned).await?;
                     check_modules(reference_text, &locked.modules, &package)?;
-                    new.packages
-                        .insert((*reference_text).to_owned(), locked.clone());
+                    new.packages.insert(
+                        (*reference_text).to_owned(),
+                        LockedPackage {
+                            network: declarations(&package),
+                            ..locked.clone()
+                        },
+                    );
                     package
                 }
                 None => {
@@ -508,6 +513,7 @@ impl PackageResolver {
                         LockedPackage {
                             digest: package.digest.clone(),
                             modules: module_hashes(&package),
+                            network: declarations(&package),
                         },
                     );
                     package
@@ -526,6 +532,7 @@ impl PackageResolver {
                 LockedGit {
                     commit,
                     modules: module_hashes(&package),
+                    network: declarations(&package),
                 },
             );
             packages.insert(key.clone(), package);
@@ -1011,6 +1018,16 @@ fn check_modules(
     Ok(())
 }
 
+/// The network declarations of the tools of `package` by tool name (ADR-0135).
+fn declarations(package: &Package) -> BTreeMap<String, ahornblatt_tools::NetworkDeclaration> {
+    package
+        .manifest
+        .tools
+        .iter()
+        .filter_map(|tool| Some((tool.name.clone(), tool.network.clone()?)))
+        .collect()
+}
+
 fn module_hashes(package: &Package) -> BTreeMap<String, String> {
     package
         .modules
@@ -1029,6 +1046,80 @@ fn entry_key(entry: &ToolPackageSpec) -> Option<String> {
             .map(|source| source.lock_key()),
         _ => None,
     }
+}
+
+/// The effective network grant of a package tool (ADR-0135): the grant of the spec entry narrowed
+/// to the declaration of the package, plus warnings for what was cut. A tool that declares
+/// network access without a grant, a grant none of whose hosts the package declares, and
+/// declared credentials that no header provides are errors; so is a module that imports
+/// `http_request` without declaring it.
+fn tool_network(
+    reference: &str,
+    entry: &ToolPackageSpec,
+    tool: &ahornblatt_tools::PackageTool,
+    module: &[u8],
+) -> Result<(Option<ahornblatt_spec::NetworkGrantSpec>, Vec<String>), PackageFetchError> {
+    let grant = entry.network.get(&tool.name);
+    let fail = |message: String| PackageFetchError::InvalidPackage(message);
+    let Some(declared) = &tool.network else {
+        if let Some(error) = crate::network::undeclared_import(tool, module) {
+            return Err(fail(format!("`{reference}`: {error}")));
+        }
+        let warnings = grant
+            .map(|_| {
+                format!(
+                    "warning: the network grant of tool '{}' of `{reference}` is ignored: the package \
+                     declares no network access",
+                    tool.name
+                )
+            })
+            .into_iter()
+            .collect();
+        return Ok((None, warnings));
+    };
+    let Some(grant) = grant else {
+        let mut wants = format!("hosts: {}", declared.hosts.join(", "));
+        if !declared.credentials.is_empty() {
+            wants.push_str(&format!(
+                "; credentials: {}",
+                declared.credentials.join(", ")
+            ));
+        }
+        return Err(fail(format!(
+            "tool '{0}' of `{reference}` declares network access ({wants}) but the spec grants none: \
+             add \"network\": {{ \"{0}\": {{ \"allowed_hosts\": [...] }} }} to its `tool_packages` entry",
+            tool.name
+        )));
+    };
+    let narrowed = declared.narrow(grant);
+    if narrowed.grant.allowed_hosts.is_empty() {
+        return Err(fail(format!(
+            "the network grant of tool '{}' of `{reference}` has no host that the package declares ({})",
+            tool.name,
+            declared.hosts.join(", ")
+        )));
+    }
+    let missing = declared.credentials_not_provided(&narrowed.grant);
+    if !missing.is_empty() {
+        return Err(fail(format!(
+            "tool '{}' of `{reference}` needs the credentials {}, but no header of its grant uses them: \
+             add e.g. \"Authorization\": \"Bearer ${{{}}}\" under `headers`",
+            tool.name,
+            missing.join(", "),
+            missing[0]
+        )));
+    }
+    let warnings = narrowed
+        .notes
+        .into_iter()
+        .map(|note| {
+            format!(
+                "warning: the network grant of tool '{}' of `{reference}`: {note}",
+                tool.name
+            )
+        })
+        .collect();
+    Ok((Some(narrowed.grant), warnings))
 }
 
 /// Selects and renames the tools of every package entry and checks the names.
@@ -1051,7 +1142,13 @@ fn tools_of(
         let reference = reference.as_str();
         let package = &packages[reference];
         let has = |name: &str| package.manifest.tools.iter().any(|tool| tool.name == name);
-        for name in entry.tools.iter().flatten().chain(entry.renames.keys()) {
+        for name in entry
+            .tools
+            .iter()
+            .flatten()
+            .chain(entry.renames.keys())
+            .chain(entry.network.keys())
+        {
             if !has(name) {
                 return Err(PackageFetchError::InvalidPackage(format!(
                     "`{reference}` has no tool '{name}'"
@@ -1074,6 +1171,7 @@ fn tools_of(
                 )));
             }
             let module = &package.modules[&tool.module];
+            let (network, warnings) = tool_network(reference, entry, tool, &module.bytes)?;
             resolved.push(ResolvedTool {
                 name: name.clone(),
                 description: tool.description.clone(),
@@ -1086,6 +1184,8 @@ fn tools_of(
                     bytes: module.bytes.clone(),
                 },
                 limits: tool.limits,
+                network,
+                warnings,
             });
         }
     }

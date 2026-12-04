@@ -143,7 +143,7 @@ Everything above works with the root token, but the tool needs far less. `openba
 writes the policy `ahornblatt-k8-ops`, which allows exactly what the commands do and nothing else:
 the JWT auth method and its configuration (`sys/auth/jwt`, `auth/jwt/config`), the KV mount
 (`sys/mounts/kv`), the policies and roles `agent-*` (and reading its own policy), the secrets below
-`kv/data/agents/*` and `kv/metadata/agents/*`, and the few reads of `doctor` (`sys/health`,
+`kv/data/agents/*` and `kv/metadata/agents/*`, the studio's tool signing key under `kv/data/ahornblatt/tool-signing/*` (create, read, update; see chapter 16) and the few reads of `doctor` (`sys/health`,
 `sys/capabilities-self`, `auth/token/lookup-self`, the legacy role `ahornblatt-agents`). There is no
 `sys/*` wildcard, no access to other secrets and no right to create tokens. The paths follow
 `--jwt-mount` and `--kv-mount`.
@@ -475,7 +475,7 @@ one you built into your own registry:
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/ahornblatt-builder:0.2.0"
+builder_image = "registry.example.com/ahornblatt-builder:0.3.0"
 ```
 
 `ahornblatt harness generate` and the studio's generate both read it. `registry` and `builder_image` are

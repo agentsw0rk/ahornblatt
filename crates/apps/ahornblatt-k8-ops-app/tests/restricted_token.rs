@@ -55,6 +55,7 @@ fn the_policy_follows_the_mounts_and_allows_exactly_what_the_tool_needs() {
         "auth/oidc/role/agent-*",
         "secret/data/agents/*",
         "secret/metadata/agents/*",
+        "secret/data/ahornblatt/tool-signing/*",
     ] {
         assert!(
             custom.contains(&format!("path \"{path}\"")),
@@ -85,6 +86,21 @@ fn the_policy_follows_the_mounts_and_allows_exactly_what_the_tool_needs() {
         ("GET", "/v1/auth/jwt/role/ahornblatt-agents", false),
         ("POST", "/v1/kv/data/agents/reviewer/jira", false),
         ("GET", "/v1/kv/metadata/agents/reviewer", true),
+        (
+            "POST",
+            "/v1/kv/data/ahornblatt/tool-signing/registry.example.com",
+            false,
+        ),
+        (
+            "GET",
+            "/v1/kv/data/ahornblatt/tool-signing/registry.example.com",
+            false,
+        ),
+        (
+            "GET",
+            "/v1/kv/metadata/ahornblatt/tool-signing/registry.example.com",
+            false,
+        ),
         ("DELETE", "/v1/kv/metadata/agents/reviewer/jira", false),
         ("POST", "/v1/sys/capabilities-self", false),
         ("GET", "/v1/auth/token/lookup-self", false),
@@ -102,6 +118,11 @@ fn the_policy_follows_the_mounts_and_allows_exactly_what_the_tool_needs() {
         ("POST", "/v1/sys/auth/userpass"),
         ("POST", "/v1/sys/mounts/secret"),
         ("GET", "/v1/kv/data/other/x"),
+        ("GET", "/v1/kv/data/ahornblatt/other/x"),
+        (
+            "DELETE",
+            "/v1/kv/metadata/ahornblatt/tool-signing/registry.example.com",
+        ),
         ("GET", "/v1/secret/data/agents/x"),
         ("POST", "/v1/auth/token/create"),
         ("PUT", "/v1/sys/seal"),

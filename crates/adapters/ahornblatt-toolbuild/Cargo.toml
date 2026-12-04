@@ -16,5 +16,6 @@ thiserror.workspace = true
 [dev-dependencies]
 ahornblatt-test.workspace = true
 futures-executor.workspace = true
+futures-util.workspace = true
 ahornblatt-sandbox.workspace = true
 serde_json.workspace = true

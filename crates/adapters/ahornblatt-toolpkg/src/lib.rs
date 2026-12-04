@@ -7,15 +7,19 @@ mod cache;
 pub mod catalog;
 mod error;
 mod layout;
+pub mod local;
 mod lock;
 mod metadata;
+pub mod network;
 mod pack;
 mod policy;
 mod resolve;
+pub mod scaffold;
 pub mod setup;
 #[cfg(feature = "test-registry")]
 pub mod testing;
 pub mod tree_lock;
+pub mod validate;
 
 pub use archive::source_archive;
 pub use cache::PackageCache;
@@ -23,14 +27,15 @@ pub use error::PackageFetchError;
 pub use layout::{
     ARTIFACT_TYPE, CONFIG_TYPE, MODULE_TYPE, Package, PackageModule, SOURCE_TYPE, TITLE_ANNOTATION,
 };
-pub use lock::{LOCKFILE_NAME, LockedGit, LockedPackage, LockedSkills, Lockfile};
+pub use lock::{LOCKFILE_NAME, LockedGit, LockedPackage, LockedSkills, Lockfile, network_changes};
 pub use metadata::{
     ABI_ANNOTATION, AHORNBLATT_VERSION, AUTHORS_ANNOTATION, BUILT_WITH_ANNOTATION, BuildInfo,
-    CREATED_ANNOTATION, DESCRIPTION_ANNOTATION, LICENSES_ANNOTATION, REVISION_ANNOTATION,
-    RUSTC_ANNOTATION, SOURCE_ANNOTATION, VERSION_ANNOTATION, package_annotations, rfc3339,
+    CREATED_ANNOTATION, DESCRIPTION_ANNOTATION, LICENSES_ANNOTATION, NETWORK_ANNOTATION,
+    REVISION_ANNOTATION, RUSTC_ANNOTATION, SOURCE_ANNOTATION, VERSION_ANNOTATION,
+    package_annotations, rfc3339,
 };
-pub use pack::{ModuleBuilder, PackedPackage, pack_sources};
-pub use policy::Policy;
+pub use pack::{ModuleBuilder, PackedPackage, ToolDiagnostic, pack_sources};
+pub use policy::{Policy, pem_blocks};
 pub use resolve::{
     GitInspection, GitSignatureStatus, PackageResolver, ResolvedSkills, SignatureStatus,
     lock_change,

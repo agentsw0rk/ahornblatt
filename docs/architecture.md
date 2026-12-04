@@ -77,6 +77,7 @@ crates/
 │   ├── ahornblatt-sandbox         # ToolRuntime via wasmtime (ADR-0014, ADR-0029)
 │   ├── ahornblatt-builtin-tools   # light built-in tools: files under a root, key-value, to-do, think, user I/O (ADR-0046, ADR-0098)
 │   ├── ahornblatt-tools-git       # git tools on libgit2 (ADR-0104, ADR-0108)
+│   ├── ahornblatt-http-guard      # the HTTP guard shared by fetch and the tool import `http_request` (ADR-0135)
 │   ├── ahornblatt-tools-web       # the fetch tool (ADR-0098, ADR-0108)
 │   ├── ahornblatt-tools-command   # the run_command tool (ADR-0099)
 │   ├── ahornblatt-mcp             # MCP client and server (ADR-0036, ADR-0051, ADR-0056)
@@ -160,6 +161,7 @@ flowchart BT
     builtin[ahornblatt-builtin-tools]
     git[ahornblatt-git]
     toolsgit[ahornblatt-tools-git]
+    httpguard[ahornblatt-http-guard]
     toolsweb[ahornblatt-tools-web]
     toolscommand[ahornblatt-tools-command]
     mcp[ahornblatt-mcp]
@@ -210,6 +212,8 @@ flowchart BT
   credentials --> openbao & spiffe & config
   toolsgit --> git & tools
   sandbox --> tools
+  httpguard --> tools
+  toolsweb --> httpguard
   builtin --> tools
   mcp --> tools
   a2a --> tools
@@ -217,7 +221,7 @@ flowchart BT
   sql --> agents
   pgvec --> rag
   host --> interp & builder & rag & toolbuild & config & agenttree
-  host -.-> openai & anthropic & bedrock & gemini & ollama & sandbox & toolpkg & builtin & toolsgit & toolsweb & toolscommand & mcp & a2a & otel & sql & pgvec & systemone & atlassian & credentials
+  host -.-> openai & anthropic & bedrock & gemini & ollama & sandbox & httpguard & toolpkg & builtin & toolsgit & toolsweb & toolscommand & mcp & a2a & otel & sql & pgvec & systemone & atlassian & credentials
   facade --> server & host & interp & builder & rag & toolbuild
   facade -.-> openai & anthropic & bedrock & gemini & ollama & sandbox & toolpkg & macros
   server --> interp & mcp

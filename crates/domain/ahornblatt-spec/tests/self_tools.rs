@@ -29,6 +29,7 @@ fn parses_self_tools_with_safe_defaults() {
             max_code_bytes: 20_000,
             confirm: true,
             save: false,
+            network: None,
         })
     );
     assert_eq!(parse(json!({})).unwrap().self_tools, None);

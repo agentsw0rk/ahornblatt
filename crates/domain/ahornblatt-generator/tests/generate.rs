@@ -579,6 +579,8 @@ fn packaged() -> (AgentSpec, ahornblatt_tools::ResolvedTool) {
             hash: "abc".into(),
         },
         limits: Default::default(),
+        network: None,
+        warnings: Vec::new(),
     };
     (spec, tool)
 }
@@ -611,6 +613,30 @@ fn embeds_the_modules_of_tool_packages_like_local_tools() {
     assert!(generated.files[&PathBuf::from("Cargo.toml")].contains("ahornblatt-sandbox"));
     // The crate carries no reference to the registry: the image build stays offline.
     assert!(!lib.contains("registry.example"), "{lib}");
+}
+
+#[test]
+fn a_package_tool_with_a_network_grant_is_generated_with_the_tool_network() {
+    let (spec, mut tool) = packaged();
+    tool.network = Some(
+        serde_json::from_value(serde_json::json!({ "allowed_hosts": ["api.example.com"] }))
+            .unwrap(),
+    );
+
+    let generated = ahornblatt_generator::generate_crate_with(
+        &spec,
+        &AhornblattDependency::Path("/opt/ahornblatt/crates".into()),
+        &[],
+        &ahornblatt_generator::GenerateOptions {
+            package_tools: vec![tool],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert!(generated.files[&PathBuf::from("Cargo.toml")].contains("tool-network"));
+    let lib = &generated.files[&PathBuf::from("src/lib.rs")];
+    assert!(lib.contains("api.example.com"), "{lib}");
 }
 
 #[test]
@@ -1188,4 +1214,59 @@ fn tools_of_packages_with_limits_are_loaded_with_them() {
             ),
         "{lib}"
     );
+}
+
+// --- network grants of tools (ADR-0135) ---
+
+fn with_grant(spec: &mut AgentSpec) {
+    spec.tools[0].network = Some(ahornblatt_spec::NetworkGrantSpec {
+        allowed_hosts: vec!["api.example".into()],
+        methods: Vec::new(),
+        headers: Default::default(),
+        insecure_http: Vec::new(),
+        max_response_bytes: None,
+        request_timeout_ms: None,
+    });
+}
+
+fn calculator_crate(spec: &AgentSpec) -> ahornblatt_generator::GeneratedCrate {
+    let artifact = ToolArtifact {
+        name: "add".into(),
+        bytes: vec![0, 97, 115, 109],
+        hash: "abc".into(),
+    };
+    ahornblatt_generator::generate_crate(
+        spec,
+        &AhornblattDependency::Path("/opt/ahornblatt/crates".into()),
+        std::slice::from_ref(&artifact),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_spec_with_a_network_grant_gets_a_tool_runtime_and_the_facade_feature() {
+    let mut spec = example("calculator.json");
+    with_grant(&mut spec);
+
+    let generated = calculator_crate(&spec);
+
+    let lib = &generated.files[&PathBuf::from("src/lib.rs")];
+    assert!(lib.contains("pub fn tools_in("), "{lib}");
+    assert!(lib.contains("tool_runtime"), "{lib}");
+    assert!(lib.contains("provisioned.tool_runtime()?"), "{lib}");
+    let manifest = &generated.files[&PathBuf::from("Cargo.toml")];
+    assert!(manifest.contains("tool-network"), "{manifest}");
+    insta::assert_snapshot!("network_tool_lib", lib);
+}
+
+#[test]
+fn a_spec_without_a_network_grant_is_generated_as_before() {
+    let generated = calculator_crate(&example("calculator.json"));
+
+    let lib = &generated.files[&PathBuf::from("src/lib.rs")];
+    assert!(
+        !lib.contains("fn tools_in") && !lib.contains("tool_runtime"),
+        "{lib}"
+    );
+    assert!(!generated.files[&PathBuf::from("Cargo.toml")].contains("tool-network"));
 }

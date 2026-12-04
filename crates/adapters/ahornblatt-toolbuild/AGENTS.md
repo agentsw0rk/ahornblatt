@@ -13,6 +13,8 @@ Missing wasm32 target: a compile error that contains rustc's "can't find crate f
 `ToolBuilder::rustc_version()` → `rustc --version` of the toolchain (or the exported `toolchain` file), recorded in packed tool packages (ADR-0124).
 
 
+Tool ABI v2 (ADR-0135, tests `tests/http_glue.rs`): `HTTP_GLUE` is appended to the guest source of **tools** only (never code pieces, so `HttpRequest` is a compile error there): `HttpRequest` (`get/post/put/patch/delete/head/new`, `header`, `body`, `json`, `send() -> Result<HttpResponse, String>`) and `HttpResponse` (`status`, `headers`, `body`, `base64`, `truncated`, `ok()`, `header(name)`, `json()`) around the import `ahornblatt::http_request`. The glue comes after the user's code, so `CODE_FIRST_LINE` is unchanged. **The linker drops the import for a tool that never calls `send`** (verified: such a tool loads in a runtime that refuses every import), so tools without network stay ABI v1 modules; no per-grant injection was needed. `GUEST_TEMPLATE_VERSION` is `abi-v2.0` (one-time cache rebuild).
+
 ## Purpose
 Builds tool code from specs into WASM modules (`ToolArtifact`: name, bytes, hash) with a content-addressed cache.
 
@@ -20,7 +22,7 @@ Builds tool code from specs into WASM modules (`ToolArtifact`: name, bytes, hash
 E13 (F13.11 build, F13.15 build isolation), ADR-0024, ADR-0029
 
 ## Allowed dependencies
-- ahornblatt crates: ahornblatt-spec, ahornblatt-tools; dev: ahornblatt-sandbox, ahornblatt-test (`TestDir`)
+- ahornblatt crates: ahornblatt-spec, ahornblatt-tools; dev: ahornblatt-sandbox, ahornblatt-test (`TestDir`), futures-util
 - External: thiserror, sha2 (hash of tool sources), proc-macro2 (token check), serde_json (compiler messages); process invocation via std::process, the build is synchronous; dev: futures-executor, serde_json
 
 Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016-layered-architecture.md).

@@ -20,6 +20,7 @@ fn entry(name: &str, version: &str, description: &str, tool: (&str, &str)) -> Ca
             size: 1234,
             limits: Default::default(),
             capabilities: Vec::new(),
+            network: None,
         }],
         created: Some("2026-11-16T09:30:00Z".into()),
         source: Some("https://github.com/acme/tools".into()),

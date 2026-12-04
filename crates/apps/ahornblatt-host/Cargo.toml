@@ -6,13 +6,14 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-default = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "atlassian", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials"]
+default = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "atlassian", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials", "tool-network"]
 ollama = ["dep:ahornblatt-ollama"]
 openai = ["dep:ahornblatt-openai"]
 anthropic = ["dep:ahornblatt-anthropic"]
 gemini = ["dep:ahornblatt-gemini"]
 bedrock = ["dep:ahornblatt-bedrock"]
 sandbox = ["dep:ahornblatt-sandbox"]
+tool-network = ["sandbox", "dep:ahornblatt-http-guard"]
 credentials = ["dep:ahornblatt-credentials", "dep:ahornblatt-openbao"]
 packages = ["sandbox", "dep:ahornblatt-toolpkg", "ahornblatt-agent-tree/packages"]
 mcp = ["dep:ahornblatt-mcp"]
@@ -47,6 +48,7 @@ ahornblatt-bedrock = { workspace = true, optional = true }
 ahornblatt-egress.workspace = true
 ahornblatt-generator.workspace = true
 ahornblatt-graph.workspace = true
+ahornblatt-http-guard = { workspace = true, optional = true }
 ahornblatt-interpreter.workspace = true
 ahornblatt-llm.workspace = true
 ahornblatt-mcp = { workspace = true, optional = true }
@@ -100,6 +102,14 @@ required-features = ["mcp", "builtin", "sandbox", "a2a", "packages"]
 [[test]]
 name = "atlassian_git"
 required-features = ["mcp", "builtin", "git", "atlassian"]
+
+[[test]]
+name = "tool_network"
+required-features = ["sandbox", "tool-network"]
+
+[[test]]
+name = "package_network"
+required-features = ["sandbox", "tool-network", "packages"]
 
 [[test]]
 name = "fetch_headers"

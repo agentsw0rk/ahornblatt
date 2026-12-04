@@ -157,7 +157,8 @@ dependencies and invariants. Read it before you work on a crate. Here is the sho
 | `ahornblatt-sandbox` | `ToolRuntime` on top of wasmtime with limits. |
 | `ahornblatt-builtin-tools` | Light built-in tools: files under a root, key-value, to-do, think, user input/output (no `git2`, no `reqwest`). |
 | `ahornblatt-tools-git` | Git tools for one repository on libgit2 (through `ahornblatt-git`). |
-| `ahornblatt-tools-web` | The `fetch` tool: allow-listed hosts, address checks, HTML to text. |
+| `ahornblatt-http-guard` | The shared HTTP guard (ADR-0135): host matching, address rules, resolve and pin, redirects per hop, headers per host; `GuardedToolHttp` implements the port `ToolHttp` of tool ABI v2. |
+| `ahornblatt-tools-web` | The `fetch` tool on the guard: allow-listed hosts, workload identity as a hop hook, HTML to text. |
 | `ahornblatt-tools-command` | The `run_command` tool: allowlist or shell mode, cleared environment, process-group kill on timeout (Unix only; ADR-0099). |
 | `ahornblatt-mcp` | MCP client and server: tools from MCP servers as ahornblatt tools. |
 | `ahornblatt-a2a` | A2A client: remote agents as sub-agents. |

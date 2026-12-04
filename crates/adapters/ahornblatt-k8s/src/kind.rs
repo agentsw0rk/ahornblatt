@@ -69,6 +69,8 @@ pub mod kinds {
     pub const SERVICE: Kind = kind("", "v1", "Service", "services", true);
     pub const EVENT: Kind = kind("", "v1", "Event", "events", true);
     pub const POD: Kind = kind("", "v1", "Pod", "pods", true);
+    /// The usage of pods, served by the metrics server (an add-on).
+    pub const POD_METRICS: Kind = kind("metrics.k8s.io", "v1beta1", "PodMetrics", "pods", true);
     pub const PERSISTENT_VOLUME_CLAIM: Kind = kind(
         "",
         "v1",

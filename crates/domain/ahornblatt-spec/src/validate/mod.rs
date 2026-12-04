@@ -16,6 +16,7 @@ mod edges;
 mod goap;
 mod graph;
 mod models;
+mod network;
 mod reachability;
 mod schema;
 mod sections;
@@ -100,6 +101,28 @@ pub enum ValidationErrorKind {
         "'{host}' is not a host: write a host name, an IP address or *.domain, without scheme, path or port"
     )]
     InvalidAllowedHost { host: String },
+    /// A network grant without `allowed_hosts` (ADR-0135).
+    #[error("allowed_hosts is empty: the tool could not call any host")]
+    GrantWithoutHosts,
+    /// A method of a network grant is not one of the six (ADR-0135).
+    #[error("'{method}' is not one of GET, POST, PUT, PATCH, DELETE, HEAD")]
+    InvalidHttpMethod { method: String },
+    /// A header of a network grant is set by the HTTP client itself (ADR-0135).
+    #[error("'{name}' is set by the HTTP client and cannot be configured")]
+    ForbiddenGrantHeader { name: String },
+    /// A `${…}` placeholder in a header value of a network grant is malformed (ADR-0135).
+    #[error("{reason}")]
+    InvalidPlaceholder { reason: String },
+    /// An `insecure_http` entry of a network grant names a host that `allowed_hosts` does not
+    /// cover (ADR-0135).
+    #[error("'{host}' is not in allowed_hosts: insecure_http can only name an allowed host")]
+    InsecureHttpHostNotAllowed { host: String },
+    /// An `insecure_http` entry is not `host` or `host:port` (ADR-0135).
+    #[error("'{entry}' is not host or host:port (no *.: plain http only for named hosts)")]
+    InvalidInsecureHttpEntry { entry: String },
+    /// `max_response_bytes` or `request_timeout_ms` of a network grant is out of range (ADR-0135).
+    #[error("{field} {reason}")]
+    NetworkLimitOutOfRange { field: String, reason: String },
     /// `builtin_tools.command.allowed` is empty (ADR-0099).
     #[error("allowed is empty: the command tool could not start any program")]
     EmptyAllowedCommands,
@@ -353,6 +376,7 @@ pub(crate) fn validate_with(
     rules.check_sampling(&mut errors);
     rules.check_tool_names(&mut errors);
     rules.check_tool_packages(&mut errors);
+    rules.check_tool_grants(&mut errors);
     rules.check_skills(&mut errors);
     rules.check_type_names(&mut errors);
     rules.check_type_schemas(&mut errors);
@@ -363,6 +387,7 @@ pub(crate) fn validate_with(
     rules.check_knowledge(&mut errors);
     rules.check_long_term_memory(&mut errors);
     rules.check_self_tools(&mut errors);
+    rules.check_self_tools_grant(&mut errors);
     rules.check_limits(&mut errors);
     rules.check_subgraph_definitions(&mut errors);
     rules.check_subgraph_cycles(&mut errors);

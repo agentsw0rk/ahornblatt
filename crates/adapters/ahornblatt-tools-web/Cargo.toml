@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 futures-util.workspace = true
+ahornblatt-http-guard.workspace = true
 ahornblatt-prompt.workspace = true
 ahornblatt-spiffe.workspace = true
 ahornblatt-tools.workspace = true

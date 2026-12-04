@@ -159,12 +159,12 @@ async fn rejects_packages_of_another_media_type() {
 #[tokio::test]
 async fn rejects_an_unknown_abi_version() {
     let registry = TestRegistry::start().await;
-    registry.push("test/future", "1", &package().abi(2));
+    registry.push("test/future", "1", &package().abi(3));
     let error = resolver(&tempfile_dir("abi"), RegistryClient::default())
         .pull(&reference(&registry, "test/future:1"))
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("ABI version 2"), "{error}");
+    assert!(error.to_string().contains("ABI version 3"), "{error}");
 }
 
 #[tokio::test]

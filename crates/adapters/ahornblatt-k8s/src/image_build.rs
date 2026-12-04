@@ -247,16 +247,59 @@ pub async fn job_log(cluster: &Cluster, namespace: &str, job: &str) -> Vec<Strin
     let Ok(log) = cluster.pod_log(namespace, pod, 2000).await else {
         return Vec::new();
     };
-    log.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_owned)
-        .collect()
+    without_usage(
+        log.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// The log without the help text Kaniko prints after an error (from the line `Usage:` on); the
+/// error lines before it stay.
+fn without_usage(mut log: Vec<String>) -> Vec<String> {
+    if let Some(at) = log.iter().position(|line| line == "Usage:") {
+        log.truncate(at);
+    }
+    log
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_usage_text_kaniko_prints_after_an_error_is_cut_from_the_log() {
+        let log: Vec<String> = [
+            "INFO[0000] Retrieving image manifest",
+            "error resolving source context: authentication required: Repository not found",
+            "Usage:",
+            "  executor [flags]",
+            "  executor [command]",
+            "",
+            "Flags:",
+            "      --context string   Path to the dockerfile build context.",
+        ]
+        .iter()
+        .map(|line| (*line).to_owned())
+        .collect();
+
+        assert_eq!(
+            without_usage(log),
+            [
+                "INFO[0000] Retrieving image manifest",
+                "error resolving source context: authentication required: Repository not found"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_log_without_usage_text_is_unchanged() {
+        let log = vec!["INFO a".to_owned(), "Usage of memory: low".to_owned()];
+
+        assert_eq!(without_usage(log.clone()), log);
+    }
 
     fn request() -> BuildRequest {
         BuildRequest {

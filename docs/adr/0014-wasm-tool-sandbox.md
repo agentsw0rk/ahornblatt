@@ -12,3 +12,6 @@ Tool code from specs is executed in both modes (interpreter and generated code) 
 
 ## Consequences
 Strong isolation, uniform for both modes. Requires the toolchain for `wasm32-wasip2` at build time.
+
+## Addendum 2026-12-03 (ADR-0135)
+The capability "network" is implemented as one host import, `ahornblatt::http_request`, within a grant of the spec: the module never opens connections or handles TLS; the host performs the request through `ahornblatt-http-guard`. Wasi-http is not used; the sentence on allowed HTTP hosts via wasi-http above is superseded.

@@ -145,7 +145,7 @@ pub enum StudioSecretCommand {
     /// Store one value in the studio's Secret; the value is read from stdin (or a hidden prompt),
     /// never from an argument and never printed. The studio reads it within about a minute.
     Set {
-        /// github-login, github-token, registry-server, registry-username, registry-token or openbao-token.
+        /// github-login (optional, x-access-token without it), github-token, registry-server, registry-username, registry-token or openbao-token.
         name: String,
         #[arg(long, default_value = ahornblatt_agent_deploy::studio::DEFAULT_NAMESPACE)]
         namespace: String,

@@ -292,6 +292,8 @@ pub fn workspace_violations() -> Result<(usize, Vec<String>), String> {
     let packages = workspace_packages()?;
     let mut violations = check(&packages);
     violations.extend(facade_violations()?);
+    violations.extend(crate::rules::host_feature_violations(&cargo_metadata()?));
+    violations.extend(crate::rules::source_rule_violations(&workspace_root()?)?);
     Ok((packages.len(), violations))
 }
 

@@ -170,6 +170,8 @@ const EXTRA_RIGHTS: &[(&str, &str, &[&str])] = &[
     ("", "secrets", &["get", "list", "create", "patch"]),
     ("", "pods", &["get", "list"]),
     ("", "events", &["get", "list"]),
+    // Usage of the agents' pods for the KUBERNETES tab (read only; the API has no write verbs).
+    ("metrics.k8s.io", "pods", &["get", "list"]),
     ("", "pods/portforward", &["get", "create"]),
     (
         "apps",

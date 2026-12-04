@@ -28,6 +28,7 @@ pub struct TestPackage {
     annotations: std::collections::BTreeMap<String, String>,
     metadata: serde_json::Map<String, Value>,
     limits: std::collections::BTreeMap<String, Value>,
+    network: std::collections::BTreeMap<String, Value>,
 }
 
 impl TestPackage {
@@ -43,12 +44,21 @@ impl TestPackage {
             annotations: Default::default(),
             metadata: Default::default(),
             limits: Default::default(),
+            network: Default::default(),
         }
     }
 
     /// Sets the `limits` of the tool `name` (ADR-0124), e.g. `{ "fuel": 1000 }`.
     pub fn limits(mut self, name: &str, limits: Value) -> Self {
         self.limits.insert(name.into(), limits);
+        self
+    }
+
+    /// Declares the network access of the tool `name` (ADR-0135), e.g. `{ "hosts": ["a.example"] }`;
+    /// the package becomes ABI 2.
+    pub fn network(mut self, name: &str, declaration: Value) -> Self {
+        self.abi = 2;
+        self.network.insert(name.into(), declaration);
         self
     }
 
@@ -125,6 +135,9 @@ impl TestRegistry {
                         "module": format!("{name}.wasm") });
                 if let Some(limits) = package.limits.get(name) {
                     tool["limits"] = limits.clone();
+                }
+                if let Some(network) = package.network.get(name) {
+                    tool["network"] = network.clone();
                 }
                 tool
             })

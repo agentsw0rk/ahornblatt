@@ -282,6 +282,9 @@ pub struct ProvisionedAgent {
     on_skipped_tool: Option<SkippedToolReport>,
     package_tools: Vec<ResolvedTool>,
     prices: Option<Arc<ahornblatt_prompt::Prices>>,
+    /// The sandbox of the spec's tools, with the network of their grants (ADR-0135).
+    #[cfg(feature = "sandbox")]
+    tool_runtime: Option<ahornblatt_sandbox::SandboxRuntime>,
 }
 
 impl ProvisionedAgent {
@@ -370,12 +373,21 @@ impl ProvisionedAgent {
         };
         #[cfg(feature = "sandbox")]
         let tools_dir = match (&spec.tools_dir, &options.tool_builder) {
-            (Some(dir), Some(builder)) => Some(Arc::new(crate::tools_dir::ToolsDir::new(
+            (Some(dir), Some(builder)) => Some(Arc::new(crate::tools_dir::ToolsDir::with_runtime(
                 base_dir.join(dir),
                 builder.clone(),
                 crate::tools_dir::taken_names(spec),
-            )?)),
+                crate::tool_network::runtime_for_self_made(spec, &*options.env)?,
+            ))),
             _ => None,
+        };
+        // The sandbox with the network of the grants, built once: a missing header variable fails
+        // here, before the first run (ADR-0135).
+        #[cfg(feature = "sandbox")]
+        let tool_runtime = if crate::tool_network::has_grants(spec) {
+            Some(crate::tool_network::runtime_for(spec, &[], &*options.env)?)
+        } else {
+            None
         };
         let long_term = spec.long_term_memory.as_ref();
         Ok(Self {
@@ -395,6 +407,8 @@ impl ProvisionedAgent {
             on_skipped_tool: options.on_skipped_tool.clone(),
             package_tools: Vec::new(),
             prices,
+            #[cfg(feature = "sandbox")]
+            tool_runtime,
         })
     }
 
@@ -407,6 +421,16 @@ impl ProvisionedAgent {
     /// The executor with the clients of all providers of the spec.
     pub fn executor(&self) -> Arc<PromptExecutor> {
         Arc::clone(&self.executor)
+    }
+
+    /// The sandbox the spec's tools run in, with the network their grants allow (ADR-0135);
+    /// generated code passes it to its tools. A spec without grants gets a closed sandbox.
+    #[cfg(feature = "sandbox")]
+    pub fn tool_runtime(&self) -> Result<ahornblatt_sandbox::SandboxRuntime, String> {
+        match &self.tool_runtime {
+            Some(runtime) => Ok(runtime.clone()),
+            None => ahornblatt_sandbox::SandboxRuntime::new().map_err(|error| error.to_string()),
+        }
     }
 
     /// The price table of the agent (ADR-0071): generated code installs it in every run.

@@ -14,6 +14,7 @@ mod git;
 mod harness;
 mod mermaid;
 mod namespace;
+mod network;
 mod oci;
 mod variables;
 
@@ -32,6 +33,7 @@ pub use harness::{
     parse_harness_reference,
 };
 pub use namespace::{ToolCollision, ToolEntry, ToolNamespace, ToolOrigin};
+pub use network::NetworkGrantSpec;
 pub use oci::{OciReference, is_sha256_digest};
 pub use variables::placeholder_names;
 
@@ -116,6 +118,10 @@ pub struct ToolSpec {
     pub args: serde_json::Value,
     /// Body of a Rust function `fn(args: serde_json::Value) -> Result<String, String>`.
     pub code: String,
+    /// Network access of the tool through the host (tool ABI v2, ADR-0135); without it the tool
+    /// cannot reach any host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<NetworkGrantSpec>,
 }
 
 /// A tool package that the spec imports (ADR-0107): exactly one source, `oci` (a reference
@@ -149,6 +155,11 @@ pub struct ToolPackageSpec {
     /// Renames imported tools: package name → name in this spec.
     #[serde(default, rename = "as")]
     pub renames: BTreeMap<String, String>,
+    /// Network grants (ADR-0135) of the imported tools that declare network access: tool name in
+    /// the package (like the keys of `as`) → grant. The grant is narrowed to what the package
+    /// declares; a tool that declares network access but has no grant here is refused.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub network: BTreeMap<String, NetworkGrantSpec>,
 }
 
 /// A source of skills (ADR-0103): exactly one of `dir` (a local directory relative to the spec)
@@ -748,6 +759,10 @@ pub struct SelfToolsSpec {
     /// Saves built tools in the `tools_dir` so that later runs have them (ADR-0074).
     #[serde(default)]
     pub save: bool,
+    /// Network access of all tools the agent builds itself, and of the tools in `tools_dir`
+    /// (ADR-0135). Without it they cannot reach any host. The agent cannot grant itself access.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<NetworkGrantSpec>,
 }
 
 fn default_create_tool() -> String {

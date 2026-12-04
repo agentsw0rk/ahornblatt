@@ -581,6 +581,9 @@ pub enum TargetGroup {
     Tools,
     /// Other agents (A2A).
     Agents,
+    /// Hosts a WebAssembly tool may call through its network grant (ADR-0135): `tool <name>
+    /// (network)`, `package tool <name> (network)` and `self-made tools (network)`.
+    ToolGrants,
     /// What the platform adds: DNS, OpenBao, the trace collector.
     Platform,
 }
@@ -592,6 +595,7 @@ impl TargetGroup {
             Self::Model => "model",
             Self::Tools => "tools",
             Self::Agents => "agents",
+            Self::ToolGrants => "tool_grants",
             Self::Platform => "platform",
         }
     }
@@ -643,6 +647,8 @@ pub struct Target {
 fn group_of(purpose: &str) -> TargetGroup {
     if purpose.starts_with("model (") || purpose.starts_with("embeddings (") {
         TargetGroup::Model
+    } else if purpose.ends_with(" (network)") {
+        TargetGroup::ToolGrants
     } else if purpose.starts_with("agent ") {
         TargetGroup::Agents
     } else if purpose.starts_with("OpenBao") || purpose.starts_with("OpenTelemetry") {
@@ -851,6 +857,13 @@ mod tests {
                 "/agent_tools/peer/url",
             ),
             destination(
+                "https",
+                Some("api.miro.com"),
+                Some(443),
+                "package tool miro_board (network)",
+                "/tool_packages/0/network/miro_board/allowed_hosts/0",
+            ),
+            destination(
                 "http",
                 Some("lgtm.lgtm.svc"),
                 Some(4318),
@@ -886,6 +899,10 @@ mod tests {
         assert_eq!(row("MCP server search").kind, TargetKind::Cluster);
         assert!(row("Jira").dropped_by_strict);
         assert_eq!(row("agent peer (A2A)").group, TargetGroup::Agents);
+        assert_eq!(
+            row("package tool miro_board (network)").group,
+            TargetGroup::ToolGrants
+        );
         assert_eq!(row("OpenTelemetry (OTLP)").group, TargetGroup::Platform);
         let unknown = row("OpenBao (credentials)");
         assert_eq!(unknown.kind, TargetKind::Unknown);

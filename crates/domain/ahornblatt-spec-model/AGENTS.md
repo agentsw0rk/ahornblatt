@@ -31,7 +31,11 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - The `strategy` of a parsed spec stays unexpanded; `to_json` writes the spec with `strategy: None`.
 - Inherent methods of `AgentSpec` that need the strategies or the validation rules cannot live here; they are the extension trait `AgentSpecExt` in `ahornblatt-spec`.
 
-`AgentSpec::external_variables()` (`src/variables.rs`, ADR-0110 addendum): the environment variables the spec names itself – `${NAME}` placeholders in `mcp_servers.*.headers` and `agent_tools.*.headers`, the names of `builtin_tools.command.env`, `${NAME}` placeholders in `builtin_tools.fetch.headers` (`FetchSpec::headers`: allowed-host pattern → header name → value, added by the host to requests to that host); `placeholder_names(value)` scans one value. A credential source may supply these besides ahornblatt's own variables.
+`AgentSpec::external_variables()` (`src/variables.rs`, ADR-0110 addendum): the environment variables the spec names itself – `${NAME}` placeholders in `mcp_servers.*.headers` and `agent_tools.*.headers`, the names of `builtin_tools.command.env`, `${NAME}` placeholders in `builtin_tools.fetch.headers` (`FetchSpec::headers`: allowed-host pattern → header name → value, added by the host to requests to that host); `placeholder_names(value)` scans one value (`${basic:USER:PASSWORD}` names both variables); the header placeholders of `tools[].network` and `self_tools.network` count too (ADR-0135). A credential source may supply these besides ahornblatt's own variables.
+
+`NetworkGrantSpec` (`src/network.rs`, ADR-0135): the network grant of `tools[].network` and `self_tools.network` (`allowed_hosts`, `methods`, `headers` per allowed host, `insecure_http`, `max_response_bytes`, `request_timeout_ms`); pure data, the rules live in `ahornblatt-spec` and `ahornblatt-tools`.
+
+`ToolPackageSpec.network` (ADR-0135 stage 2): `BTreeMap<tool name in the package, NetworkGrantSpec>`, the grants of package tools that declare network access (keyed like `as`); its header placeholders are in `external_variables()`.
 
 ## Working on this crate
 - TDD: one test case per cycle, test + implementation + docs in one commit.

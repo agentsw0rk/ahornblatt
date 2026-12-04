@@ -70,6 +70,29 @@ impl Rules<'_> {
                     push(at, ValidationErrorKind::InvalidId { id: to.clone() });
                 }
             }
+            for (tool, grant) in &package.network {
+                let at = format!("{path}/network/{}", escape_pointer_token(tool));
+                let selected = package
+                    .tools
+                    .as_ref()
+                    .is_none_or(|tools| tools.contains(tool));
+                if !selected {
+                    push(
+                        at.clone(),
+                        ValidationErrorKind::UnknownTool { name: tool.clone() },
+                    );
+                } else if !is_snake_case_identifier(tool) {
+                    push(
+                        at.clone(),
+                        ValidationErrorKind::InvalidId { id: tool.clone() },
+                    );
+                }
+                let mut grant_errors = Vec::new();
+                super::network::check_grant(&at, grant, &mut grant_errors);
+                for error in grant_errors {
+                    push(error.path, error.kind);
+                }
+            }
         }
         self.check_tool_collisions(&self.tool_namespace(), &[ToolOrigin::Package], errors);
     }

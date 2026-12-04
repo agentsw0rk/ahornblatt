@@ -300,6 +300,27 @@ impl Cluster {
             .unwrap_or_default())
     }
 
+    /// Like [`Cluster::list`], but `None` when the API does not serve the collection (404: an
+    /// add-on such as the metrics server is not installed) instead of an empty list.
+    pub async fn list_served(
+        &self,
+        kind: &Kind,
+        namespace: Option<&str>,
+    ) -> Result<Option<Vec<Value>>, K8sError> {
+        let (status, text) = self
+            .call("GET", &kind.collection(namespace), &[], None)
+            .await?;
+        if status == 404 {
+            return Ok(None);
+        }
+        Ok(Some(
+            parse(&text)?["items"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+        ))
+    }
+
     /// Applies `desired` (server-side, forced, field manager [`FIELD_MANAGER`]) unless this tool
     /// applied exactly this object before.
     pub async fn ensure(

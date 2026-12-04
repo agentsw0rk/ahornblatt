@@ -31,6 +31,16 @@ impl BuildingToolFactory {
         })
     }
 
+    /// Factory that builds with `builder` and instantiates in `runtime` – the runtime with the
+    /// fallback grant of `self_tools.network` (ADR-0135, `tool_network::runtime_for_self_made`).
+    pub fn with_runtime(builder: ToolBuilder, runtime: SandboxRuntime) -> Self {
+        Self {
+            builder,
+            runtime: Arc::new(runtime),
+            save_dir: None,
+        }
+    }
+
     /// Stores each built tool as `<name>.json` + `<name>.rs` in `dir` (format of
     /// ADR-0073), so that later runs have it via the tools directory.
     pub fn with_save_dir(mut self, dir: impl AsRef<Path>) -> Self {
@@ -63,6 +73,7 @@ impl ToolFactory for BuildingToolFactory {
                 description: tool.description,
                 args: tool.args,
                 code: tool.code,
+                network: None,
             };
             let builder = self.builder.clone();
             let (spec, artifact) = tokio::task::spawn_blocking(move || {

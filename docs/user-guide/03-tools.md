@@ -83,13 +83,14 @@ Tool code does not run directly on your machine but as a WebAssembly module in a
 isolated environment. Inside it:
 
 - Only the Rust standard library and `serde_json` are allowed.
-- No network, no file system, no environment variables.
+- No network unless the spec grants it to this tool (see [Network access for tools](#network-access-for-tools)), no file system, no environment variables.
 - Computing time and memory are limited; every call starts fresh.
 - Constructs that could access your machine during compilation or weaken protections are rejected
   by ahornblatt up front: `include!`, `include_str!`, `include_bytes!`, `env!`, `option_env!`, `mod`,
   `extern`, `unsafe` and attributes (`#[…]`).
 
-For files there are built-in tools (further below), for network services MCP servers
+For files there are built-in tools (further below); for network services you either grant the tool
+network access ([below](#network-access-for-tools)) or use MCP servers
 ([Chapter 8](08-external-tools-and-agents.md)).
 
 ### Running it
@@ -659,6 +660,101 @@ generate in CI.
 - With a [tool policy](#trust-the-tool-policy-and-signatures): the allowed registries and git hosts
   first (before the cache, the lockfile or the network are looked at), then, with
   `require_signatures`, the signature.
+
+## Network access for tools
+
+A tool can call web services itself, but only the hosts its spec entry names. The tool code does
+not get a socket: it asks the host through one function (tool ABI v2, [ADR-0135](../adr/0135-network-access-for-wasm-tools.md)),
+and the host applies the rules below. Without a `network` entry a tool has no network, exactly as
+before ([`examples/03-network-tool.json`](examples/03-network-tool.json)):
+
+```json
+{
+  "name": "list_items",
+  "description": "Lists the items of a board",
+  "args": { "type": "object", "properties": { "board_id": { "type": "string" } }, "required": ["board_id"] },
+  "code": "…",
+  "network": {
+    "allowed_hosts": ["api.example.com"],
+    "methods": ["GET"],
+    "headers": { "api.example.com": { "Authorization": "Bearer ${BOARD_TOKEN}" } },
+    "max_response_bytes": 2097152,
+    "request_timeout_ms": 10000
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `allowed_hosts` | **Required**, not empty: exact hosts or `*.domain`. Anything else is refused |
+| `methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`; default all |
+| `headers` | Per allowed host: header name → value. `${NAME}` comes from the environment (so from a [credential source](12-credentials-from-openbao.md)), `${basic:USER:PASSWORD}` becomes `Basic base64(user:password)` |
+| `insecure_http` | Hosts (`host` for any port, `host:port`) that may be called with plain `http://`; each must be in `allowed_hosts`. Default: HTTPS only |
+| `max_response_bytes` | 1 to 67108864, default 1048576; a longer body is cut and marked `truncated` |
+| `request_timeout_ms` | 1 to 300000, default 30000 |
+
+In the tool code use `HttpRequest`, which is always there in tools (not in code of graphs):
+
+```rust
+let response = HttpRequest::post("https://api.example.com/v2/boards")
+    .header("Accept", "application/json")
+    .json(&serde_json::json!({ "name": "Plan" }))   // body + Content-Type: application/json
+    .send()?;                                       // Err(text) when refused or failed
+response.status; response.ok(); response.header("Content-Type"); response.body;
+response.json()?;                                   // the body as serde_json::Value
+```
+
+`send` returns `Err(text)` for every refusal, transport error and timeout, so `?` works; the tool
+never traps because of the network.
+
+**What the host enforces** (the same rules as for `fetch`):
+
+- the host must be in `allowed_hosts`; the name is resolved first and the connection goes to the
+  address that was checked; **private, loopback and link-local addresses are refused unless the
+  host is listed exactly**;
+- HTTPS unless the host is in `insecure_http`; redirects are followed at most 5 times and **every
+  hop is checked again**; a redirect from `https://` to `http://` is refused;
+- the headers of the grant are set per host on every hop, so they never go to another host after a
+  redirect (nor does an `Authorization` header the tool set itself); a header the tool sets with
+  the same name is replaced; `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`,
+  `Proxy-*`, `TE`, `Trailer` and `Keep-Alive` cannot be set;
+- at most 32 requests per tool call, a request of at most 2 MiB (the body at most 1 MiB), and a
+  tool without a time limit of its own gets 120 s per call; each request gets at most what is left;
+- **secrets stay out of sight:** the tool never sees a header value of the grant. Should a server
+  echo one, or the tool put one into its output, it is replaced by `***` in the response, in error
+  texts and in the tool's result – so events, logs, spans and the model never see it. Error texts
+  never contain the URL or a header value.
+
+**Where a grant can be given.** In an entry of `tools` and in a `tool_files` entry (it has the
+format of a `tools` entry). **Not** in `tools_dir` files: that folder can be written by the agent
+([Chapter 10](10-self-made-tools.md)), so a file with a `network` field is skipped with a note.
+Tools that the agent builds itself and the tools of `tools_dir` get only the one grant
+`self_tools.network`. A tool of a [package](#tool-packages-from-a-registry-tool_packages) that
+declares network access in its manifest gets its grant in the `tool_packages` entry, under the
+tool's name in the package (see [chapter 15](15-the-tool-catalog.md#tools-that-call-the-network)).
+
+**The tool policy bounds grants.** The table `[tool_packages]` of `ahornblatt.toml` (see [Trust](#trust-the-tool-policy-and-signatures))
+takes four more keys: `allowed_network_hosts` (which hosts a grant may name; an empty list allows no
+network at all), `allow_insecure_http` (default `true`), `max_network_response_bytes` (default
+16 MiB) and `max_network_request_timeout_ms` (default 120000). A grant outside them is an error
+when the spec is loaded and in `spec validate`, with the JSON pointer:
+
+```text
+agent.json:/tools/0/network/allowed_hosts/0: 'api.miro.com' is not allowed by the tool policy: allowed_network_hosts lists '*.intra.example'
+```
+
+**What is checked when.** `spec validate` checks the shape of the grant (see the
+[reference](reference-spec.md#network)) and the policy bound. A missing variable in a header fails
+the start (`tools.list_items.network.headers.api.example.com.Authorization: missing environment variable BOARD_TOKEN`).
+A module that calls the network without a grant is refused when it is loaded.
+
+**Generated crates and images** need the feature `tool-network` of the facade (the generator
+switches it on); `spec egress` and `app/egress.json` list the granted hosts (`https` 443, plain
+http with the port of the `insecure_http` entry or 80).
+
+**Changed behaviour for `fetch`:** it now uses the same guard, so a redirect from `https://` to
+`http://` is refused even with `allow_http`, and the `Authorization`/`Cookie` headers a caller
+sets are not carried to another host by a redirect.
 
 ## Skills: instructions the agent loads on demand: `skills`
 

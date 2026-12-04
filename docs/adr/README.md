@@ -136,9 +136,10 @@
 | [0132](0132-studio-assistant.md) | An assistant in ahornblatt studio that builds the spec with an LLM | Accepted |
 | [0133](0133-bounded-retries-of-a2a-calls.md) | Bounded retries of A2A calls – only where the request did not run, three attempts at most | Accepted |
 | [0134](0134-improving-a-harness-from-its-runs.md) | Improving a harness from its own runs – test cases, candidates verified against a baseline, one diff for approval, experience | Proposed |
-| [0135](0135-network-access-for-wasm-tools.md) | Network access for WebAssembly tools – one host function, hosts granted by the spec, credentials inserted by name | Proposed |
+| [0135](0135-network-access-for-wasm-tools.md) | Network access for WebAssembly tools – one host function, hosts granted by the spec, credentials inserted by name | Accepted |
 | [0137](0137-ahornblatt-studio-in-kubernetes.md) | ahornblatt studio in Kubernetes – n active instances, one shared volume, an owner per workspace with a Lease and forwarding | Accepted |
 | [0138](0138-tool-packages-in-ahornblatt-studio.md) | Tool packages in ahornblatt studio – browse and use, manage, create; signing key in OpenBao | Accepted |
 | [0139](0139-rename-to-ahornblatt.md) | Rename the project to ahornblatt – no transition, programs, crates, variables, cluster objects and repositories renamed, release 0.2.0 | Accepted |
+| [0140](0140-light-mode.md) | Light mode for ahornblatt studio – assistant-centred view for business users, history with undo, approval cards, phased | Accepted |
 
 New ADRs: next free number, same format (Status, Context, Decision, Consequences). Superseded ADRs are not deleted but set to `Superseded by ADR-XXXX`.

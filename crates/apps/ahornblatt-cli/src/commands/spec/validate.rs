@@ -13,6 +13,15 @@ pub fn run(io: &Io, file: &Path) -> ExitCode {
             for warning in tree.warnings() {
                 errln!(io, "{warning}");
             }
+            // The network bound of the tool policy (ADR-0135), like the loader applies it.
+            let config = ahornblatt_host::config::RegistryConfig::from_env(
+                &ahornblatt_host::config::ProcessEnv,
+            );
+            match tree.network_policy_violations(&config) {
+                Ok(violations) if violations.is_empty() => {}
+                Ok(violations) => return report(io, Err(violations.join("\n"))),
+                Err(error) => return report(io, Err(error)),
+            }
             outln!(io, "{}: valid", file.display());
             ExitCode::SUCCESS
         }

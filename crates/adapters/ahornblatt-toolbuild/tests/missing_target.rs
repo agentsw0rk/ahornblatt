@@ -2,8 +2,6 @@
 //! crate for `core`") is explained with what to run. A stand-in for cargo (through the isolation
 //! wrapper) prints rustc's message, so no real toolchain state is needed.
 
-use std::os::unix::fs::PermissionsExt;
-
 use ahornblatt_spec::ToolSpec;
 use ahornblatt_toolbuild::{BuildError, ToolBuilder, target_installed_in};
 use serde_json::json;
@@ -14,6 +12,7 @@ fn noop() -> ToolSpec {
         description: "Does nothing".into(),
         args: json!({ "type": "object" }),
         code: "Ok(String::new())".into(),
+        network: None,
     }
 }
 
@@ -64,9 +63,10 @@ fn other_compile_errors_get_no_hint() {
 fn the_target_is_installed_when_the_sysroot_of_rustc_has_it() {
     let dir = ahornblatt_test::TestDir::new("sysroot-probe");
     let sysroot = dir.path().join("sysroot");
-    let rustc = dir.path().join("rustc");
-    std::fs::write(&rustc, format!("#!/bin/sh\necho '{}'\n", sysroot.display())).unwrap();
-    std::fs::set_permissions(&rustc, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let rustc = dir.write_script(
+        "rustc",
+        &format!("#!/bin/sh\necho '{}'\n", sysroot.display()),
+    );
     let rustc = rustc.to_str().unwrap();
 
     assert_eq!(target_installed_in(rustc), Some(false));

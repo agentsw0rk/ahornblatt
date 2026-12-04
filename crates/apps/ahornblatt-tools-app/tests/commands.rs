@@ -833,3 +833,37 @@ fn a_signed_push_signs_the_index_and_a_policy_that_requires_signatures_checks_it
         "{unsigned:?}"
     );
 }
+
+#[test]
+fn inspect_and_catalog_show_the_declared_network_access() {
+    let dir = work("network-declaration");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let registry = runtime.block_on(TestRegistry::start());
+    registry.push(
+        "test/net",
+        "1.0",
+        &TestPackage::new("net", "1.0.0")
+            .tool("board", "Reads a board", json!({ "type": "object" }), PONG_MODULE.as_bytes())
+            .network(
+                "board",
+                json!({ "hosts": ["api.miro.com"], "credentials": ["MIRO_TOKEN"], "methods": ["GET"] }),
+            ),
+    );
+    let host = registry.host();
+    let reference = format!("{host}/test/net:1.0");
+    let shown = text(&tools(&["inspect", &reference, "--cache", "cache"], &dir).stdout);
+    assert!(
+        shown.contains("    network: api.miro.com; credentials MIRO_TOKEN; methods GET"),
+        "{shown}"
+    );
+    let added = tools(&["catalog", "add", &reference], &dir);
+    assert!(added.status.success(), "{added:?}");
+    let env = [("AHORNBLATT_TOOLS_CATALOG", host.as_str())];
+    let shown = text(&tools_with_env(&["catalog", "show", "net"], &dir, &env).stdout);
+    assert!(
+        shown.contains(
+            "    capabilities: network: api.miro.com; credentials MIRO_TOKEN; methods GET"
+        ),
+        "{shown}"
+    );
+}

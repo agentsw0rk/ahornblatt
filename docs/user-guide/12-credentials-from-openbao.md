@@ -158,7 +158,8 @@ Rules:
 
 - You may map the variables from the [table of environment variables](reference-cli.md#environment-variables)
   and every variable **your spec names itself**: a `${NAME}` placeholder in the `headers` of an
-  `mcp_servers` or `agent_tools` entry or of `builtin_tools.fetch.headers`, or a name in
+  `mcp_servers` or `agent_tools` entry or of `builtin_tools.fetch.headers`, a `${NAME}` or `${basic:USER:PASSWORD}` placeholder in the `headers` of a tool's
+  [network grant](03-tools.md#network-access-for-tools) (`tools[].network`, `self_tools.network`), or a name in
   `builtin_tools.command.env`. For `"Authorization": "Bearer ${MIRO_TOKEN}"` map
   `MIRO_TOKEN = "openbao:kv/agents/bot/miro#value"`. Variables that are read from the process
   environment directly (`CARGO`, `RUSTC`, `HOME`, `PATH`, `DOCKER_CONFIG`, `AHORNBLATT_CREDENTIALS`,

@@ -9,7 +9,6 @@ use std::sync::Arc;
 use ahornblatt_agents::FrameSink;
 use ahornblatt_agents::events::{Feature, Interceptor};
 use ahornblatt_interpreter::{InterpretedAgent, Interpreter};
-use ahornblatt_sandbox::SandboxRuntime;
 use ahornblatt_spec::AgentSpec;
 use ahornblatt_toolbuild::ToolBuilder;
 use futures_util::future::BoxFuture;
@@ -283,7 +282,12 @@ impl AgentLoader {
                 if spec.tools.is_empty() && !has_code && resolution.package_tools.is_empty() {
                     None
                 } else {
-                    let sandbox = SandboxRuntime::new().map_err(|error| fail(&error))?;
+                    let sandbox = crate::tool_network::runtime_for(
+                        &resolution.spec,
+                        &resolution.package_tools,
+                        &*self.env,
+                    )
+                    .map_err(|error| fail(&error))?;
                     Some(Arc::new(sandbox))
                 };
             let base_dir = node.base_dir();
@@ -337,8 +341,13 @@ impl AgentLoader {
             interpreter = interpreter.with_package_tools(provisioned.package_tools());
             // Self-made tools (ADR-0075); with `save` they end up in the tools directory.
             if let Some(self_tools) = &spec.self_tools {
-                let mut factory = crate::self_tools::BuildingToolFactory::new(self.builder.clone())
-                    .map_err(|error| fail(&error))?;
+                let runtime =
+                    crate::tool_network::runtime_for_self_made(&resolution.spec, &*self.env)
+                        .map_err(|error| fail(&error))?;
+                let mut factory = crate::self_tools::BuildingToolFactory::with_runtime(
+                    self.builder.clone(),
+                    runtime,
+                );
                 if let (true, Some(dir)) = (self_tools.save, &spec.tools_dir) {
                     factory = factory.with_save_dir(base_dir.join(dir));
                 }

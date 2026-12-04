@@ -48,6 +48,22 @@ impl ToolsDir {
         })
     }
 
+    /// Like [`ToolsDir::new`] with the sandbox the tools are instantiated in: the one with the
+    /// fallback grant `self_tools.network` (ADR-0135, `tool_network::runtime_for_self_made`).
+    pub fn with_runtime(
+        dir: impl AsRef<Path>,
+        builder: ToolBuilder,
+        taken: Vec<String>,
+        runtime: SandboxRuntime,
+    ) -> Self {
+        Self {
+            dir: dir.as_ref().to_owned(),
+            builder,
+            runtime: Arc::new(runtime),
+            taken,
+        }
+    }
+
     /// Reads all `*.json` of the directory, builds new and changed tools (cache via the
     /// checksum) and returns the usable ones; errors end nothing, they are listed in `skipped`.
     pub async fn load(&self) -> LoadedTools {
@@ -132,6 +148,14 @@ fn build_one(
     let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let mut document: serde_json::Value =
         serde_json::from_str(&text).map_err(|error| format!("not JSON: {error}"))?;
+    // The folder may have been written by the agent (`self_tools.save`): a grant in it would let
+    // the agent grant itself access (ADR-0135).
+    if document.get("network").is_some() {
+        return Err(
+            "`network` in a tools_dir file is not a grant; put the tool in tool_files or grant it with self_tools.network"
+                .into(),
+        );
+    }
     let base = path.parent().unwrap_or(Path::new("."));
     ahornblatt_agent_tree::resolve_code_file(&mut document, base, "")?;
     let tool: ToolSpec =

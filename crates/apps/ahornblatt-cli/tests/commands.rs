@@ -964,3 +964,60 @@ fn harness_generate_names_the_file_of_a_harness_that_is_no_json() {
     );
     assert!(!build.exists());
 }
+
+fn network_spec(dir: &TestDir, host: &str) -> String {
+    let file = dir.join("agent.json");
+    std::fs::write(
+        &file,
+        serde_json::json!({
+            "spec_version": 1, "name": "agent",
+            "model": { "provider": "ollama", "id": "m" },
+            "tools": [{
+                "name": "board", "description": "d", "args": { "type": "object" },
+                "code": "Ok(String::new())",
+                "network": { "allowed_hosts": [host] }
+            }],
+            "strategy": { "kind": "single_run" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    file.display().to_string()
+}
+
+#[test]
+fn validate_reports_network_grants_that_the_tool_policy_does_not_allow() {
+    let dir = TestDir::new("validate-network-policy");
+    let file = network_spec(&dir, "api.miro.com");
+    std::fs::write(
+        dir.join("ahornblatt.toml"),
+        "[tool_packages]\nallowed_network_hosts = [\"*.intra.example\"]\n",
+    )
+    .unwrap();
+
+    let (code, output) = ahornblatt(&["spec", "validate", &file]);
+
+    assert_ne!(code, ExitCode::SUCCESS);
+    assert!(
+        output.stderr().contains(
+            ":/tools/0/network/allowed_hosts/0: 'api.miro.com' is not allowed by the tool policy"
+        ),
+        "{}",
+        output.stderr()
+    );
+}
+
+#[test]
+fn validate_accepts_network_grants_inside_the_tool_policy() {
+    let dir = TestDir::new("validate-network-policy-ok");
+    let file = network_spec(&dir, "wiki.intra.example");
+    std::fs::write(
+        dir.join("ahornblatt.toml"),
+        "[tool_packages]\nallowed_network_hosts = [\"*.intra.example\"]\n",
+    )
+    .unwrap();
+
+    let (code, output) = ahornblatt(&["spec", "validate", &file]);
+
+    assert_eq!(code, ExitCode::SUCCESS, "{}", output.stderr());
+}

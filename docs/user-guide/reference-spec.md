@@ -68,9 +68,23 @@ Applies to `model`, `subgraphs.*.model`, `knowledge.embedding_model` and
 | `args` | JSON Schema | **required** | Schema of the arguments |
 | `code` | text | required (or `code_file`) | Body of `fn tool(args: serde_json::Value) -> Result<String, String>` |
 | `code_file` | path | – | Code from a file instead of `code`; exactly one of the two |
+| `network` | [network grant](#network) | – | Hosts the tool may call through `HttpRequest` ([3](03-tools.md#network-access-for-tools)); without it no network |
 
 A file from `tool_files` or `tools_dir` contains the same fields; its `code_file` is relative to
 the tool file.
+
+### `network`
+
+In `tools[].network` and `self_tools.network` ([chapter 3](03-tools.md#network-access-for-tools)):
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `allowed_hosts` | list of text | **required** | Exact hosts, IP addresses or `*.domain`; not empty |
+| `methods` | list of text | all | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` |
+| `headers` | object host → object name → value | – | Per allowed host; `${NAME}` and `${basic:USER:PASSWORD}` placeholders |
+| `insecure_http` | list of text | – | `host` or `host:port`, each covered by `allowed_hosts`; no `*.` |
+| `max_response_bytes` | number | `1048576` | 1 to 67108864 |
+| `request_timeout_ms` | number | `30000` | 1 to 300000 |
 
 ### `tool_packages`
 
@@ -84,12 +98,15 @@ Each entry names exactly one source.
 | `git` | text | – | Git source instead of `oci`: repository URL (`https://`; `http://` only for `localhost` and `127.0.0.1`; no user info, the token is `GIT_TOKEN`) |
 | `path` | text | repository root | Git only: folder of the package in the repository (relative, no `..`) |
 | `rev`, `tag`, `branch` | text | – | Git only, exactly one: a commit (7 to 40 lowercase hex digits), or a tag or branch that is resolved to a commit and locked |
+| `network` | object `name → `[network grant](#network)` | `{}` | Network grants of imported tools that declare network access ([15](15-the-tool-catalog.md#tools-that-call-the-network)); the key is the tool's name in the package (like the keys of `as`) and, when `tools` is given, one of the selected tools |
 
 The tools join the namespace of all other tools. Names that are known without fetching the package
 (those listed in `tools`, after renaming) are checked by `spec validate`, which never needs the
 network; the tools of an entry without `tools`, unknown tool names and the ABI version are checked
 when the package is resolved (`spec run`, `spec build`, `tools lock`). Resolving writes
 `ahornblatt.lock` next to the spec.
+
+`network` grants are checked like `tools[].network` (same errors, pointers `/tool_packages/<i>/network/<tool>/…`; a key that `tools` does not select is `UnknownTool`), bounded by the tool policy, listed by `spec egress`, and their header placeholders are variables of the spec. When the package is resolved, a grant is **narrowed to what the package declares** (hosts the package does not name are removed, `insecure_http` and `methods` likewise; a warning names each cut); a tool that declares network access but has no grant, a grant without any declared host, or declared credentials that no header of the grant uses are errors that name the tool, the hosts and the credentials.
 
 ### `skills`
 
@@ -119,6 +136,7 @@ git sources are checked when they are fetched.
 | `max_code_bytes` | number | `20000` | At most this many bytes of code per tool |
 | `confirm` | bool | `true` | A human confirms every build |
 | `save` | bool | `false` | Store built tools in the `tools_dir`; needs `tools_dir` |
+| `network` | [network grant](#network) | – | The one grant of all self-made tools and of the `tools_dir` tools |
 
 ### `limits`
 
@@ -435,6 +453,14 @@ and the result of the node.
 | `HeadersHostNotAllowed` | `'<host>' is not in `allowed_hosts`: `headers` can only name an allowed host` | a key of `builtin_tools.fetch.headers` that is not an entry of `allowed_hosts` |
 | `InvalidHeaderName` | `'<name>' is not a valid HTTP header name` | a header name of `fetch.headers` (at `…/fetch/headers/<host>/<name>`) |
 | `AuthorizationHeaderWithAuth` | `'<host>' has `auth` (workload identity) and an `Authorization` header: they exclude each other` | `fetch.headers` sets `Authorization` for a host that overlaps a `fetch.auth` key |
+| `GrantWithoutHosts` | `allowed_hosts is empty: the tool could not call any host` | `network.allowed_hosts` is `[]` (`…/network/allowed_hosts`) |
+| `InvalidHttpMethod` | `'<m>' is not one of GET, POST, PUT, PATCH, DELETE, HEAD` | an entry of `network.methods` |
+| `ForbiddenGrantHeader` | `'<name>' is set by the HTTP client and cannot be configured` | `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `Proxy-*`, `TE`, `Trailer` or `Keep-Alive` in `network.headers` |
+| `InvalidPlaceholder` | `unterminated … in the header value`, `'<x>' is not a variable name` or a `basic` placeholder without two variable names | a malformed `${…}` placeholder in `network.headers` |
+| `InsecureHttpHostNotAllowed` | `'<host>' is not in allowed_hosts: insecure_http can only name an allowed host` | `network.insecure_http/<j>` |
+| `InvalidInsecureHttpEntry` | `'<e>' is not host or host:port (no *.: plain http only for named hosts)` | `network.insecure_http/<j>` |
+| `NetworkLimitOutOfRange` | `<field> must be from 1 to <max>, not <n>` | `max_response_bytes` or `request_timeout_ms` |
+| (tool policy) | `'<host>' is not allowed by the tool policy: allowed_network_hosts lists …` | a grant outside the `[tool_packages]` network keys; at the pointer of the grant, found by `spec validate` and when loading, not by the single-spec check |
 | `EmptyAllowedHosts` | `allowed_hosts is empty: the fetch tool could not call any host` | `builtin_tools.fetch.allowed_hosts` is `[]` |
 | `InvalidAllowedHost` | `'<host>' is not a host: …` | an entry with scheme, path, port or a stray `*` (`…/allowed_hosts/<i>`) |
 | `DirectoryOutsideRoot` | ``the directory must be relative and inside the root, without `..` `` | `builtin_tools.git.directory` is absolute or contains `..` |

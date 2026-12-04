@@ -137,9 +137,11 @@ throughout, and keeps its domain core free of I/O.
   draws, saves and runs specs with tools of its own while you watch – both edit one working copy in the
   backend with invertible operations and live sync, the agent's changes light up on the canvas and
   in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace; its answers render as safe markdown and reasoning that local models leak into an answer is folded into a Reasoning block (the run transcript does the same). Build, deploy and cluster logs show their ANSI colours. GitHub workspaces follow in part 2b. In Enterprise setups the studio also runs as a pod in your cluster (one instance, behind your own login; the image comes from the studio's private image build and `ahornblatt-k8-ops studio deploy` installs it; [chapter 16](docs/user-guide/16-ahornblatt-studio.md#running-the-studio-in-the-cluster)).
+* **Light mode in ahornblatt studio** (**Enterprise**, F14.47, [ADR-0140](docs/adr/0140-light-mode.md); built in stages, stages A to C are in): a second shell for people who are not developers – no canvas, no JSON, no Kubernetes terms. A **Light | Expert** switch (remembered per browser; the workspace default is `deployment.studio.mode` of the workspace configuration, chosen in the setup and when a workspace is created), *My agents* (one card per harness with a plain status: running, changes not published, not published, paused, needs attention), a chat with the assistant per agent, and *Open in Expert mode* deep links. Stage B adds a **History** panel (what happened, in words, kept 180 days) with **Undo** for a change that is not published yet, **Roll back** and numbered versions to go back to; Stage C adds cards in the chat (agent, question with buttons, test run with its cost, approval, progress, error with *Fix it*), the assistant tools to create, test, deploy and roll back an agent (always after your approval), a price table and the cost per run, and a deploy that publishes, builds and starts an agent as one job; templates, suggestions and the secure secret field follow.
 * **Serving:** CLI, chat, HTTP service with streaming and per-user tokens (opt-in chat API
   `/api/chat` and `/api/signature` with `--chat-api`, used e.g. by AgentWeaver), Agent2Agent (A2A)
   server, and MCP server – an agent becomes a tool for Claude Desktop or your IDE.
+* **Network access for tools (ADR-0135):** a tool (spec, `tool_files`, self-made via `self_tools.network`) may call the hosts of its `network` grant through `HttpRequest` (tool ABI v2, one host import `ahornblatt::http_request`): allowed hosts, methods, per-host headers with `${VAR}`/`${basic:…}` the tool never sees (and that are masked in results, errors and events), plain http only for `insecure_http`, redirects checked per hop, private addresses refused, limits and a policy upper bound in `[tool_packages]` (`allowed_network_hosts`, …); `fetch` runs on the same guard (a redirect from https to http is now refused); tool packages declare the access they need in their manifest (`network`, tool ABI 2; covered by the package signature, shown by `tools inspect` and the catalog) and the spec grants it in `tool_packages[].network`, narrowed to the declaration; user guide chapters 3 and 15.
 * **Egress list:** `spec egress` prints every destination an agent and its local sub-agents may reach, derived from the specs (model hosts, MCP servers, remote agents, `fetch` hosts, Jira, git, System One, knowledge URLs, OpenBao, …) with `phase` and `from_env`; `spec generate --dockerfile` writes it to `app/egress.json` ([ADR-0110](docs/adr/0110-workload-identity-for-tools-and-credentials.md)).
 * **Code generation:** `spec generate` writes a crate with typed functions; with the `app`
   feature, `run_app` wires providers, MCP, knowledge, built-in tools, sub-agents and memory just
@@ -459,9 +461,168 @@ service (RKEV) are already done.
 
 ## Versioning
 
-ahornblatt is a 1.0 pre-release (crate version 0.2.0): APIs may change between commits until the first
+ahornblatt is a 1.0 pre-release (crate version 0.3.0): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.3.0
+
+What is new (commit subjects since Release 0.2.0; group and reword them):
+
+- Assistant: trace a failing generated crate to the builder image, not to the spec
+- Studio: a development build refuses every released builder image and suggests none
+- Release script: step 10 bumps main to the next -dev version after the studio image
+- Docs: ADR-0136 addendum "Run variables" (supersedes the test-runs-read-OpenBao addendum), ADR-0140, user guide 16, studio AGENTS
+- Studio: explicit button to write studio run variables as cluster secrets, copied by the backend
+- Studio: the run panel and the light test card offer "Set for studio runs" when a run lacks a variable
+- Studio: Run variables dialog in the Settings menu and studio-run state next to the cluster state in the network credentials
+- Studio: a run that fails to load for a missing environment variable carries its name as missing_variable
+- Studio: every studio run reads the workspace run variables and redacts them; studio runs no longer read OpenBao
+- Studio: per-workspace run variables stored next to keys.json, with list, set and remove routes
+- Studio: the light chat renders answers and the test card answer as markdown with folded reasoning
+- Studio: the light chat scrolls on its own, the page, header, agent list and composer stay fixed; e2e scenario long-chat
+- Studio: expert runs read the mapped secrets of the harness for that run only and redact them; a note when they cannot be read
+- Studio: use the workspace's [harness] ollama_host for model discovery, runs and the assistant when the process has no OLLAMA_HOST
+- Studio: the light chat reads the agent list once when a turn ends and then selects the new agent
+- Studio: effect-block-body also refuses return of a call in a block body unless its name says it returns a cleanup
+- Studio: switching between the light and the expert shell no longer drops a running turn (the light chat does not reset the store, init clears the agent scope)
+- check --affected runs the light shell interaction e2e after the start smoke test; documented in the AGENTS.md files
+- Studio: component tests with Testing Library and jsdom for the light chat, the cards, the history panel and the agent list
+- Studio: ESLint rule effect-block-body (an effect callback has a block body or returns a function) and the two effects of EditorApp fixed
+- Studio: the light chat reloads the agent list and the history when a turn ends, so a new agent card no longer says Looking up the agent for up to 15 s; e2e scenarios adapted
+- Studio: the light chat effect that scrolls to the end no longer returns the Promise of scrollIntoView (React: destroy is not a function after every message)
+- Studio: interaction e2e for the light shell (answer, failing provider, choice, approvals, history, mode switch) against a model stand-in; it reproduces the destroy is not a function crash
+- Studio: the light agent name drops the .harness.json suffix and every problem case says its concrete reason (settings, spec, deploy, publish, cluster, setup)
+- check --affected runs the frontend lint, tsc and unit tests as the step studio-web when studio/web changed
+- Studio: the agent card selects the raw agents list and finds the agent outside the store selector (error 185 rule)
+- Merge the guardrails (stable store selectors, host features, studio registry, write_script, push guard, start smoke, otel in the studio) and the light shell render fix into light mode stages B and C
+- Docs: light mode stage C (cards, test runs, price table, deploy and rollback from the chat) in the user guide, ADR-0140, the ADR-0136 addendum, F14.47, the AGENTS.md files and the README
+- Studio: the rollback tool of the light assistant asks first, then deploys the earlier version again and records it as a rollback
+- Studio: the deploy tool of the light assistant asks first with the cost line, then releases the agent and the chat follows it with a progress card
+- Studio: a release (POST harnesses/{path}:release) publishes, builds and deploys an agent as one job with a progress event per stage, refused in plain words until the admin finished the setup; the OpenAPI shows the 202 of :rollback on a deploy
+- Studio: the cost per run of an agent is the mean of its recent test runs (kept with each test_run event) and shown on the agent list, unknown before the first test
+- scripts/studio-smoke.sh: work on a private copy of the frontend outside the repository (npm ci only when the lock changed, Chromium installed there), STUDIO_WEB_DIR keeps in-place use
+- Studio: build with otel like the other apps, so specs with tracing export their spans in studio runs; no host feature exclusions left
+- Studio: a studio-wide price table filled from the providers' list prices (source and date 2026-12-04), editable under Settings, prices every run; a local model costs nothing and an unknown one stays unknown
+- Studio: the light chat shows a test card (what was sent, the answer, time and an honest cost) when the assistant runs a test
+- Studio: run_test, a light mode tool, runs the agent in the studio with its mapped secrets read from OpenBao in memory for that run only, redacts them everywhere, and always writes a test_run event
+- Studio: start smoke test (npm run smoke, scripts/studio-smoke.sh) loads the expert and light shell in headless Chromium with screenshots and fails on page, console or React errors; run by check --affected when the studio UI or backend changed
+- Studio: ask_choice, a light mode tool, shows a clarifying question as a choice card whose click is the next message
+- scripts/push-guard.sh: report commits that weaken the checks (xtask, lint configuration, ignore/allow/disable, deleted tests, raised bounds) and exit 3; private, documented in RELEASING.md
+- ahornblatt-test: write_script and set_mode (a script is started once to wait out ETXTBSY); check-arch forbids setting 0o7xx by hand in test code; call sites migrated, the oci spawn lock removed
+- xtask: check-arch forbids RegistryConfig::from_env, RegistryAuth::from_env and AHORNBLATT_REGISTRY_AUTH in the studio outside registry_auth.rs; validate, catalog and package routes now use studio_registry
+- Studio: How it works of an agent, three to five plain sentences written once per spec version (GET light/description) and shown on the agent card
+- Studio: the light chat shows an agent card (purpose, brain, runs and cost, what it may do, Edit in chat, Open in Expert mode) when the assistant creates an agent, and New agent starts a chat for it
+- Studio: create_agent, a light mode tool of the assistant, asks first and then makes a draft agent (spec and harness, one history entry) and binds the conversation to it
+- xtask: check-arch requires every app with an explicit ahornblatt-host feature list to enable all of the host default features (tool-network), exclusions in a commented table
+- Studio: the assistant passes a plain summary and a reason with save_spec and write_harness, which the history shows instead of the computed sentence (NewEvent::why is in use)
+- Studio: assistant approvals carry a kind, a title, plain effects and a cost line, the light chat shows them as an approval card, and every decision is written to the history
+- Studio: ESLint rule stable-store-selectors forbids selectors that build a value (React error 185), the seven existing ones fixed, "correct once, then a rule" in AGENTS.md
+- Studio: the assistant takes mode light and an agent on a message, adds the plain-words rules and works on the agent's own spec
+- Studio: select stable values in the light chat and the inspector so the light shell no longer loops (React error 185)
+- Docs: light mode stage B - history, undo, roll back and versions in the user guide, ADR-0140 implementation notes, F14.47, the studio AGENTS.md files and the README
+- Studio: a failed run of the editor is written to the history as test_run (owner decision 6: runs of the assistant and light mode are always recorded, an editor run only on failure), and the event log loses its blanket dead-code allowance
+- Studio: the History panel has Undo for a change not published yet and Roll back (to before a change, or to an earlier version) behind a question, the refusal shown in the backend's words
+- Studio: the light shell has a History panel - the entries of the selected agent or all, in words, with the marker (not published yet, in a version, running now, undone), the plain diff and older pages, a drawer under 1024 px
+- Studio: every successful deploy is a numbered version (GET /versions, version in /light/agents), :deploy takes only the image of a listed version, and POST /events/{id}:rollback on a deploy redeploys that version and records rolled_back
+- Studio: POST /events/{id}:rollback rolls back a draft change and everything after it in the agent, every file back to the state before the earliest of them, all or nothing
+- Studio: POST /events/{id}:undo takes a not yet deployed change out through the studio's ops (a spec stays open and live), refuses when a later change builds on it, the file was edited elsewhere or has unsaved edits, and records change_undone
+- Studio: the undo dependency check - a draft change can be undone on its own unless a later change of the same file builds on it, and the history says so per change (can_undo)
+- Studio: the history marks every change as draft, in a version or undone and the deploy that runs; /light/agents counts the drafts since the last deploy
+- Studio: GET /events (filters by agent and kind, paging, newest first, the agent in words) and GET /events/stream (live) over the workspace event log
+- Studio: a stored or deleted secret is written to the event log by name only (key, variable, version), and the log is part of the check that the value is kept nowhere
+- Studio: the end of a build, a deploy and a publication, and an undeploy or removal, are written to the event log (once each, with the reason when it failed)
+- Studio: file writes, renames and deletes of the studio routes and the editing tools are written to the event log (agent_created for a new harness file, file_changed with copies for other files)
+- Studio: autosaves of one spec within a minute by the same origin are one change in the event log (a replacing line that keeps the earliest before); assistant saves are never merged
+- Studio: a saved change of a spec is written to the event log as spec_changed with a plain-language summary, a plain diff and before/after copies
+- Studio: the workspace event log, an append-only events.jsonl per workspace with content-addressed before/after blobs, paging, replaced lines and the 180 days / 20,000 events retention
+- Merge origin/main (studio registry credentials and tool-network fixes) into the light mode stage A work
+- Studio: conversations can belong to an agent (harness) and the light chat shows the agent's conversation with plain answers; docs for light mode stage A
+- Studio frontend: "Open in Expert mode" deep links (?mode=expert&agent=&tab=) open the agent's root spec at the named place, with the link in the light chat head
+- Studio frontend: My agents in the light shell – a card per agent with name, purpose, traffic light and note, refreshed from the light agents route
+- Studio: GET /light/agents lists the harnesses as agents with name, purpose, plain status, brain and what they may do, from the files, the history and the cluster
+- Studio: the pure "What it may do" summary of an agent (read or write per tool group, network grants, other agents, file access, egress) for the light mode
+- Enable tool-network in the studio, the CLI and the server builds so specs with network grants run there
+- Studio: the pure status of an agent for the light mode (running, draft, not published, problem, paused) with its plain note
+- Studio: publish, generate, lock and run use the registry credentials stored for the workspace, with a refusal text that names the registry step
+- Studio: friendly names for models, built-in tools, packages and servers in one pure table for the light mode
+- Studio frontend: the studio mode can be chosen in the setup Done step and when a workspace is created (light preselected)
+- Studio frontend: app/page.tsx chooses between the expert shell and a new light shell with header and Light/Expert switch
+- Studio frontend: the studio mode (workspace default, per-browser choice, ?mode= link) as a pure helper and a store
+- Studio: the workspace configuration carries the studio mode (light or expert, absent means expert); ADR-0140 records the owner decisions for the MVP
+- Studio: Network access group in the inspector for tools, tool files, package tools and self-made tools, with the credentials link and Use declaration; docs for ADR-0135 stage 3
+- Studio: the Network group lists the hosts of tool network grants as their own group, and the local package build shows the warnings of each tool
+- Assistant: the prompt describes tool ABI v2 (HttpRequest, network declaration, grant from the declaration without invented secrets); docs for the egress group and build warnings
+- Studio: the local package build lists the warnings of each tool, and the egress view groups the hosts of tool network grants as their own group
+- Test: wait out ETXTBSY before probing a just-written rustc stand-in, so a parallel fork does not read as no rustc
+- Tool packages: end-to-end test of a package with network access, docs for ADR-0135 stage 2 (developer guide, ADR note, feature catalog, README)
+- Studio: adding a package that declares network access inserts a grant (hosts, header template) and the confirmation lists hosts and credentials
+- Tool packages: catalog entries, tools inspect and the studio Tool packages view show the declared network access
+- Tool packages: grants for package tools in tool_packages[].network, narrowed to the declaration, refused without a grant, bounded by the policy, egress and generator
+- Tool packages: the network declaration is covered by the signature (manifest and annotation), recorded in the lockfile, and lock shows its changes
+- Tool packages: network declaration in the manifest (ABI 2), module import check on pack and build, warning for unused declarations
+- Docs: developer guide (tool ABI v2, http guard), architecture, ADR-0135 implementation note and self_tools.network wording, feature catalog F13.16 and F13.11
+- User guide: network access for tools, self_tools.network, policy keys, reference, tested example
+- Egress: list the hosts of tool network grants and their insecure_http entries
+- Equivalence: a tool with a network grant behaves the same in the interpreter and in a generated app
+- Generator: tools_in and run_with_runtime for specs with network grants; ProvisionedAgent::tool_runtime
+- spec validate and the studio validation show network grants that the tool policy does not allow
+- Apply the tool policy network bound to the grants of every node when the tree is loaded
+- tools_dir: a network field in a tool file is skipped; tools of the folder use self_tools.network
+- Self-made tools get the network only through self_tools.network
+- Test: a tool_files tool can carry a network grant and is validated and granted like an inline tool
+- Host: tool_network resolves grants and builds the network sandbox; the loader uses it
+- Host: expand_header_with resolves ${VAR} and ${basic:USER:PASSWORD}; fetch headers use it
+- Toolbuild: HttpRequest helper for tools (ABI v2), template version abi-v2.0
+- Add GuardedToolHttp: the ToolHttp port on the guard, configured from the grant
+- Rebuild fetch on the shared guard; the identity becomes a hop hook (https to http redirects are now refused)
+- Guard: follow redirects by hand, re-check every hop, refuse https to http, hop hook
+- Guard::send: scheme rules, allow list, resolve and pin, methods, config headers, body cap, timeout
+- Add ahornblatt-http-guard with host matching, address rules and the Resolver port; fetch uses it
+- Sandbox ABI v2: mask grant secrets in responses, errors and tool output
+- Sandbox ABI v2: bound each request by the time left and cancel it with the call
+- Sandbox ABI v2: request and response protocol, size cap and request cap
+- Sandbox ABI v2: import detection, grants per tool, async path for v2 modules
+- Add NetworkGrant, guest request and response, ToolHttp port and Masker to ahornblatt-tools
+- ADR-0140: light mode for ahornblatt studio with its phases
+- Add network keys to the tool policy with check_network
+- Validate network grant insecure_http entries and limits
+- Validate network grant headers: allowed host, name, forbidden names, placeholders
+- Validate network grants: hosts and methods
+- Collect network grant header variables and understand basic placeholders in external_variables
+- Add NetworkGrantSpec for tools and self_tools (ADR-0135 stage 1)
+- ADR-0135 accepted: network access for WASM tools through one host import, with grants in the spec, a policy upper bound, https rules and three stages
+- Show the open file and its tool package in the assistant chip and send it with the unsaved buffer when no spec is open
+- Tell the assistant about the open editor file when no spec is open: its content (unsaved buffer first, cut at 64 KiB) and the tool package it belongs to
+- Accept the open editor file (path, optional unsaved content) in the assistant request
+- List the catalog packages in the + Tools menu of the studio canvas, with badges, search, in-use and update states, and Other package (by reference) for the rest
+- Show the publish proposal of the assistant as an approval card without a diff, with the docs of the assistant and tool packages
+- Tell the assistant how tool packages work: layout, manifest, the code contract of a tool, tests and the workflow up to the publish proposal, and test that it may write a manifest
+- Add propose_publish_tool_package for the assistant: the user approves a card with package, version, registry reference and signature before the publish of the :publish route runs
+- Add the assistant and MCP tools list_tool_packages, new_tool_package and build_tool_package, sharing the code of the tool package routes, with one build at a time and a time limit
+- Add the Local packages section to the studio frontend: new tool package, build and test with errors per tool, publish, and make a package from tool files, with the user guide, README, web notes and feature catalog
+- Add local tool packages to the studio: new, build and test with errors per tool, publish with signing and catalog entry, make a package from tool files, and commit tools/<name>/ to the project repository
+- Add scaffold options, per-tool diagnosed builds, packing with a given checkout and CatalogStore::add_package to ahornblatt-toolpkg
+- Move the tool package scaffold and the folder check from ahornblatt-tools-app into ahornblatt-toolpkg so the studio can share them
+- Add the Tool packages management to the studio frontend: sync, remove from catalog, re-sign, policy editor and the Tool signing key setup step, with the user guide, ADR note and feature catalog
+- Add the tool signing key setup check and create action, and sync, remove and re-sign of the tool catalog in the studio
+- Show and edit the workspace tool policy: trusted keys and require_signatures, and let ahornblatt.toml carry a [harness] table
+- Allow the restricted OpenBao token to read and write the tool signing key path of the studio
+- Move catalog sync, remove and re-sign into CatalogStore so the studio and ahornblatt-tools share them
+- Normalize the registry server of the cluster secret and of stored deployment settings so tool package references have no scheme
+- Lay out the pods of the KUBERNETES overview as full-width rows with truncated names and side-by-side meters
+- Validate the harness Resources fields as Kubernetes quantities and show the defaults as placeholders
+- Show CPU, memory, restarts and last termination of agent pods in the KUBERNETES tab, with a memory banner
+- Show requests, limits, usage, restarts and last termination of each pod container in the cluster agent list
+- Let the studio read pod metrics: get/list on pods of metrics.k8s.io in its ClusterRole
+- Document github-login as the optional git user of studio builds
+- Cut Kaniko's usage text from the build log, keeping the error lines
+- Refuse a build with git_unreadable when GitHub says the token cannot read the project repository
+- Use x-access-token as the git user of the Kaniko build when no GitHub login is stored
+
+Changed behaviour when you upgrade:
+
+- (none)
 
 ### Release 0.2.0 (ahornblatt – the project is renamed, egress per harness, a lot more studio)
 
@@ -496,7 +657,12 @@ Core:
 ahornblatt studio (Enterprise):
 
 - Tool packages view (ADR-0138 stage 1): the catalog of the workspace registry with versions, tools,
-  signatures and the tool policy's verdict, "Used in", add to a spec and update with the lockfile diff.
+  signatures and the tool policy's verdict, "Used in", add to a spec and update with the lockfile diff;
+  *Sync catalog*, *Remove from catalog* and *Re-sign index* with a tool signing key kept in OpenBao
+  (setup step *Tool signing key*), and the workspace tool policy (trusted keys, `require_signatures`)
+  edited in place (ADR-0138 stage 2); stage 3: *New tool package* into `tools/<name>/` of the project
+  repository, *Build & Test* with the compiler errors by tool, *Publish* (pack, sign with the OpenBao key,
+  push, catalog entry) and *Make a package from these tools* for the `tool_files` of a spec.
 - KUBERNETES tab as list and detail: one primary action per agent, banners, the pipeline per agent, tabs
   Overview, Callers (allow and deny callers, F14.38), Test call, Logs and Activity; cleanup actions
   (undeploy with data, remove agent, check credentials, F14.43).

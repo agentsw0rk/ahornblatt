@@ -1,9 +1,9 @@
 {
   "name": "{{name}}",
   "version": "0.1.0",
-  "description": "What {{name}} is for, in one sentence",
-  "license": "Apache-2.0",
-  "authors": ["Your Name <you@example.com>"],
+  "description": {{description}},
+  "license": {{license}},
+  "authors": {{authors}},
   "tools": [
     {
       "name": "{{tool}}",

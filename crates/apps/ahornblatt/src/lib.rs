@@ -55,7 +55,7 @@ pub use ahornblatt_host::systemone;
 pub use ahornblatt_host::{app, attachments, builder, cache, checkpoints, config, env, features};
 pub use ahornblatt_host::{memory, providers, provisioning, runtime, spec_schema};
 #[cfg(feature = "sandbox")]
-pub use ahornblatt_host::{self_tools, tools_dir};
+pub use ahornblatt_host::{self_tools, tool_network, tools_dir};
 
 #[cfg(feature = "service")]
 pub use ahornblatt_server::service;

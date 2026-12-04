@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use ahornblatt_agent_tree::{AgentTree, ReadOptions};
 use ahornblatt_config::{ProcessEnv, RegistryConfig};
-use ahornblatt_toolpkg::tree_lock::{LockNode, LockOptions, lock_tree};
+use ahornblatt_toolpkg::tree_lock::{LockNode, LockOptions, lock_tree_with_changes};
 
 use crate::errln;
 use crate::options::BuildOptions;
@@ -83,7 +83,7 @@ pub fn lock_spec_tree(io: &Io, file: &Path, options: &BuildOptions) -> Result<Lo
         .collect();
     let builder = options.tool_builder();
     let config = RegistryConfig::from_env(&ProcessEnv);
-    let locked = crate::errors::runtime()?.block_on(lock_tree(
+    let (locked, changes) = crate::errors::runtime()?.block_on(lock_tree_with_changes(
         &nodes,
         &LockOptions {
             builder: &builder,
@@ -92,8 +92,16 @@ pub fn lock_spec_tree(io: &Io, file: &Path, options: &BuildOptions) -> Result<Lo
             resolve_root: true,
         },
     ))?;
+    let lock_path = ahornblatt_toolpkg::setup::lock_path(file);
+    for change in changes {
+        errln!(
+            io,
+            "note: {}: network declaration changed: {change}",
+            lock_path.display()
+        );
+    }
     Ok(LockSummary {
-        lock_path: ahornblatt_toolpkg::setup::lock_path(file),
+        lock_path,
         nodes: nodes.len(),
         packages: nodes.iter().map(|n| n.spec.tool_packages.len()).sum(),
         tools: locked.iter().map(|n| n.package_tools.len()).sum(),

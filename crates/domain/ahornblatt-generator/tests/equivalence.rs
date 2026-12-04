@@ -1805,3 +1805,136 @@ fn reviews_like_the_interpreter() {{
     .await
     .unwrap();
 }
+
+/// ADR-0135: a tool with a network grant behaves the same in the interpreter (loader) and in a
+/// generated app (`provision` + `run_provisioned`): same output, same events, a header from the
+/// grant that only the server sees, and the token in no event.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "slow: compiles generated crates with cargo and runs them"]
+async fn generated_apps_run_tools_with_a_network_grant_like_the_interpreter() {
+    use wiremock::matchers::{body_string_contains, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const TOKEN: &str = "equiv-secret-123";
+    let service = MockServer::start().await;
+    // The service answers only when the grant's header is there.
+    Mock::given(method("GET"))
+        .and(path("/status"))
+        .and(header("x-api-key", TOKEN))
+        .respond_with(ResponseTemplate::new(200).set_body_string("all systems go"))
+        .mount(&service)
+        .await;
+
+    let ollama = MockServer::start().await;
+    let reply = |message: serde_json::Value| {
+        ResponseTemplate::new(200)
+            .set_body_json(serde_json::json!({ "message": message, "done": true }))
+    };
+    let status_url = format!("{}/status", service.uri());
+    // With the tool result: the final answer.
+    Mock::given(method("POST"))
+        .and(path("/api/chat"))
+        .and(body_string_contains("200 all systems go"))
+        .respond_with(reply(serde_json::json!({
+            "role": "assistant", "content": "The service says: all systems go."
+        })))
+        .mount(&ollama)
+        .await;
+    // First request: call the tool.
+    Mock::given(method("POST"))
+        .and(path("/api/chat"))
+        .respond_with(reply(serde_json::json!({
+            "role": "assistant", "content": "",
+            "tool_calls": [ { "function": { "name": "fetch_status", "arguments": { "url": status_url } } } ]
+        })))
+        .mount(&ollama)
+        .await;
+
+    let spec = load("http_tool.json");
+    let artifacts = build_tools(&spec);
+    let dir = equivalence_dir().join(&spec.name);
+    write_crate(&spec, &artifacts, &dir);
+    let spec_file = dir.join("spec.json");
+    std::fs::write(&spec_file, spec.to_json()).unwrap();
+    let cache = workspace_root().join("target/toolbuild-tests");
+    write_test(
+        &dir,
+        &format!(
+            r#"use std::sync::Arc;
+
+{event_log}
+
+#[test]
+fn http_tool_like_the_interpreter() {{
+    let env: Arc<dyn ahornblatt::config::Env> = Arc::new(ahornblatt::config::MapEnv::new([
+        ("EQUIV_TOKEN", {token:?}),
+        ("OLLAMA_HOST", {ollama:?}),
+    ]));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+
+    let generated_log = Arc::new(EventLog::default());
+    let generated = runtime
+        .block_on(async {{
+            let provisioned = {krate}::provision(
+                std::path::Path::new({base:?}),
+                ahornblatt::provisioning::ProvisionOptions::new(env.clone()),
+            )
+            .await?;
+            let options = ahornblatt::app::RunOptions {{
+                features: vec![generated_log.clone()],
+                ..Default::default()
+            }};
+            {krate}::run_provisioned(&provisioned, "Check the service".to_owned(), options).await
+        }})
+        .unwrap();
+
+    let interpreted_log = Arc::new(EventLog::default());
+    let loader = ahornblatt::loader::AgentLoader::new(ahornblatt::toolbuild::ToolBuilder::new({cache:?}))
+        .with_env(env.clone())
+        .with_feature(interpreted_log.clone());
+    let interpreted = runtime
+        .block_on(async {{
+            let (_, agent) = loader.load(std::path::Path::new({spec_file:?}), None).await?;
+            agent.run("Check the service").await.map_err(|error| error.to_string())
+        }})
+        .unwrap();
+
+    assert_eq!(generated, "The service says: all systems go.");
+    assert_eq!(generated, interpreted);
+    let kinds = |log: &EventLog| -> Vec<String> {{
+        log.events().as_array().unwrap().iter().map(|event| event["event"].as_str().unwrap().to_owned()).collect()
+    }};
+    assert_eq!(kinds(&generated_log), kinds(&interpreted_log));
+    assert_eq!(generated_log.events(), interpreted_log.events());
+    for log in [&generated_log, &interpreted_log] {{
+        let text = log.events().to_string();
+        assert!(text.contains("200 all systems go"), "{{text}}");
+        assert!(!text.contains({token:?}), "the token is in an event: {{text}}");
+    }}
+}}
+"#,
+            event_log = include_str!("support/event_log.rs"),
+            krate = spec.name,
+            base = dir.display().to_string(),
+            token = TOKEN,
+            ollama = ollama.uri(),
+            cache = cache.display().to_string(),
+            spec_file = spec_file.display().to_string(),
+        ),
+    );
+
+    tokio::task::spawn_blocking(move || {
+        run_generated_tests_with(
+            "http_tool.json",
+            &dir,
+            // The interpreter side of the test needs the loader of the facade.
+            &[
+                "--features",
+                "app,ahornblatt/mcp,ahornblatt/builtin,ahornblatt/a2a,ahornblatt/packages",
+            ],
+            &[],
+        )
+    })
+    .await
+    .unwrap();
+}

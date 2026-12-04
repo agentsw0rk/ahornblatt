@@ -3,13 +3,17 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ToolArtifact;
+use crate::{NetworkDeclaration, ToolArtifact};
 
 /// Version of the package format that this crate reads and writes.
 pub const PACKAGE_FORMAT: u32 = 1;
 
-/// Tool ABI version of the modules (ADR-0029).
+/// Tool ABI version of the modules (ADR-0029): no imports.
 pub const TOOL_ABI: u32 = 1;
+
+/// Tool ABI version 2 (ADR-0135): modules may import `ahornblatt::http_request`; the manifest
+/// declares the network access of such a tool.
+pub const TOOL_ABI_NETWORK: u32 = 2;
 
 /// Name of the package manifest, also the config blob of an OCI artifact.
 pub const MANIFEST_FILE: &str = "ahornblatt-tools.json";
@@ -104,10 +108,13 @@ pub struct PackageTool {
     /// Sandbox limits the tool asks for (ADR-0124).
     #[serde(default, skip_serializing_if = "ToolLimits::is_empty")]
     pub limits: ToolLimits,
-    /// What the tool needs from the host. Tool ABI v1 grants nothing, so the list must be empty;
-    /// a later ABI with host calls lists them here (ADR-0124).
+    /// Other host capabilities; none exist yet, so the list must be empty (ADR-0124).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<serde_json::Value>,
+    /// The network access the tool needs (ADR-0135); needs ABI 2. Part of the manifest, so the
+    /// package signature covers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<NetworkDeclaration>,
 }
 
 /// `ahornblatt-tools.json` of a package folder, as an author writes it: `format` and `abi` may be
@@ -128,8 +135,8 @@ struct PackageSource {
     authors: Vec<String>,
     #[serde(default)]
     source: Option<String>,
-    #[serde(default = "current_abi")]
-    abi: u32,
+    #[serde(default)]
+    abi: Option<u32>,
     tools: Vec<SourceTool>,
 }
 
@@ -145,14 +152,12 @@ struct SourceTool {
     limits: ToolLimits,
     #[serde(default)]
     capabilities: Vec<serde_json::Value>,
+    #[serde(default)]
+    network: Option<NetworkDeclaration>,
 }
 
 fn current_format() -> u32 {
     PACKAGE_FORMAT
-}
-
-fn current_abi() -> u32 {
-    TOOL_ABI
 }
 
 /// A package manifest that cannot be used.
@@ -165,7 +170,7 @@ pub enum PackageError {
     #[error("unsupported package format version {found} (supported: {PACKAGE_FORMAT})")]
     UnsupportedFormat { found: u32 },
     /// The modules are built for another tool ABI.
-    #[error("unsupported tool ABI version {found} (supported: {TOOL_ABI})")]
+    #[error("unsupported tool ABI version {found} (supported: {TOOL_ABI}, {TOOL_ABI_NETWORK})")]
     UnsupportedAbi { found: u32 },
     /// The package has no tools.
     #[error("the package contains no tools")]
@@ -181,10 +186,16 @@ pub enum PackageError {
     InvalidModuleName { module: String },
     /// A tool asks for host capabilities, which tool ABI v1 does not grant.
     #[error(
-        "tool '{tool}' lists capabilities, but tool ABI {TOOL_ABI} grants none (no network, no \
-         files): leave `capabilities` empty"
+        "tool '{tool}' lists capabilities, but none exist (network access is declared in \
+         `network`): leave `capabilities` empty"
     )]
     UnsupportedCapabilities { tool: String },
+    /// A network declaration under ABI 1.
+    #[error("tool '{tool}' declares `network`, which needs \"abi\": {TOOL_ABI_NETWORK}")]
+    NetworkNeedsAbi2 { tool: String },
+    /// A network declaration that cannot be used.
+    #[error("tool '{tool}': invalid `network`: {reason}")]
+    InvalidNetwork { tool: String, reason: String },
     /// A limit of zero would make the tool unusable.
     #[error("tool '{tool}': the limit `{limit}` must be greater than 0")]
     InvalidLimit { tool: String, limit: String },
@@ -212,7 +223,13 @@ impl PackageManifest {
             license: source.license,
             authors: source.authors,
             source: source.source,
-            abi: source.abi,
+            abi: source.abi.unwrap_or_else(|| {
+                if source.tools.iter().any(|tool| tool.network.is_some()) {
+                    TOOL_ABI_NETWORK
+                } else {
+                    TOOL_ABI
+                }
+            }),
             tools: source
                 .tools
                 .into_iter()
@@ -223,6 +240,7 @@ impl PackageManifest {
                     args: tool.args,
                     limits: tool.limits,
                     capabilities: tool.capabilities,
+                    network: tool.network,
                 })
                 .collect(),
         };
@@ -239,7 +257,7 @@ impl PackageManifest {
         if self.format != PACKAGE_FORMAT {
             return Err(PackageError::UnsupportedFormat { found: self.format });
         }
-        if self.abi != TOOL_ABI {
+        if self.abi != TOOL_ABI && self.abi != TOOL_ABI_NETWORK {
             return Err(PackageError::UnsupportedAbi { found: self.abi });
         }
         if self.tools.is_empty() {
@@ -268,6 +286,19 @@ impl PackageManifest {
                 return Err(PackageError::UnsupportedCapabilities {
                     tool: tool.name.clone(),
                 });
+            }
+            if let Some(network) = &tool.network {
+                if self.abi < TOOL_ABI_NETWORK {
+                    return Err(PackageError::NetworkNeedsAbi2 {
+                        tool: tool.name.clone(),
+                    });
+                }
+                if let Some(reason) = network.problem() {
+                    return Err(PackageError::InvalidNetwork {
+                        tool: tool.name.clone(),
+                        reason,
+                    });
+                }
             }
             if let Some(limit) = tool.limits.zero() {
                 return Err(PackageError::InvalidLimit {
@@ -309,4 +340,9 @@ pub struct ResolvedTool {
     /// The sandbox limits the package asks for; the runtime applies the stricter of these and
     /// its own (ADR-0124).
     pub limits: ToolLimits,
+    /// The network grant of the tool (ADR-0135 stage 2): the spec's grant narrowed to what the
+    /// package declares; `None` for a tool that declares no network access.
+    pub network: Option<ahornblatt_spec_model::NetworkGrantSpec>,
+    /// Warnings of the resolution (a grant that was narrowed or ignored).
+    pub warnings: Vec<String>,
 }

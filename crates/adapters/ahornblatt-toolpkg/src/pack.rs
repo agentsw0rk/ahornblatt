@@ -140,6 +140,29 @@ pub trait ModuleBuilder: Send + Sync {
     fn prepare(&self) -> Result<(), String>;
     /// Builds `tool` (definition and code body) into a module.
     fn build(&self, tool: &ahornblatt_spec::ToolSpec) -> Result<Vec<u8>, String>;
+    /// Like [`Self::build`], with the compiler's messages and their places in the code body; a
+    /// builder that knows no places answers one message without a place.
+    fn build_diagnosed(
+        &self,
+        tool: &ahornblatt_spec::ToolSpec,
+    ) -> Result<Vec<u8>, Vec<ToolDiagnostic>> {
+        self.build(tool).map_err(|message| {
+            vec![ToolDiagnostic {
+                message,
+                line: None,
+                column: None,
+            }]
+        })
+    }
+}
+
+/// A compiler message about the code body of a tool; `line` and `column` (from 1) refer to the
+/// body as written in `src/<tool>.rs`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolDiagnostic {
+    pub message: String,
+    pub line: Option<usize>,
+    pub column: Option<usize>,
 }
 
 /// Packs a package folder given by its files: `manifest_bytes` is the `ahornblatt-tools.json`
@@ -172,8 +195,12 @@ pub fn pack_sources(
                 description: tool.description.clone(),
                 args: tool.args.clone(),
                 code,
+                network: None,
             })
             .map_err(|error| format!("{}: {error}", label(&relative)))?;
+        if let Some(error) = crate::network::undeclared_import(tool, &module) {
+            return Err(format!("{}: {error}", label(MANIFEST_FILE)));
+        }
         if modules.insert(tool.module.clone(), module).is_some() {
             return Err(format!(
                 "{}: the module '{}' is used by more than one tool",

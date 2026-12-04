@@ -81,6 +81,15 @@ pub fn rules(settings: &Settings) -> Vec<Rule> {
             format!("{kv}/metadata/identity/grant-tokens/*"),
             &["read", "delete"],
         ),
+        // The studio's tool signing key (ADR-0138): create and read, never delete.
+        rule(
+            format!("{kv}/data/ahornblatt/tool-signing/*"),
+            &["create", "read", "update"],
+        ),
+        rule(
+            format!("{kv}/metadata/ahornblatt/tool-signing/*"),
+            &["read"],
+        ),
         // `secret ...` and the server token of `agent deploy`.
         rule(
             format!("{kv}/data/agents/*"),

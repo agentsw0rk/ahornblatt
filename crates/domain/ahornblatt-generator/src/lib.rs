@@ -257,6 +257,7 @@ fn with_package_tools(spec: &AgentSpec, tools: &[ahornblatt_tools::ResolvedTool]
             description: tool.description.clone(),
             args: tool.args.clone(),
             code: String::new(),
+            network: tool.network.clone(),
         }));
     derived
 }
@@ -375,6 +376,10 @@ fn manifest(
     }
     if !spec.agent_tools.is_empty() {
         facade.extend(["sandbox", "a2a"]);
+    }
+    // Tools with a network grant need the network sandbox of the host (ADR-0135).
+    if has_grants(spec) {
+        facade.push("tool-network");
     }
     // The System One client only when a decision node asks for it (ADR-0100).
     if spec.uses_system_one() {
@@ -546,6 +551,14 @@ pub fn generate_lib_limited(
             vec![("decider", "Option<Arc<dyn Decider>>")],
         ));
     }
+    if has_grants(spec) {
+        entries.push((
+            "run_with_runtime",
+            "Like [`run`]; `tool_runtime` is the sandbox the tools run in – with the network \
+             their grants allow (ADR-0135).",
+            vec![("tool_runtime", TOOL_RUNTIME)],
+        ));
+    }
     entries.push((
         "run_observed",
         "Like [`run`]; `features` see all events of the run, in the same order as with the \
@@ -619,6 +632,9 @@ pub fn generate_lib_limited(
             scope.import("ahornblatt_tools", "ToolRuntime");
         }
         scope.push_fn(tools_fn(spec, has_external, limits));
+        if has_grants(spec) {
+            scope.push_fn(tools_wrapper_fn(has_external));
+        }
     }
 
     // Import `AgentEvent` only when the code names it: an unused import is a warning in the
@@ -697,6 +713,9 @@ fn run_app_fns(
     }
     if spec.uses_system_one() {
         call.push("provisioned.decider()".into());
+    }
+    if has_grants(spec) {
+        call.push("provisioned.tool_runtime()?".into());
     }
     call.push("options.features.clone()".into());
     call.push("options.handles(provisioned.prices())".into());
@@ -884,23 +903,39 @@ fn sampling_expr(
 
 /// Empty value for an argument that an outer entry point does not offer.
 fn empty_value(ty: &str) -> String {
-    if ty.starts_with("Option") {
+    if ty == TOOL_RUNTIME {
+        // A sandbox without network: tools that need a grant are refused (ADR-0135).
+        format!("{TOOL_RUNTIME}::new()?")
+    } else if ty.starts_with("Option") {
         "None".into()
     } else {
         "Vec::new()".into()
     }
 }
 
+/// The type of the sandbox that `run_handled` takes when a tool has a network grant.
+const TOOL_RUNTIME: &str = "ahornblatt_sandbox::SandboxRuntime";
+
+/// Whether a tool of the spec has a network grant (ADR-0135).
+fn has_grants(spec: &AgentSpec) -> bool {
+    spec.tools.iter().any(|tool| tool.network.is_some())
+}
+
 /// Body of `run_observed`: context with tools, features, budget and long-term memory, then one
 /// call of the run lifecycle (ADR-0116), which owns the order of events, recall, knowledge and
 /// remember – the same sequence as in the interpreter.
 fn run_body(spec: &AgentSpec, memory: &MemoryUse, external: bool, decider: bool) -> Vec<String> {
-    let tools = if external {
-        ".with_tools(tools(external)?)"
-    } else if spec.tools.is_empty() {
-        ""
+    let grants = has_grants(spec);
+    let tools_call = match (external, grants) {
+        (true, false) => "tools(external)?",
+        (true, true) => "tools_in(&tool_runtime, external)?",
+        (false, false) => "tools()?",
+        (false, true) => "tools_in(&tool_runtime)?",
+    };
+    let tools = if spec.tools.is_empty() && !external {
+        String::new()
     } else {
-        ".with_tools(tools()?)"
+        format!(".with_tools({tools_call})")
     };
     let limits = budget_expr(spec);
     let approval = format!("&{:?}", spec.approval_tools());
@@ -921,7 +956,7 @@ fn run_body(spec: &AgentSpec, memory: &MemoryUse, external: bool, decider: bool)
         // The tools extend the system prompt with the list of skills, as in the interpreter
         // (ADR-0103); skills come with external tools.
         vec![
-            "let registry = tools(external)?;".to_owned(),
+            format!("let registry = {tools_call};"),
             "let prompt = match registry.prompt_addition() { Some(addition) => prompt().extend_system(&addition), None => prompt() };".to_owned(),
             format!("let mut ctx = handles.context(executor, model(), prompt, state.as_ref(), {limits}, {approval})?.with_tools(registry);"),
         ]
@@ -963,7 +998,11 @@ fn tools_fn(
     external: bool,
     limits: &BTreeMap<String, ahornblatt_tools::ToolLimits>,
 ) -> ahornblatt_codegen::Function {
-    let mut function = ahornblatt_codegen::Function::new("tools");
+    let grants = has_grants(spec);
+    let mut function = ahornblatt_codegen::Function::new(if grants { "tools_in" } else { "tools" });
+    if grants {
+        function.arg("runtime", "&ahornblatt_sandbox::SandboxRuntime");
+    }
     function
         .doc(if external {
             "Tools of the spec (code in the sandbox) and the external tools from `external`."
@@ -979,7 +1018,7 @@ fn tools_fn(
             .line("return Err(format!(\"tool '{missing}' was not provided (MCP server, knowledge, sub-agent or built-in tool)\").into());")
             .line("}");
     }
-    if !spec.tools.is_empty() {
+    if !spec.tools.is_empty() && !grants {
         function.line("let runtime = ahornblatt_sandbox::SandboxRuntime::new()?;");
     }
     function.line("let registry = ToolRegistry::builder()");
@@ -1012,6 +1051,25 @@ fn tools_fn(
             .line("Ok(registry.build())");
     } else {
         function.line(".build();").line("Ok(registry)");
+    }
+    function
+}
+
+/// `pub fn tools()` of a spec with network grants: a sandbox without network, so a tool that needs
+/// its grant fails with the clear "no grant" error; the entry points with a runtime use `tools_in`
+/// (ADR-0135).
+fn tools_wrapper_fn(external: bool) -> ahornblatt_codegen::Function {
+    let mut function = ahornblatt_codegen::Function::new("tools");
+    function
+        .doc("Like [`tools_in`] in a sandbox without network: tools that need a network grant are refused.")
+        .vis("pub")
+        .ret("Result<ToolRegistry, Box<dyn std::error::Error + Send + Sync>>");
+    if external {
+        function
+            .arg("external", "Vec<Arc<dyn DynTool>>")
+            .line("tools_in(&ahornblatt_sandbox::SandboxRuntime::new()?, external)");
+    } else {
+        function.line("tools_in(&ahornblatt_sandbox::SandboxRuntime::new()?)");
     }
     function
 }

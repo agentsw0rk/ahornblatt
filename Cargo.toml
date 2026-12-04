@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "xtask"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -35,6 +35,7 @@ ahornblatt-atlassian = { path = "crates/adapters/ahornblatt-atlassian" }
 ahornblatt-builtin-tools = { path = "crates/adapters/ahornblatt-builtin-tools" }
 ahornblatt-tools-git = { path = "crates/adapters/ahornblatt-tools-git" }
 ahornblatt-tools-web = { path = "crates/adapters/ahornblatt-tools-web" }
+ahornblatt-http-guard = { path = "crates/adapters/ahornblatt-http-guard" }
 ahornblatt-tools-command = { path = "crates/adapters/ahornblatt-tools-command" }
 ahornblatt-store-sql = { path = "crates/adapters/ahornblatt-store-sql" }
 ahornblatt-store-pgvector = { path = "crates/adapters/ahornblatt-store-pgvector" }

@@ -8,8 +8,8 @@ use clap::Subcommand;
 
 use crate::lock::{LockSummary, Locker};
 use crate::options::{BuildOptions, CacheOptions, tool_builder};
-use crate::outln;
 use crate::output::{Io, report};
+use crate::{errln, outln};
 
 #[derive(Subcommand)]
 pub enum ToolsCommand {
@@ -271,6 +271,11 @@ pub fn run(io: &Io, command: ToolsCommand, locker: Locker<'_>) -> ExitCode {
                 ToolsCommand::Pack { dir, out, build } => {
                     let packed =
                         ahornblatt_toolpkg::setup::pack_folder(&dir, &build.tool_builder())?;
+                    if let Ok(package) = packed.package() {
+                        for warning in package.network_warnings() {
+                            errln!(io, "warning: {warning}");
+                        }
+                    }
                     let out = out.unwrap_or_else(|| dir.join("dist"));
                     packed
                         .write_layout(&out)
@@ -517,6 +522,9 @@ fn print_package(
         if !tool.limits.is_empty() {
             outln!(io, "    limits: {}", describe_limits(&tool.limits));
         }
+        if let Some(network) = &tool.network {
+            outln!(io, "    network: {}", describe_network(network));
+        }
     }
 }
 
@@ -566,6 +574,21 @@ fn print_metadata(io: &Io, package: &ahornblatt_toolpkg::Package) {
 }
 
 /// `memory 16 MiB, fuel 1000000, time 500 ms`.
+/// One line for a declared network access: `api.miro.com, *.example.com; credentials MIRO_TOKEN; methods GET`.
+pub(crate) fn describe_network(network: &ahornblatt_tools::NetworkDeclaration) -> String {
+    let mut parts = vec![network.hosts.join(", ")];
+    if !network.credentials.is_empty() {
+        parts.push(format!("credentials {}", network.credentials.join(", ")));
+    }
+    if !network.methods.is_empty() {
+        parts.push(format!("methods {}", network.methods.join(", ")));
+    }
+    if !network.insecure_http.is_empty() {
+        parts.push(format!("plain http {}", network.insecure_http.join(", ")));
+    }
+    parts.join("; ")
+}
+
 pub(crate) fn describe_limits(limits: &ahornblatt_tools::ToolLimits) -> String {
     [
         limits.memory_mib.map(|value| format!("memory {value} MiB")),

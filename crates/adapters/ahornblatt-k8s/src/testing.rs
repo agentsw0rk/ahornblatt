@@ -55,6 +55,7 @@ struct State {
     deleted: Vec<String>,
     jobs: Vec<Value>,
     denied: Vec<(String, String)>,
+    forbidden: Vec<String>,
     job_outcome: JobOutcome,
     deployment_outcome: DeploymentOutcome,
     proxy: Option<Arc<ProxyHook>>,
@@ -84,6 +85,7 @@ impl FakeCluster {
                 deleted: Vec::new(),
                 jobs: Vec::new(),
                 denied: Vec::new(),
+                forbidden: Vec::new(),
                 job_outcome: JobOutcome::Never,
                 deployment_outcome: DeploymentOutcome::Never,
                 proxy: None,
@@ -168,6 +170,11 @@ impl FakeCluster {
             .push((verb.to_owned(), resource.to_owned()));
     }
 
+    /// Every request below `prefix` answers 403 (a right the account lacks).
+    pub fn forbid(&self, prefix: &str) {
+        self.state.lock().unwrap().forbidden.push(prefix.to_owned());
+    }
+
     pub fn set_job_outcome(&self, outcome: JobOutcome) {
         self.state.lock().unwrap().job_outcome = outcome;
     }
@@ -211,6 +218,22 @@ impl FakeCluster {
                 .iter()
                 .any(|(v, r)| v == verb && *r == resource);
             return ok(json!({"status": {"allowed": !denied}}));
+        }
+        if state
+            .forbidden
+            .iter()
+            .any(|prefix| path.starts_with(prefix))
+        {
+            return (403, status_body(403, "forbidden"));
+        }
+        // The metrics API is an add-on: without any object below it the group is not served.
+        if path.starts_with("/apis/metrics.k8s.io/")
+            && !state
+                .objects
+                .keys()
+                .any(|key| key.starts_with("/apis/metrics.k8s.io/"))
+        {
+            return not_found();
         }
         if let Some(position) = path.find("/proxy/") {
             let hook = state.proxy.clone();

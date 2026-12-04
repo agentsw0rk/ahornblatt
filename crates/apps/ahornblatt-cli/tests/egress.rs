@@ -193,3 +193,31 @@ fn generate_dockerfile_writes_the_same_list_to_app_egress_json() {
     assert_eq!(written, egress(&spec, &[]));
     assert_eq!(hosts(&written), ["api.example.com", "api.openai.com"]);
 }
+
+#[test]
+fn a_tool_with_a_network_grant_lists_its_hosts_with_the_tool_as_purpose() {
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/specs/http_tool.json");
+
+    let destinations = egress(&file, &[]);
+
+    let ours: Vec<&Value> = destinations
+        .iter()
+        .filter(|d| d["host"] == "127.0.0.1")
+        .collect();
+    assert_eq!(ours.len(), 2, "{destinations:?}");
+    let schemes: Vec<(&str, u64)> = ours
+        .iter()
+        .map(|d| (d["scheme"].as_str().unwrap(), d["port"].as_u64().unwrap()))
+        .collect();
+    assert!(
+        schemes.contains(&("https", 443)) && schemes.contains(&("http", 80)),
+        "{schemes:?}"
+    );
+    assert!(ours.iter().all(|d| {
+        d["purpose"]
+            .as_str()
+            .unwrap()
+            .contains("tool fetch_status (network)")
+    }));
+}

@@ -82,6 +82,39 @@ fn collect_extras(options: &Options, collector: &mut Collector) {
     }
 }
 
+/// The hosts of a network grant (ADR-0135): https on 443 for every allowed host (a cluster host
+/// has no fixed port), and plain http for the `insecure_http` entries – with their port, else 80
+/// (a cluster host any port).
+fn network_hosts(
+    grant: &ahornblatt_spec::NetworkGrantSpec,
+    base: &str,
+    purpose: &str,
+    collector: &mut Collector,
+) {
+    for (index, host) in grant.allowed_hosts.iter().enumerate() {
+        let pointer = format!("{base}/allowed_hosts/{index}");
+        if target::is_cluster_host(host) {
+            collector.host_any_port(Phase::Run, "https", host, purpose, &pointer);
+        } else {
+            collector.host(Phase::Run, "https", host, 443, purpose, &pointer);
+        }
+    }
+    for (index, entry) in grant.insecure_http.iter().enumerate() {
+        let pointer = format!("{base}/insecure_http/{index}");
+        let (host, port) = match entry.rsplit_once(':') {
+            Some((host, port)) if port.parse::<u16>().is_ok() => (host, port.parse::<u16>().ok()),
+            _ => (entry.as_str(), None),
+        };
+        match port {
+            Some(port) => collector.host(Phase::Run, "http", host, port, purpose, &pointer),
+            None if target::is_cluster_host(host) => {
+                collector.host_any_port(Phase::Run, "http", host, purpose, &pointer);
+            }
+            None => collector.host(Phase::Run, "http", host, 80, purpose, &pointer),
+        }
+    }
+}
+
 fn collect_spec(spec: &AgentSpec, origin: &str, collector: &mut Collector) {
     let at = |pointer: &str| {
         if origin.is_empty() {
@@ -155,6 +188,41 @@ fn collect_spec(spec: &AgentSpec, origin: &str, collector: &mut Collector) {
                 None,
             );
         }
+    }
+    for (index, tool) in spec.tools.iter().enumerate() {
+        if let Some(grant) = &tool.network {
+            network_hosts(
+                grant,
+                &at(&format!("/tools/{index}/network")),
+                &format!("tool {} (network)", tool.name),
+                collector,
+            );
+        }
+    }
+    for (index, package) in spec.tool_packages.iter().enumerate() {
+        for (tool, grant) in &package.network {
+            network_hosts(
+                grant,
+                &at(&format!(
+                    "/tool_packages/{index}/network/{}",
+                    ahornblatt_spec::escape_pointer_token(tool)
+                )),
+                &format!("package tool {tool} (network)"),
+                collector,
+            );
+        }
+    }
+    if let Some(grant) = spec
+        .self_tools
+        .as_ref()
+        .and_then(|tools| tools.network.as_ref())
+    {
+        network_hosts(
+            grant,
+            &at("/self_tools/network"),
+            "self-made tools (network)",
+            collector,
+        );
     }
     system_one(spec, &at, collector);
     if let Some(knowledge) = &spec.knowledge {

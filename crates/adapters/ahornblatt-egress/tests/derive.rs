@@ -305,3 +305,76 @@ fn from_env_is_resolved_with_the_values_the_deployment_knows() {
     // Without values nothing changes.
     assert_eq!(resolve_all(&all, &|_| None), all);
 }
+
+#[test]
+fn granted_hosts_of_tools_are_listed_with_443_and_the_tool_as_purpose() {
+    let all = derive(json!({
+        "tools": [{
+            "name": "board", "description": "d", "args": {"type": "object"}, "code": "x",
+            "network": {"allowed_hosts": ["api.miro.com", "*.example.com"]}
+        }],
+        "self_tools": {"network": {"allowed_hosts": ["wiki.example"]}}
+    }));
+    let miro = find(&all, "api.miro.com");
+    assert_eq!(
+        (miro.scheme.as_deref(), miro.port),
+        (Some("https"), Some(443))
+    );
+    assert_eq!(miro.purpose, "tool board (network)");
+    assert_eq!(miro.pointer, "/tools/0/network/allowed_hosts/0");
+    assert_eq!(
+        find(&all, "*.example.com").pointer,
+        "/tools/0/network/allowed_hosts/1"
+    );
+    let wiki = find(&all, "wiki.example");
+    assert_eq!(wiki.purpose, "self-made tools (network)");
+    assert_eq!(wiki.pointer, "/self_tools/network/allowed_hosts/0");
+}
+
+#[test]
+fn granted_hosts_of_package_tools_are_listed_too() {
+    let all = derive(json!({
+        "tool_packages": [{
+            "oci": "registry.example/team/miro:1",
+            "network": {"board": {"allowed_hosts": ["api.miro.com"]}}
+        }]
+    }));
+    let miro = find(&all, "api.miro.com");
+    assert_eq!(miro.purpose, "package tool board (network)");
+    assert_eq!(
+        miro.pointer,
+        "/tool_packages/0/network/board/allowed_hosts/0"
+    );
+}
+
+#[test]
+fn insecure_http_entries_are_listed_with_their_port_or_80() {
+    let all = derive(json!({"tools": [{
+        "name": "board", "description": "d", "args": {"type": "object"}, "code": "x",
+        "network": {
+            "allowed_hosts": ["wiki.intra.example", "plain.example", "svc.team.svc"],
+            "insecure_http": ["wiki.intra.example:8080", "plain.example", "svc.team.svc"]
+        }
+    }]}));
+    let http: Vec<_> = all
+        .iter()
+        .filter(|d| d.scheme.as_deref() == Some("http"))
+        .collect();
+    let wiki = http
+        .iter()
+        .find(|d| d.host.as_deref() == Some("wiki.intra.example"))
+        .unwrap();
+    assert_eq!(wiki.port, Some(8080));
+    assert_eq!(wiki.pointer, "/tools/0/network/insecure_http/0");
+    let plain = http
+        .iter()
+        .find(|d| d.host.as_deref() == Some("plain.example"))
+        .unwrap();
+    assert_eq!(plain.port, Some(80));
+    // A cluster host has no fixed port.
+    let svc = http
+        .iter()
+        .find(|d| d.host.as_deref() == Some("svc.team.svc"))
+        .unwrap();
+    assert!(svc.any_port && svc.port.is_none());
+}

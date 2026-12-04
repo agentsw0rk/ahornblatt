@@ -23,6 +23,9 @@ pub const AUTHORS_ANNOTATION: &str = "org.opencontainers.image.authors";
 pub const VERSION_ANNOTATION: &str = "org.opencontainers.image.version";
 /// The tool ABI of the modules.
 pub const ABI_ANNOTATION: &str = "vnd.ahornblatt.tools.abi";
+/// The network access the tools declare, JSON: tool name → declaration (ADR-0135). Redundant with
+/// the manifest (config blob); on the OCI manifest so that the signature covers it there too.
+pub const NETWORK_ANNOTATION: &str = "vnd.ahornblatt.tools.network";
 /// The ahornblatt version that packed the package.
 pub const BUILT_WITH_ANNOTATION: &str = "vnd.ahornblatt.tools.built-with";
 /// The Rust toolchain that built the modules.
@@ -89,6 +92,15 @@ pub fn package_annotations(
     put(
         REVISION_ANNOTATION,
         checkout.map(|checkout| checkout.commit.clone()),
+    );
+    let network: BTreeMap<&str, &ahornblatt_tools::NetworkDeclaration> = manifest
+        .tools
+        .iter()
+        .filter_map(|tool| Some((tool.name.as_str(), tool.network.as_ref()?)))
+        .collect();
+    put(
+        NETWORK_ANNOTATION,
+        (!network.is_empty()).then(|| serde_json::to_string(&network).expect("serializable")),
     );
     put(ABI_ANNOTATION, Some(manifest.abi.to_string()));
     put(BUILT_WITH_ANNOTATION, Some(AHORNBLATT_VERSION.to_owned()));

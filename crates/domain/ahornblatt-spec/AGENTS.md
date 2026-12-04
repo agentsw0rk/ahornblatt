@@ -51,6 +51,10 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 
 - Edges are type-checked: output of the source → (condition) → input of the target. If a condition does not fit the value, this is reported at `/when`. `start` yields the type from `input`; `finish` expects the type from `output`; named types are compared nominally (`DataType::Named`, ADR-0022).
 
+Network grants (ADR-0135, `validate/network.rs`, tests `tests/network_grants.rs`): `tools[].network` and `self_tools.network` are checked by one function (`check_grant`, pointer base `/tools/<i>/network` or `/self_tools/network`): `GrantWithoutHosts` (`…/allowed_hosts`), `InvalidAllowedHost` (shared host rule with fetch, `…/allowed_hosts/<j>`), `InvalidHttpMethod` (`…/methods/<j>`), `HeadersHostNotAllowed`/`InvalidHeaderName` (`…/headers/<host>[/<name>]`, as `fetch.headers`), `ForbiddenGrantHeader` (Host, Content-Length, Transfer-Encoding, Connection, Upgrade, Proxy-*, TE, Trailer, Keep-Alive) and `InvalidPlaceholder` (unterminated `${`, `${basic:…}` without two names, a non-variable name); `insecure_http` entries (`host` = any port, `host:port`; no `*.`) must be covered by `allowed_hosts` (`InsecureHttpHostNotAllowed`, `InvalidInsecureHttpEntry`); `max_response_bytes` 1–67108864 and `request_timeout_ms` 1–300000 (`NetworkLimitOutOfRange`). The policy bound and the environment are not checked here (no IO; `ahornblatt-tools` `ToolPolicy`, the host).
+
+`tool_packages[].network` (ADR-0135 stage 2): `check_tool_packages` checks every grant with `check_grant` at `/tool_packages/<i>/network/<tool>` and reports a key that is not snake_case (`InvalidId`) or not selected by `tools` (`UnknownTool`); what the package declares is checked when it is resolved.
+
 ## Working on this crate
 - TDD: one test case per cycle, test + implementation + docs in one commit.
 - `cargo test -p ahornblatt-spec`; before the commit `cargo fmt --all` and `cargo xtask check --affected`; before a push `cargo xtask check --full`.

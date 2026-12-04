@@ -147,6 +147,7 @@ fn parses_tools_with_schema_and_code() {
             description: "Addiert zwei Zahlen".into(),
             args: json!({ "type": "object", "properties": { "a": { "type": "number" } } }),
             code: "Ok(args.to_string())".into(),
+            network: None,
         }]
     );
 }

@@ -7,6 +7,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use ahornblatt_tools::NetworkDeclaration;
+
 use crate::PackageFetchError;
 
 /// File name of the lockfile, next to the spec.
@@ -50,6 +52,10 @@ pub struct LockedGit {
     pub commit: String,
     /// Module file name → `sha256:<hex>` of its content.
     pub modules: BTreeMap<String, String>,
+    /// The network access the tools declare (tool name → declaration, ADR-0135); absent when no
+    /// tool declares any.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub network: BTreeMap<String, NetworkDeclaration>,
 }
 
 /// What a reference resolved to.
@@ -60,6 +66,10 @@ pub struct LockedPackage {
     pub digest: String,
     /// Module file name → `sha256:<hex>` of its content.
     pub modules: BTreeMap<String, String>,
+    /// The network access the tools declare (tool name → declaration, ADR-0135); absent when no
+    /// tool declares any.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub network: BTreeMap<String, NetworkDeclaration>,
 }
 
 impl Default for Lockfile {
@@ -114,6 +124,61 @@ impl Lockfile {
     }
 }
 
+/// The changes of the network declarations between two lockfiles, one line each, e.g.
+/// `reg/acme:1.0: tool board: network: + api.example.com` (ADR-0135 decision 7). Entries and tools
+/// that are new count as changes from nothing; a removed entry shows what it no longer declares.
+pub fn network_changes(old: &Lockfile, new: &Lockfile) -> Vec<String> {
+    let declared = |lock: &Lockfile| {
+        let mut all: BTreeMap<(String, String), NetworkDeclaration> = BTreeMap::new();
+        for (key, packages) in lock
+            .packages
+            .iter()
+            .map(|(k, v)| (k, &v.network))
+            .chain(lock.git.iter().map(|(k, v)| (k, &v.network)))
+        {
+            for (tool, declaration) in packages {
+                all.insert((key.clone(), tool.clone()), declaration.clone());
+            }
+        }
+        all
+    };
+    let (before, after) = (declared(old), declared(new));
+    let mut lines = Vec::new();
+    let keys: std::collections::BTreeSet<_> = before.keys().chain(after.keys()).collect();
+    for key in keys {
+        let empty = NetworkDeclaration::default();
+        let (was, is) = (
+            before.get(key).unwrap_or(&empty),
+            after.get(key).unwrap_or(&empty),
+        );
+        let mut parts = Vec::new();
+        for (label, was, is) in [
+            ("network", &was.hosts, &is.hosts),
+            ("credentials", &was.credentials, &is.credentials),
+            ("methods", &was.methods, &is.methods),
+            ("insecure_http", &was.insecure_http, &is.insecure_http),
+        ] {
+            let mut diff: Vec<String> = is
+                .iter()
+                .filter(|v| !was.contains(v))
+                .map(|v| format!("+ {v}"))
+                .collect();
+            diff.extend(
+                was.iter()
+                    .filter(|v| !is.contains(v))
+                    .map(|v| format!("- {v}")),
+            );
+            if !diff.is_empty() {
+                parts.push(format!("{label}: {}", diff.join(", ")));
+            }
+        }
+        if !parts.is_empty() {
+            lines.push(format!("{}: tool {}: {}", key.0, key.1, parts.join("; ")));
+        }
+    }
+    lines
+}
+
 fn io(path: &Path, error: std::io::Error) -> PackageFetchError {
     PackageFetchError::Io {
         path: path.display().to_string(),
@@ -133,6 +198,7 @@ mod tests {
             LockedGit {
                 commit: "4e1a9c2".repeat(5) + "abcde",
                 modules: BTreeMap::from([("add.wasm".into(), "sha256:00".into())]),
+                network: BTreeMap::new(),
             },
         );
         let text = lock.to_json();

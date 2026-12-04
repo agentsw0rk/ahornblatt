@@ -96,6 +96,7 @@ the model can fix things:
 | `max_code_bytes` | `20000` | At most this many bytes of code per tool. |
 | `confirm` | `true` | A human confirms every new tool before it is built. |
 | `save` | `false` | Store built tools in the `tools_dir` so that later runs have them. |
+| `network` | – | Network access for **all** tools the agent builds itself and for the tools of `tools_dir` – the fields of the [network grant](03-tools.md#network-access-for-tools). Off by default |
 
 Every build takes time (seconds with a warm cache, minutes the first time) and every repair loop
 costs tokens. `max_tools` and a budget (`--max-tokens`, `--max-cost`, see
@@ -254,7 +255,12 @@ spec.json:/subgraphs/calculate/self_tools: `self_tools` in a subgraph needs `sel
 ## Security
 
 Self-made code runs just as isolated as the tools from chapter 3: in a **WebAssembly sandbox**
-without network and without file system. A tool can only compute text from its arguments.
+without network and without file system. A tool can only compute text from its arguments –
+unless **you** give self-made tools a `self_tools.network` grant ([chapter 3](03-tools.md#network-access-for-tools)):
+then they may call exactly those hosts, with the headers you configured (which they never see).
+The agent cannot grant itself access: `create_tool` has no such argument, and a `network` field
+in a `tools_dir` file is ignored with a note. Without the grant a tool that calls the network is
+refused when it is built into the run, and the model gets that message.
 
 The real risk is the **build**: the code is compiled with `cargo` on your machine. ahornblatt secures
 this in layers:

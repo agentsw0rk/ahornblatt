@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use ahornblatt_config::RegistryConfig;
 use ahornblatt_spec::OciReference;
 use ahornblatt_toolpkg::catalog::{
-    CatalogStore, IndexSignature, ReadIndex, catalog_entry, catalog_name, catalog_reference,
-    entry_verdict, ignores_conditions_note, other_than_tool_package,
+    CatalogStore, IndexSignature, ReadIndex, catalog_name, catalog_reference, entry_verdict,
+    ignores_conditions_note,
 };
 use ahornblatt_toolpkg::cosign::{PublicKey, SigningKey};
 use ahornblatt_toolpkg::{Policy, RegistryClient, rfc3339};
-use ahornblatt_tools::catalog::{CATALOG_REPOSITORY, CatalogEntry, CatalogIndex, entry_key};
+use ahornblatt_tools::catalog::CatalogEntry;
 use serde_json::{Value, json};
 
 use crate::outln;
@@ -429,7 +429,13 @@ fn print_entry(io: &Io, reading: &Reading, entry: &CatalogEntry, versions: &[&st
                 crate::tools::describe_limits(&tool.limits)
             );
         }
-        if tool.capabilities.is_empty() {
+        if let Some(network) = &tool.network {
+            outln!(
+                io,
+                "    capabilities: network: {}",
+                crate::tools::describe_network(network)
+            );
+        } else if tool.capabilities.is_empty() {
             outln!(io, "    capabilities: none (no network, no files)");
         } else {
             outln!(
@@ -525,19 +531,10 @@ pub fn run(io: &Io, command: CatalogCommand) -> Result<(), String> {
             let reference = resolve_catalog(at.catalog.as_deref(), &config, None)?;
             let client = client(&config)?;
             let store = store(&client, reference.clone());
-            let mut found = false;
-            let gone = entry_key(name, version);
-            let updated = runtime
-                .block_on(store.update(
-                    &mut |index: &mut CatalogIndex| {
-                        found |= index.remove(name, version).is_some();
-                        Ok(found)
-                    },
-                    &|index: &CatalogIndex| !index.entries.contains_key(&gone),
-                    &now,
-                    key.as_ref(),
-                ))
+            let removed = runtime
+                .block_on(store.remove(name, version, &now, key.as_ref()))
                 .map_err(|error| format!("catalog {}: {error}", catalog_name(&reference)))?;
+            let (found, updated) = (removed.found, removed.written);
             if !found {
                 return Err(format!(
                     "`{name}@{version}` is not in the catalog {}",
@@ -582,18 +579,9 @@ pub async fn add(
     // The writer's own key names itself in the entry.
     keys.extend(key.map(SigningKey::public_key));
     let client = client(&config)?;
-    let entry = catalog_entry(&client, &parsed, &keys)
-        .await
-        .map_err(|error| format!("{reference}: {error}"))?;
-    let key_name = entry.key();
     let store = store(&client, catalog.clone());
-    let updated = store
-        .update(
-            &mut |index: &mut CatalogIndex| Ok(index.upsert(entry.clone())),
-            &|index: &CatalogIndex| index.entries.get(&key_name) == Some(&entry),
-            &now,
-            key,
-        )
+    let (key_name, updated) = store
+        .add_package(&parsed, &keys, &now, key)
         .await
         .map_err(|error| format!("catalog {}: {error}", catalog_name(&catalog)))?;
     let mut line = if updated.written {
@@ -624,98 +612,19 @@ async fn sync(
     let policy = ahornblatt_toolpkg::setup::load_policy(None, &config)?;
     let keys = keys(policy.as_ref(), &at.keys)?;
     let client = client(&config)?;
-    let repositories = if repositories.is_empty() {
-        client
-            .repositories(&catalog.registry)
-            .await
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| {
-                format!(
-                    "the registry {} does not list its repositories (`/v2/_catalog`); name them \
-                     with --repository",
-                    catalog.registry
-                )
-            })?
-    } else {
-        repositories.to_vec()
-    };
-    let mut index = CatalogIndex::new(String::new());
-    let (mut other, mut failed) = (0, 0);
-    for repository in &repositories {
-        if *repository == catalog.repository || *repository == CATALOG_REPOSITORY {
-            continue;
-        }
-        let at_repository = OciReference {
-            registry: catalog.registry.clone(),
-            repository: repository.clone(),
-            tag: None,
-            digest: None,
-        };
-        let tags = client
-            .tags(&at_repository)
-            .await
-            .map_err(|error| format!("{repository}: {error}"))?;
-        for tag in tags {
-            // Cosign signatures and attachments live next to the packages.
-            if tag.starts_with("sha256-") {
-                continue;
-            }
-            let reference = OciReference {
-                tag: Some(tag.clone()),
-                ..at_repository.clone()
-            };
-            let label = format!("{}/{repository}:{tag}", catalog.registry);
-            match other_than_tool_package(&client, &reference).await {
-                Ok(None) => {}
-                Ok(Some(media_type)) => {
-                    if verbose {
-                        outln!(io, "skipped {label}: not a tool package ({media_type})");
-                    }
-                    other += 1;
-                    continue;
-                }
-                Err(error) => {
-                    outln!(io, "skipped {label}: {error}");
-                    failed += 1;
-                    continue;
-                }
-            }
-            match catalog_entry(&client, &reference, &keys).await {
-                Ok(entry) => {
-                    index.upsert(entry);
-                }
-                Err(error) => {
-                    outln!(io, "skipped {label}: {error}");
-                    failed += 1;
-                }
-            }
-        }
-    }
-    let entries = index.entries.clone();
     let store = store(&client, catalog.clone());
-    let updated = store
-        .update(
-            &mut |current: &mut CatalogIndex| {
-                let changed = current.entries != entries;
-                current.entries = entries.clone();
-                Ok(changed)
-            },
-            &|current: &CatalogIndex| {
-                entries
-                    .iter()
-                    .all(|(key, entry)| current.entries.get(key) == Some(entry))
-            },
-            &now,
-            key,
-        )
-        .await
-        .map_err(|error| format!("catalog {name}: {error}"))?;
+    let done = store.sync(repositories, &keys, verbose, &now, key).await?;
+    for line in &done.lines {
+        outln!(io, "{line}");
+    }
+    let (entries, other, failed, updated) = (done.entries, done.other, done.failed, done.written);
+    let repositories = done.repositories;
     outln!(
         io,
         "catalog {name}: {} entries from {} repositories ({} skipped: {other} not tool packages \
          (--verbose names them), {failed} failed)",
-        entries.len(),
-        repositories.len(),
+        entries,
+        repositories,
         other + failed
     );
     if updated.ignores_conditions {

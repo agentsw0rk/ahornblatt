@@ -1,6 +1,6 @@
 # ADR-0135: Network access for WebAssembly tools
 
-- **Status:** Proposed (User, 2026-11-24: "ja schreib die ADR-0135" - after asking how a self-made tool could use a token like the Jira tools do)
+- **Status:** Accepted (User, 2026-12-03; proposed 2026-11-24 after asking how a self-made tool could use a token like the Jira tools do)
 - **Date:** 2026-11-24
 
 ## Context
@@ -10,33 +10,67 @@ Tools that reach other systems exist only as built-in host tools: the Atlassian 
 
 A user who wants a tool for a service without a built-in tool (Miro, an internal REST API) has three options today: an MCP server, `run_command` with an environment allowlist, or `fetch` driven by the model. None of them lets a small, typed, reviewable WASM tool call an API itself. Giving the WASM module the token is not acceptable: the tool could print it, send it elsewhere, or leak it into the model's context.
 
-## Decision (proposed)
+## Decision
 A WASM tool may make HTTP requests through **one host function**, and only within a grant that the **spec** gives it. Credentials are referenced **by name** and inserted by the host; the tool never holds a secret.
 
-1. **ABI v2 with one import.** A tool module may import `ahornblatt.http_request` (request as JSON: method, url, headers, body up to a limit; response as JSON: status, selected headers, body up to a limit, or an error). Modules without the import stay ABI v1 and run exactly as today. The call is synchronous for the module; the host runs it on its async runtime with the tool's existing time and fuel limits (ADR-0014) - a request counts against the tool's time limit.
+1. **ABI v2 with one import.** A tool module may import `ahornblatt.http_request` (request as JSON: method, url, headers, body up to a limit; response as JSON: status, selected headers, body up to the response limit, or an error). All HTTP methods are allowed (GET, POST, PUT, PATCH, DELETE, HEAD); a grant may restrict them per tool (`methods: [...]`). Modules without the import stay ABI v1 and run exactly as today. The call is synchronous for the module; the host runs it on its async runtime with the tool's existing time and fuel limits (ADR-0014) - a request counts against the tool's time limit. Per request, the response body is limited to 1 MiB and the time to 30 s by default, both within the tool's own time limit; the grant may lower or raise them (`max_response_bytes`, `request_timeout_ms`), bounded by the workspace policy.
 2. **The tool declares, the spec grants.** The tool's manifest (package metadata, ADR-0124; for code in a spec its tool entry) declares what it needs: `"network": { "hosts": ["api.miro.com"], "credentials": ["MIRO_TOKEN"] }`. The spec grants it per tool:
    ```json
    "tools": { "miro_board": { "package": "…", "network": {
        "allowed_hosts": ["api.miro.com"],
+       "methods": ["GET", "POST"],
        "headers": { "api.miro.com": { "Authorization": "Bearer ${MIRO_TOKEN}" } } } } }
    ```
-   A tool that declares network access but has no grant is refused at load time with a message naming the hosts it wants. A grant wider than the declaration is narrowed to the declaration.
-3. **The host enforces.** The same checks as `fetch`: only the granted hosts (exact or `*.domain`), `https` unless allowed, every redirect target checked again, no private/loopback/link-local addresses unless listed exactly, timeouts, response size limit. Configured headers are added only to requests to their host; a header of the same name from the tool is replaced; credentials never reach the module, the events, logs or traces (masked like `fetch`).
-4. **Credentials come from the environment by name** (ADR-0110 and its 2026-11-24 addendum): `${MIRO_TOKEN}` in a grant counts as a variable the spec uses, so it may come from OpenBao (`secret set … --variable MIRO_TOKEN`, the studio's Secrets section).
-5. **Self-made tools (ADR-0075) get no network by default.** An agent that builds a tool cannot grant itself network access; the grant is in the spec the owner wrote. A self-made tool that imports `http_request` is refused unless the spec has a grant for self-made tools (`builtin_tools.self_made.network` with hosts), which is off by default.
+   A tool that declares network access but has no grant is refused at load time with a message naming the hosts it wants. A grant wider than the declaration is narrowed to the declaration. The grant lives in the spec's tool entry. The workspace tool policy in `ahornblatt.toml` has an upper bound `allowed_network_hosts` (exact or `*.domain`) that no grant may exceed: a grant beyond it is a validation error and is refused at load time. Without the key there is no upper bound.
+3. **The host enforces.** The same checks as `fetch`: only the granted hosts (exact or `*.domain`), the https rules below, every redirect target checked again, no private/loopback/link-local addresses unless listed exactly, timeouts, response size limit. Configured headers are added only to requests to their host; a header of the same name from the tool is replaced; credentials never reach the module, the events, logs or traces (masked like `fetch`).
+4. **Credentials come from the environment by name** (ADR-0110 and its 2026-11-24 addendum): `${MIRO_TOKEN}` in a grant counts as a variable the spec uses, so it may come from OpenBao (`secret set … --variable MIRO_TOKEN`, the studio's Secrets section). For Basic auth, a grant header may use the helper `${basic:EMAIL_VAR:TOKEN_VAR}`, which expands to `Basic base64(<EMAIL_VAR>:<TOKEN_VAR>)` from the variables; both count as variables the spec uses, so they may come from OpenBao.
+5. **Self-made tools (ADR-0075) get no network by default.** An agent that builds a tool cannot grant itself network access; the grant is in the spec the owner wrote. A self-made tool that imports `http_request` is refused unless the spec has the explicit grant `self_tools.network` (with hosts), which is off by default (`self_tools` is where self-made tools are configured; `builtin_tools` has no `self_made` group).
 6. **Visible everywhere.** `spec validate` checks grants (hosts in `allowed_hosts`, header names, variables), `spec egress` and the egress NetworkPolicy include the granted hosts, the tool catalog shows a package's declared network access, `tools inspect` prints it, and the studio inspector shows the grant per tool.
+8. **HTTPS and TLS.** The WASM module never opens connections or handles TLS; the host performs the request with the same TLS stack as `fetch` and the built-in Atlassian tools. Only `https` by default; `http` only for hosts listed explicitly in the grant (`insecure_http: [host[:port]]`), which the workspace policy may forbid (`allow_insecure_http = false`). Certificate verification is always on; there is no option to skip it. For internal services, an extra CA bundle can be configured per workspace or cluster (`[harness] extra_ca`, delivered to agents as a ConfigMap). Every redirect is checked again (host granted, https; https to http is refused). Loopback, private and link-local addresses are refused unless the host is listed exactly. Headers with credentials are sent only to their host and only over https or an explicitly allowed http host; credentials never reach the module, events, logs or traces (masked).
+9. **Other capabilities** (clock, key-value store, files) each get their own ADR; the mechanism (import, manifest declaration, spec grant, policy bound, visibility) is built so they can follow.
+10. **Order.** Stage 1: ABI v2 and `ahornblatt.http_request` in the host, the interpreter and codegen (tools in specs, `tool_files`). Stage 2: packages - manifest declaration, signature coverage, catalog metadata, `tools inspect`, `tools lock` change detection. Stage 3: studio - grant form in the inspector, "Add to spec" asks to grant the declared hosts and inserts the grant with secret placeholders set in the harness Secrets section, egress view, and the assistant knows the ABI v2 contract.
 7. **Signatures.** A package's declared network access is part of what its signature covers (ADR-0107); a changed declaration needs a new signature and shows in `tools lock` as a change.
 
 ## Consequences
 - WASM tools can integrate APIs without ever seeing a secret; the pattern is the same as for built-in tools and `fetch`.
 - The sandbox is no longer "no network" for every tool: a reviewer has to look at the grant. The default stays closed (no grant, no network), and the spec is the single place that opens it.
 - ABI v2 needs host support in the interpreter, the generated services (codegen) and `ahornblatt-tools`; tools built for v2 do not run on an older runtime (the runtime refuses the unknown import with a clear message).
+- The workspace policy (`allowed_network_hosts`, `allow_insecure_http`) gives operators an upper bound over all grants; an extra CA bundle (`[harness] extra_ca`) supports internal services without ever disabling verification; the `${basic:…}` helper covers Basic-auth APIs such as Atlassian without exposing the token to the module.
 - More surface to test: request limits, redirects, masking, egress derivation, catalog metadata.
 
-## Open decisions (owner)
-1. **Response size and time limits:** e.g. 1 MiB body and the tool's time limit, or separate per-request limits?
-2. **Methods:** all methods, or GET/POST only at first?
-3. **Self-made tools:** network never, or only with the explicit `self_made.network` grant (proposed)?
-4. **Where the grant lives for a package from the catalog:** in the spec's tool entry (proposed) or in `ahornblatt.toml` per workspace?
-5. **Other capabilities later** (key-value store, clock, files) through the same import mechanism - in scope of this ADR or each one separately?
-6. **Order:** ABI v2 and `http_request` for tools in specs first, then packages, signatures and the catalog?
+## Decisions of the owner (2026-12-03)
+1. Per-request limits: response body 1 MiB and 30 s per request by default, both within the tool's own time limit; the grant may lower or raise them (`max_response_bytes`, `request_timeout_ms`), bounded by the workspace policy.
+2. All HTTP methods (GET, POST, PUT, PATCH, DELETE, HEAD); the grant may restrict them per tool (`methods: [...]`).
+3. Self-made tools: network only with the explicit grant `self_tools.network` (hosts), off by default; an agent cannot grant itself network access.
+4. The grant lives in the spec's tool entry; the workspace tool policy in `ahornblatt.toml` has an upper bound `allowed_network_hosts` that no grant may exceed (validation error, refused at load time); without the key there is no upper bound.
+5. Other capabilities (clock, key-value, files) each get their own ADR; the mechanism is built so they can follow.
+6. Order: stage 1 ABI v2 and `http_request` (host, interpreter, codegen); stage 2 packages (manifest, signatures, catalog, `tools inspect`, `tools lock`); stage 3 studio (grant form, "Add to spec", egress view, assistant).
+7. Basic auth helper `${basic:EMAIL_VAR:TOKEN_VAR}` in grant headers; both variables count as variables the spec uses.
+8. HTTPS rules as in decision 8: host-side TLS only, https by default, `insecure_http` per host and policy-forbiddable, no way to skip verification, optional extra CA, redirects rechecked, credentials only to their host and never visible to the module.
+
+## Implementation note: stage 1 (2026-12-03)
+Stage 1 is implemented as designed (tools in specs, `tool_files`, `tools_dir`, self-made tools; interpreter and generated code). What decided details:
+- **ABI v2** is v1 plus one import: `ahornblatt::http_request(ptr, len) -> i64` (request JSON in, `{"ok":…}`/`{"err":…}` JSON out, written by the host into memory from the guest's own `gw_alloc`). v2 modules run on a fiber (wasmtime `async`); v1 modules keep the synchronous path on the same engine. Request JSON up to 2 MiB, 32 requests per call, a v2 tool without a time limit gets 120 s per call.
+- **Where grants live:** `tools[].network` and `tool_files` entries; self-made tools and `tools_dir` tools get only `self_tools.network` (a `network` field in a `tools_dir` file is skipped because the folder is agent-writable). The policy keys `allowed_network_hosts`, `allow_insecure_http`, `max_network_response_bytes` (default 16 MiB) and `max_network_request_timeout_ms` (default 120000) are in the existing `[tool_packages]` table and are checked when a tree is loaded and in `spec validate`.
+- **One guard for `fetch` and `http_request`** (`ahornblatt-http-guard`). **Behaviour change for `fetch`:** a redirect from https to http is now refused (also with `allow_http`), and `Authorization`/`Cookie` headers a caller set are not carried to another host by a redirect.
+- An `insecure_http` entry without a port allows every port of that host; an oversize response is cut and marked `truncated`, not an error.
+- Masking: the host masks the resolved header values (and the parts of `${basic:…}`) in responses, error texts and the tool's output.
+- Not part of stage 1 core and still open: the extra CA (`[harness] extra_ca`, `AHORNBLATT_EXTRA_CA`), packages (stage 2) and the studio (stage 3).
+
+## Implementation note: stage 2, packages (2026-12-03)
+Stage 2 is implemented. What decided details:
+- **Manifest:** per tool `"network": { "hosts", "credentials", "methods", "insecure_http", "headers" }` in `ahornblatt-tools.json` (`NetworkDeclaration`); `headers` is an optional template per host (`${NAME}`, `${basic:A:B}`, variables must be listed in `credentials`) that the studio inserts into the grant. A declaration needs `"abi": 2` (derived when `abi` is omitted); manifests without it are unchanged, `capabilities` stays empty (no other capability exists yet). `ahornblatt-tools new` keeps scaffolding the ABI 1 example; a network tool is written by hand (user guide chapter 15).
+- **Checks:** a built module that imports `http_request` without a declaration is an error in `tools pack`, git builds and the studio build; a declaration whose module does not import it is a warning. Such a module is refused again when the package is resolved.
+- **Signature (decision 7):** the declaration is in the config blob and also in the annotation `vnd.ahornblatt.tools.network`; the cosign signature covers the manifest digest, hence both. `ahornblatt.lock` records `network` per tool for OCI and git entries; `tools lock` and the agent tree print `note: <lockfile>: network declaration changed: <entry>: tool <t>: network: + host` for every difference (a locked entry cannot change under its digest, so a change appears when an entry is locked again or the lockfile predates the declaration).
+- **Grant on package tools:** `tool_packages[].network`, an object tool name in the package → grant (keyed like `as`; with `tools` the key must be selected). It is narrowed to the declaration when the package is resolved (a warning per cut); a declared tool without a grant, a grant without any declared host and declared credentials that no header uses are errors. Policy bound, `spec egress` and the header variables read the entry's grants as written.
+- **Visible:** catalog entries carry `network` per tool, `tools inspect` and `catalog show` print it, the studio list has a `network` badge and the tool detail a Network row; the studio's *Add to spec* inserts the grant (declared hosts, methods, header template) and its confirmation lists hosts and credentials and points to the harness Secrets section (a package that wants network is never added without the confirmation, also not by drag).
+- Still open: the extra CA.
+
+## Implementation note: stage 3, studio (2026-12-03)
+Stage 3 is implemented. What decided details:
+- **Grant form:** the resource form of the inspector has a *Network access* group (`NetworkGroup.tsx`, `ResourceNetwork.tsx`, pure edits in `lib/network-grant.ts`) for a `tools` entry with code, a tool file (written into the file, outside the undo history), each tool of a `tool_packages` entry that declares network access (the catalog's declaration is shown next to the grant, *Use declaration* fills the grant from it; `declarationsFor` finds the version by digest, tag or repository) and `self_tools`. It writes through `setAt`, so it is one undo step per field; the validator's messages and the policy bound's refusal (`allowed_network_hosts`) show at the grant.
+- **Credentials link:** every variable of the header templates is listed with its status from the secrets of the harness whose root spec is the shown spec (set / missing / unknown); *Set secret* stores the value through the existing secrets store (key derived from the variable name, mapped to the variable) – the value is typed into a password field, sent once and never shown again. Missing variables are a warning on the group.
+- **Egress view:** the derivation already carried the grant hosts since stage 1 (purpose `tool <name> (network)`, `package tool <name> (network)`, `self-made tools (network)`, source = the pointer of the `allowed_hosts` entry); they are now their own group `tool_grants` ("Tool network grants") instead of part of Tools.
+- **Assistant:** the *Tool packages* section of the system prompt describes ABI v2 (manifest `abi`/`network`, `HttpRequest`/`HttpResponse`, credentials only by the user's grant, the import check) and tells the model to insert the grant from the declaration when it adds a package tool and to name the secrets to set, never to invent hosts or values. `build_tool_package` returns the warnings of each tool.
+- **Build warnings:** `ToolBuild.warnings` of stage 2 reach the local package *Build & Test* (`ToolOutcome.warnings`, `warning:` lines, an amber list in the view).
+- Not done: the extra CA.

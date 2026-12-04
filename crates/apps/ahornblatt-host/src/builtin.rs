@@ -87,9 +87,9 @@ pub(crate) fn resolve_fetch_headers(
     for (pattern, headers) in &section.headers {
         let mut entries = Vec::new();
         for (name, value) in headers {
-            let value = crate::env::expand_with(value, env).map_err(|error| {
-                format!("builtin_tools.fetch.headers.{pattern}.{name}: {error}")
-            })?;
+            let value = crate::env::expand_header_with(value, env)
+                .map_err(|error| format!("builtin_tools.fetch.headers.{pattern}.{name}: {error}"))?
+                .value;
             entries.push((name.clone(), value));
         }
         resolved.push((pattern.clone(), entries));

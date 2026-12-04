@@ -131,7 +131,8 @@ pub struct HarnessProject {
 /// `app/` (see [`copy_app_files`]) and [`NOTE_FILE`]. An earlier project there is removed first –
 /// but only after the harness file was read without errors. The agent tree is resolved with
 /// `builder` (its tool cache) and `locked`, so that the image build needs neither network nor
-/// toolchain.
+/// toolchain. The registries are the ones of the environment (`AHORNBLATT_REGISTRY_AUTH`, the Docker
+/// configuration); see [`generate_harness_with`].
 #[cfg(all(
     feature = "mcp",
     feature = "builtin",
@@ -143,6 +144,31 @@ pub async fn generate_harness(
     out_dir: &Path,
     builder: &ToolBuilder,
     locked: bool,
+) -> Result<HarnessProject, String> {
+    generate_harness_with(
+        file,
+        out_dir,
+        builder,
+        locked,
+        &crate::config::RegistryConfig::from_env(&crate::config::ProcessEnv),
+    )
+    .await
+}
+
+/// Like [`generate_harness`] with the registry settings in `config` (the studio passes the
+/// credentials stored for the workspace).
+#[cfg(all(
+    feature = "mcp",
+    feature = "builtin",
+    feature = "sandbox",
+    feature = "a2a"
+))]
+pub async fn generate_harness_with(
+    file: &Path,
+    out_dir: &Path,
+    builder: &ToolBuilder,
+    locked: bool,
+    config: &crate::config::RegistryConfig,
 ) -> Result<HarnessProject, String> {
     let json =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -161,11 +187,10 @@ pub async fn generate_harness(
     let links = ahornblatt_agent_tree::HarnessLinks::for_harness_file(file)?;
     let mut tree = crate::agent_tree::read_in_workspace(&spec_file, links)
         .map_err(|errors| errors.to_string())?;
-    let config = crate::config::RegistryConfig::from_env(&crate::config::ProcessEnv);
     tree.resolve(&ResolveOptions {
         builder,
         locked,
-        config: &config,
+        config,
         build_code: true,
         resolve_root: true,
     })

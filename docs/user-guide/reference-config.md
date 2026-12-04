@@ -18,6 +18,10 @@ commented example: [`examples/03-policy/ahornblatt.toml`](examples/03-policy/aho
 | `require_signatures` | boolean | `false` | Every package must carry a valid signature, checked with `oci_keys` (OCI) or `git_allowed_signers` (git). Needs at least one of the two keys |
 | `oci_keys` | list of paths | `[]` | PEM public keys (P-256) that verify the cosign-compatible signatures of OCI packages; files may hold several keys. Made by `ahornblatt tools keygen` or cosign. Relative to the policy file |
 | `git_allowed_signers` | path | – | File in the format of git's `gpg.ssh.allowedSignersFile` (`principals [namespaces="…"] keytype key`): who may sign commits and tags of git packages; principals are matched against the committer or tagger e-mail. Relative to the policy file |
+| `allowed_network_hosts` | list of text | any | Hosts (exact or `*.domain`) that a tool's [network grant](03-tools.md#network-access-for-tools) may name; a grant `*.a.d` needs `*.d` or `*.a.d`, a grant `*.d` needs `*.d`. An empty list allows no network at all |
+| `allow_insecure_http` | boolean | `true` | `false` forbids `insecure_http` in grants |
+| `max_network_response_bytes` | number | 16777216 | Upper bound of a grant's `max_response_bytes` |
+| `max_network_request_timeout_ms` | number | 120000 | Upper bound of a grant's `request_timeout_ms` |
 
 Details and walkthrough: [Trust: the tool policy and signatures](03-tools.md#trust-the-tool-policy-and-signatures).
 

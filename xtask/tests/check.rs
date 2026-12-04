@@ -1,7 +1,10 @@
 //! Command line and plans of `cargo xtask check` (ADR-0108 stage 1).
 
 use xtask::affected::Selection;
-use xtask::check::{Command, FEATURE_MATRIX, Mode, Step, affected_plan, full_plan, parse_args};
+use xtask::check::{
+    Command, FEATURE_MATRIX, Mode, Step, affected_plan, full_plan, parse_args, studio_smoke_needed,
+    studio_steps, studio_web_needed,
+};
 
 fn args(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).into()).collect()
@@ -194,4 +197,79 @@ fn the_affected_plan_for_workspace_files_covers_the_whole_workspace_without_the_
             args: args(&["test", "--workspace"])
         }
     );
+}
+
+fn paths(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+#[test]
+fn the_studio_smoke_test_runs_for_frontend_and_studio_changes() {
+    let none = selected(&[]);
+
+    assert!(studio_smoke_needed(
+        &none,
+        &paths(&["studio/web/components/light/LightChat.tsx"])
+    ));
+    assert!(studio_smoke_needed(
+        &none,
+        &paths(&["scripts/studio-smoke.sh"])
+    ));
+    assert!(studio_smoke_needed(
+        &selected(&["ahornblatt-studio"]),
+        &paths(&["crates/apps/ahornblatt-studio/src/api.rs"])
+    ));
+    assert!(studio_smoke_needed(
+        &Selection::All("changed: Cargo.lock".into()),
+        &paths(&["Cargo.lock"])
+    ));
+}
+
+#[test]
+fn the_light_e2e_follows_the_smoke_test_and_is_skipped_for_documents() {
+    let none = selected(&[]);
+    assert_eq!(
+        studio_steps(
+            &none,
+            &paths(&["studio/web/components/light/LightChat.tsx"])
+        ),
+        vec![Step::StudioWeb, Step::StudioSmoke, Step::StudioLightE2e]
+    );
+    assert_eq!(
+        studio_steps(
+            &selected(&["ahornblatt-studio"]),
+            &paths(&["crates/apps/ahornblatt-studio/src/api.rs"])
+        ),
+        vec![Step::StudioSmoke, Step::StudioLightE2e]
+    );
+    assert!(studio_steps(&none, &paths(&["studio/web/AGENTS.md"])).is_empty());
+}
+
+#[test]
+fn the_frontend_checks_run_when_the_frontend_changed() {
+    assert!(studio_web_needed(&paths(&[
+        "studio/web/components/light/cards/AgentSummaryCard.tsx"
+    ])));
+    assert!(studio_web_needed(&paths(&["scripts/studio-smoke.sh"])));
+}
+
+#[test]
+fn the_frontend_checks_are_skipped_for_backend_documents_and_other_changes() {
+    assert!(!studio_web_needed(&paths(&[
+        "crates/apps/ahornblatt-studio/src/api.rs",
+        "studio/web/AGENTS.md",
+        "docs/adr/README.md"
+    ])));
+}
+
+#[test]
+fn the_studio_smoke_test_is_skipped_for_other_changes() {
+    assert!(!studio_smoke_needed(
+        &selected(&[]),
+        &paths(&["docs/adr/README.md", "studio/web/AGENTS.md"])
+    ));
+    assert!(!studio_smoke_needed(
+        &selected(&["ahornblatt-cli"]),
+        &paths(&["crates/apps/ahornblatt-cli/src/main.rs"])
+    ));
 }

@@ -442,7 +442,7 @@ impl ToolBuilder {
 }
 
 /// Version of the guest template; changes with `guest_source`, `code::piece_source` and the ABI glue.
-const GUEST_TEMPLATE_VERSION: &str = "abi-v1.2";
+const GUEST_TEMPLATE_VERSION: &str = "abi-v2.0";
 
 /// What is built: a tool or a code piece as guest source.
 struct Guest {
@@ -625,7 +625,7 @@ fn guest_source(tool: &ToolSpec) -> String {
          fn tool(args: Value) -> Result<String, String> {{\n\
          {code}\n\
          }}\n\
-         {ABI_GLUE}",
+         {ABI_GLUE}{HTTP_GLUE}",
         name = tool.name,
         code = tool.code
     )
@@ -659,6 +659,121 @@ pub extern "C" fn gw_call(pointer: i32, len: i32) -> i64 {
     let len = bytes.len() as i64;
     let pointer = Box::into_raw(bytes) as *mut u8 as i64;
     (pointer << 32) | len
+}
+"#;
+
+/// The network helper of tool ABI v2 (ADR-0135), appended to tools only (code pieces get no
+/// network): `HttpRequest` / `HttpResponse` around the host import `ahornblatt::http_request`.
+/// The linker emits the import only for a tool that calls `send`, so every other tool stays a
+/// module without imports (tool ABI v1).
+const HTTP_GLUE: &str = r#"
+#[link(wasm_import_module = "ahornblatt")]
+unsafe extern "C" {
+    fn http_request(pointer: i32, len: i32) -> i64;
+}
+
+/// An HTTP request through the host; the spec's network grant decides what is allowed.
+#[allow(dead_code)]
+pub struct HttpRequest {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+}
+
+/// The answer to an [`HttpRequest`].
+#[allow(dead_code)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+    pub base64: bool,
+    pub truncated: bool,
+}
+
+#[allow(dead_code)]
+impl HttpRequest {
+    pub fn new(method: &str, url: &str) -> Self {
+        Self { method: method.to_owned(), url: url.to_owned(), headers: Vec::new(), body: None }
+    }
+    pub fn get(url: &str) -> Self { Self::new("GET", url) }
+    pub fn post(url: &str) -> Self { Self::new("POST", url) }
+    pub fn put(url: &str) -> Self { Self::new("PUT", url) }
+    pub fn patch(url: &str) -> Self { Self::new("PATCH", url) }
+    pub fn delete(url: &str) -> Self { Self::new("DELETE", url) }
+    pub fn head(url: &str) -> Self { Self::new("HEAD", url) }
+
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    pub fn body(mut self, text: impl Into<String>) -> Self {
+        self.body = Some(text.into());
+        self
+    }
+
+    /// A JSON body with `Content-Type: application/json`.
+    pub fn json(self, value: &Value) -> Self {
+        self.header("Content-Type", "application/json").body(value.to_string())
+    }
+
+    /// Sends the request; `Err` is the text of a refusal or a transport error.
+    pub fn send(self) -> Result<HttpResponse, String> {
+        let request = serde_json::json!({
+            "method": self.method,
+            "url": self.url,
+            "headers": self.headers,
+            "body": self.body,
+        })
+        .to_string();
+        let bytes = request.as_bytes();
+        // SAFETY: the host reads `len` bytes at `pointer` from this module's memory.
+        let packed = unsafe { http_request(bytes.as_ptr() as i32, bytes.len() as i32) };
+        let (pointer, len) = ((packed >> 32) as u32 as usize, (packed & 0xffff_ffff) as usize);
+        // SAFETY: the host wrote the answer into memory it obtained from `gw_alloc`.
+        let answer = unsafe { Vec::from_raw_parts(pointer as *mut u8, len, len) };
+        let answer: Value = serde_json::from_slice(&answer)
+            .map_err(|error| format!("invalid answer of the host: {error}"))?;
+        if let Some(error) = answer.get("err") {
+            return Err(error.as_str().unwrap_or("request failed").to_owned());
+        }
+        let ok = &answer["ok"];
+        let pair = |item: &Value| {
+            Some((item[0].as_str()?.to_owned(), item[1].as_str()?.to_owned()))
+        };
+        Ok(HttpResponse {
+            status: ok["status"].as_u64().unwrap_or(0) as u16,
+            headers: ok["headers"].as_array().into_iter().flatten().filter_map(pair).collect(),
+            body: ok["body"].as_str().unwrap_or("").to_owned(),
+            base64: ok["base64"].as_bool().unwrap_or(false),
+            truncated: ok["truncated"].as_bool().unwrap_or(false),
+        })
+    }
+}
+
+#[allow(dead_code)]
+impl HttpResponse {
+    /// Status 200 to 299.
+    pub fn ok(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    /// The first header of that name (ignoring case).
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The body parsed as JSON.
+    pub fn json(&self) -> Result<Value, String> {
+        if self.base64 {
+            return Err("the body is not text".to_owned());
+        }
+        serde_json::from_str(&self.body).map_err(|error| format!("the body is not JSON: {error}"))
+    }
 }
 "#;
 

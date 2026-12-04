@@ -60,8 +60,9 @@ are optional:
   compute budget (fuel) and the wall-clock time of one call in milliseconds. The runtime always
   applies the stricter of the package's and its own limits, so a package can only lower them. A
   tool that exceeds its time limit is stopped with "ran longer than its time limit".
-- `capabilities` lists what a tool needs from the host. Tools today get nothing – no network, no
-  files – so the list must stay empty; `pack` and `validate` refuse anything else.
+- `capabilities` is reserved for host capabilities other than the network; none exist yet, so
+  the list must stay empty; `pack` and `validate` refuse anything else.
+- `network` declares the **network access** a tool needs (see [Tools that call the network](#tools-that-call-the-network)).
 - Without `source`, `pack` takes the `origin` remote of the git checkout the folder lies in, and
   in any case the checked-out commit as the revision.
 
@@ -101,6 +102,74 @@ tools:
 ```
 
 Packages packed before these fields existed still pull and inspect; they just show less.
+
+## Tools that call the network
+
+A tool that calls an HTTP API through the host import `ahornblatt::http_request` (tool ABI 2, see
+[Network access for tools](03-tools.md)) says so in the manifest. The declaration is what the
+tool *needs*; the spec that uses the package grants it (see the reference of `tool_packages`):
+
+```json
+{
+  "name": "miro-tools",
+  "version": "1.0.0",
+  "tools": [
+    {
+      "name": "board",
+      "description": "Reads a Miro board",
+      "args": { "type": "object", "properties": { "id": { "type": "string" } } },
+      "network": {
+        "hosts": ["api.miro.com"],
+        "credentials": ["MIRO_TOKEN"],
+        "methods": ["GET"]
+      }
+    }
+  ]
+}
+```
+
+- `hosts` (required): exact host names or `*.domain`. `credentials`: the variables (secrets) the
+  requests need; a grant has to provide them through its headers. `methods`: the HTTP methods the
+  tool uses (default: any). `insecure_http`: hosts that may be called over plain http.
+- **The spec grants, the package declares.** A spec that uses such a package must grant the access
+  in its `tool_packages` entry, under the tool's name in the package:
+
+  ```json
+  { "tool_packages": [{
+      "oci": "registry.example.com/team/miro-tools:1.0",
+      "network": { "board": {
+        "allowed_hosts": ["api.miro.com"],
+        "headers": { "api.miro.com": { "Authorization": "Bearer ${MIRO_TOKEN}" } }
+      } }
+  }] }
+  ```
+
+  The grant is **narrowed to the declaration** when the package is loaded: hosts, methods and
+  plain-http entries the package does not declare are removed, and a warning names each one. A
+  tool that declares hosts but gets no grant is refused with a message that names the hosts it
+  wants and the credentials it needs; declared `credentials` must each be used by a header of the
+  grant. The tool policy (`allowed_network_hosts`, …) still bounds the grant, `spec egress` lists
+  its hosts, and `${MIRO_TOKEN}` is a variable of the spec like any other (OpenBao, the studio's
+  Secrets section).
+- A package with a declaration has `"abi": 2` (derived when you leave `abi` out). Packages
+  without one stay ABI 1 and are read exactly as before.
+- `pack`, `validate`'s build step and the studio's build check the module against the
+  declaration: a module that imports `http_request` **must** declare `network` (an error); a
+  declaration the module never uses is a warning.
+- The declaration is part of the package: it is in `ahornblatt-tools.json` (the config blob of the
+  OCI artifact) and again as the annotation `vnd.ahornblatt.tools.network`. The signature of a
+  package covers the manifest digest and with it both, so a changed declaration needs a new
+  signature, and an unsigned or foreign change cannot slip in under an old signature.
+- `ahornblatt tools lock` records the declarations in `ahornblatt.lock` (`network` per tool in
+  the entry) and says what changed against the old lockfile, for example
+  `note: ahornblatt.lock: network declaration changed: registry.example.com/team/miro:1.1: tool board: network: + api.miro.com`.
+  With `--locked` such a change is an error like any other change of the lockfile.
+- Everywhere you look at a package, the declaration is shown: `ahornblatt-tools inspect` prints
+  `network: api.miro.com; credentials MIRO_TOKEN; methods GET` under the tool, `catalog show`
+  prints it as `capabilities: network: …`, and the studio's *Tool packages* view marks the package
+  with a `network` badge and shows a *Network* row (hosts, credentials, methods) in the tool's detail.
+- `ahornblatt-tools new` still scaffolds the ABI 1 example tool; add `network` and use the
+  `HttpRequest` helper of the tool build when your tool needs the network.
 
 ## The catalog
 

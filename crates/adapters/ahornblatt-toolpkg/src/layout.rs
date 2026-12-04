@@ -37,6 +37,21 @@ pub struct Package {
     pub annotations: BTreeMap<String, String>,
 }
 
+impl Package {
+    /// Warnings about the network declarations: tools that declare `network` without importing
+    /// `ahornblatt::http_request` (ADR-0135).
+    pub fn network_warnings(&self) -> Vec<String> {
+        self.manifest
+            .tools
+            .iter()
+            .filter_map(|tool| {
+                let module = self.modules.get(&tool.module)?;
+                crate::network::unused_declaration(tool, &module.bytes)
+            })
+            .collect()
+    }
+}
+
 /// A module with its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageModule {

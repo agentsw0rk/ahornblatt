@@ -792,6 +792,7 @@ impl AgentTree {
     /// used: it gives a warning. The lockfile is not touched when no node has packages or git
     /// skills.
     pub async fn resolve(&mut self, options: &ResolveOptions<'_>) -> Result<(), String> {
+        self.check_network_policy(options.config)?;
         for node in self.nodes.iter().skip(1) {
             let lock = node.base_dir().join(LOCKFILE);
             if node.base_dir().canonicalize().ok().as_deref() != Some(&self.root_dir)
@@ -813,7 +814,23 @@ impl AgentTree {
                 skills: Vec::new(),
             });
         }
-        self.resolve_lock(options, &mut resolutions).await?;
+        let changes = self.resolve_lock(options, &mut resolutions).await?;
+        for (node, resolution) in self.nodes.iter().zip(&resolutions) {
+            self.warnings.extend(
+                resolution
+                    .package_tools
+                    .iter()
+                    .flat_map(|tool| &tool.warnings)
+                    .map(|warning| format!("{} ({})", warning, node.file.display())),
+            );
+        }
+        let lock_path = self.lock_path();
+        self.warnings.extend(changes.into_iter().map(|change| {
+            format!(
+                "note: {}: network declaration changed: {change}",
+                lock_path.display()
+            )
+        }));
         for (node, resolution) in self.nodes.iter().zip(&mut resolutions) {
             let has_code = !node.spec.code_pieces().is_empty();
             let wanted = options.resolve_root || !std::ptr::eq(node, &self.nodes[0]);
@@ -828,13 +845,49 @@ impl AgentTree {
         Ok(())
     }
 
+    /// The network grants of every node against the tool policy of the root (ADR-0135); all
+    /// violations come in one error, each as `<file>:<pointer>: <text>`.
+    fn check_network_policy(
+        &self,
+        config: &ahornblatt_config::RegistryConfig,
+    ) -> Result<(), String> {
+        let problems = self.network_policy_violations(config)?;
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems.join("\n"))
+        }
+    }
+
+    /// The network grants of every node that the tool policy of the root does not allow, as
+    /// `<file>:<pointer>: <text>` (ADR-0135); empty without a policy. `spec validate` and the
+    /// resolve phase both ask this.
+    pub fn network_policy_violations(
+        &self,
+        config: &ahornblatt_config::RegistryConfig,
+    ) -> Result<Vec<String>, String> {
+        let Some(policy) = crate::network_policy::load_policy(Some(&self.nodes[0].file), config)?
+        else {
+            return Ok(Vec::new());
+        };
+        Ok(self
+            .nodes
+            .iter()
+            .flat_map(|node| {
+                crate::network_policy::check_spec(&node.spec, &policy)
+                    .into_iter()
+                    .map(|(pointer, text)| format!("{}:{pointer}: {text}", node.file.display()))
+            })
+            .collect())
+    }
+
     #[cfg(feature = "packages")]
     async fn resolve_lock(
         &self,
         options: &ResolveOptions<'_>,
         resolutions: &mut [Resolution],
-    ) -> Result<(), String> {
-        use ahornblatt_toolpkg::tree_lock::{LockNode, LockOptions, lock_tree};
+    ) -> Result<Vec<String>, String> {
+        use ahornblatt_toolpkg::tree_lock::{LockNode, LockOptions, lock_tree_with_changes};
         let nodes: Vec<LockNode<'_>> = self
             .nodes
             .iter()
@@ -844,7 +897,7 @@ impl AgentTree {
                 spec: &node.spec,
             })
             .collect();
-        let locked = lock_tree(
+        let (locked, changes) = lock_tree_with_changes(
             &nodes,
             &LockOptions {
                 builder: options.builder,
@@ -873,7 +926,7 @@ impl AgentTree {
                 });
             }
         }
-        Ok(())
+        Ok(changes)
     }
 
     #[cfg(not(feature = "packages"))]
@@ -881,7 +934,7 @@ impl AgentTree {
         &self,
         _options: &ResolveOptions<'_>,
         _resolutions: &mut [Resolution],
-    ) -> Result<(), String> {
+    ) -> Result<Vec<String>, String> {
         for node in &self.nodes {
             if !node.spec.tool_packages.is_empty() {
                 return Err(format!(
@@ -896,7 +949,7 @@ impl AgentTree {
                 ));
             }
         }
-        Ok(())
+        Ok(Vec::new())
     }
 }
 

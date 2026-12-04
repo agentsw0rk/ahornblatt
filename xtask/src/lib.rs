@@ -3,3 +3,4 @@
 pub mod affected;
 pub mod arch;
 pub mod check;
+pub mod rules;

@@ -1,0 +1,45 @@
+{
+  "spec_version": 1,
+  "name": "board_reader",
+  "model": {
+    "provider": "ollama",
+    "id": "qwen3.5:9b"
+  },
+  "system_prompt": "You read boards. Use list_items with a board id and answer with the item titles.",
+  "tools": [
+    {
+      "name": "list_items",
+      "description": "Lists the items of a board",
+      "args": {
+        "type": "object",
+        "properties": {
+          "board_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_id"
+        ]
+      },
+      "code": "let board = args[\"board_id\"].as_str().ok_or(\"board_id is missing\")?;\nlet response = HttpRequest::get(&format!(\"https://api.example.com/v2/boards/{board}/items?limit=20\"))\n    .header(\"Accept\", \"application/json\")\n    .send()?;\nif !response.ok() {\n    return Err(format!(\"the service answered {}: {}\", response.status, response.body));\n}\nlet items = response.json()?;\nlet titles: Vec<String> = items[\"data\"].as_array().into_iter().flatten()\n    .filter_map(|item| item[\"title\"].as_str().map(str::to_owned))\n    .collect();\nOk(titles.join(\"\\n\"))",
+      "network": {
+        "allowed_hosts": [
+          "api.example.com"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "api.example.com": {
+            "Authorization": "Bearer ${BOARD_TOKEN}"
+          }
+        },
+        "max_response_bytes": 2097152,
+        "request_timeout_ms": 10000
+      }
+    }
+  ],
+  "strategy": {
+    "kind": "single_run"
+  }
+}

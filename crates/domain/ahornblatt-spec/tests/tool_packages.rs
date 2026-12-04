@@ -262,3 +262,41 @@ fn selected_package_tools_count_as_known_tools() {
     let bad = AgentSpec::from_json(&value.to_string()).unwrap();
     assert!(bad.validate().is_err());
 }
+
+#[test]
+fn grants_of_package_tools_are_checked_like_tool_grants() {
+    let found = errors(json!([{
+        "oci": "ghcr.io/acme/miro:1.0", "tools": ["board"],
+        "network": {
+            "board": { "allowed_hosts": [] },
+            "other": { "allowed_hosts": ["a.example"] },
+            "Bad-Name": { "allowed_hosts": ["a.example"] }
+        }
+    }]));
+    assert!(
+        found.contains(&(
+            "/tool_packages/0/network/board/allowed_hosts".to_owned(),
+            ValidationErrorKind::GrantWithoutHosts
+        )),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&(
+            "/tool_packages/0/network/other".to_owned(),
+            ValidationErrorKind::UnknownTool {
+                name: "other".into()
+            }
+        )),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_valid_grant_of_a_package_tool_is_accepted() {
+    let found = errors(json!([{
+        "oci": "ghcr.io/acme/miro:1.0",
+        "network": { "board": { "allowed_hosts": ["api.miro.com"],
+            "headers": { "api.miro.com": { "Authorization": "Bearer ${T}" } } } }
+    }]));
+    assert_eq!(found, vec![]);
+}

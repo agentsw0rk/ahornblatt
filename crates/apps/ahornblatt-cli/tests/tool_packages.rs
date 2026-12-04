@@ -446,7 +446,6 @@ async fn push_needs_credentials_and_never_prints_them() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "slow: starts the binary, which builds tools with cargo"]
 async fn push_takes_its_credentials_from_the_docker_configuration_and_a_helper() {
-    use std::os::unix::fs::PermissionsExt;
     let registry = TestRegistry::start_with_token_auth(Some(("ci", "s3cret"))).await;
     let dir = work("push-docker");
     write_package_folder(&dir);
@@ -458,12 +457,10 @@ async fn push_takes_its_credentials_from_the_docker_configuration_and_a_helper()
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let helper = bin.join("docker-credential-vault");
-    std::fs::write(
+    ahornblatt_test::write_script(
         &helper,
         "#!/bin/sh\nread server\nprintf '%s' '{\"Username\":\"ci\",\"Secret\":\"s3cret\"}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let docker = dir.join("docker");
     std::fs::create_dir_all(&docker).unwrap();
     std::fs::write(docker.join("config.json"), r#"{"credsStore":"vault"}"#).unwrap();

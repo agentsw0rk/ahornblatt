@@ -404,6 +404,15 @@ directories (the same idea as for tool packages: the generated crate has no refe
 outside). The equivalence case `skill_writer.json` compares output and events, including
 `skill_loaded`.
 
+### Tools with a network grant (ADR-0135)
+
+A spec whose tools have `network` gets `pub fn tools_in(runtime: &SandboxRuntime, [external])` (the
+body of `tools`, which stays as a wrapper in a closed sandbox), the entry point `run_with_runtime`
+and a `tool_runtime` argument of `run_handled`; `run_provisioned` passes
+`provisioned.tool_runtime()?`, which the host built once from the grants and the provisioning
+environment. The manifest enables the facade feature `tool-network`. Specs without grants are
+generated exactly as before.
+
 ## 6.6 What the generator cannot do: `Unsupported`
 
 Some things only live at the interpreter's runtime. For these, `generate_lib` immediately returns

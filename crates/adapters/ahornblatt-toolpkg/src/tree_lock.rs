@@ -59,10 +59,22 @@ pub async fn lock_tree(
     nodes: &[LockNode<'_>],
     options: &LockOptions<'_>,
 ) -> Result<Vec<LockedNode>, String> {
+    lock_tree_with_changes(nodes, options)
+        .await
+        .map(|(locked, _)| locked)
+}
+
+/// Like [`lock_tree`], and says what changed in the network declarations of the packages
+/// compared with the lockfile as it was (`network_changes`, ADR-0135 decision 7): a package that
+/// now declares more hosts, or one that declares network access for the first time.
+pub async fn lock_tree_with_changes(
+    nodes: &[LockNode<'_>],
+    options: &LockOptions<'_>,
+) -> Result<(Vec<LockedNode>, Vec<String>), String> {
     let has_git = |spec: &AgentSpec| spec.skills.iter().any(|source| source.git.is_some());
     let mut locked_nodes: Vec<LockedNode> = nodes.iter().map(|_| LockedNode::default()).collect();
     let Some(root) = nodes.first() else {
-        return Ok(locked_nodes);
+        return Ok((locked_nodes, Vec::new()));
     };
     let root_file = root.file;
     let lock_path = lock_path(root_file);
@@ -73,7 +85,7 @@ pub async fn lock_tree(
     {
         // Nothing claims an entry: whatever the lockfile holds is stale.
         drop_unclaimed(options.locked, &old, &Lockfile::default(), &lock_path)?;
-        return Ok(locked_nodes);
+        return Ok((locked_nodes, Vec::new()));
     }
     let cache = options.builder.cache_dir();
     let packages = package_resolver(
@@ -133,7 +145,7 @@ pub async fn lock_tree(
         lock_merge(&mut merged, view, prefix.as_deref());
     }
     drop_unclaimed(options.locked, &old, &merged, &lock_path)?;
-    Ok(locked_nodes)
+    Ok((locked_nodes, crate::network_changes(&old, &merged)))
 }
 
 /// Ends the lockfile handling: `merged` is the lockfile as the tree claims it. With

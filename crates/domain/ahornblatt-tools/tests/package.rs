@@ -23,10 +23,10 @@ fn parses_a_valid_manifest() {
 
 #[test]
 fn rejects_an_unknown_abi_version() {
-    let json = manifest(&format!("[{ADD}]")).replace("\"abi\": 1", "\"abi\": 2");
+    let json = manifest(&format!("[{ADD}]")).replace("\"abi\": 1", "\"abi\": 3");
     assert_eq!(
         PackageManifest::from_json(&json).unwrap_err(),
-        PackageError::UnsupportedAbi { found: 2 }
+        PackageError::UnsupportedAbi { found: 3 }
     );
 }
 
@@ -178,4 +178,103 @@ fn a_limit_of_zero_is_refused() {
             limit: "fuel".into()
         }
     );
+}
+
+const NET: &str = r#"{ "name": "board", "description": "Reads a board", "module": "board.wasm",
+    "args": { "type": "object" },
+    "network": { "hosts": ["api.miro.com", "*.example.com"], "credentials": ["MIRO_TOKEN"],
+        "methods": ["GET"], "insecure_http": ["api.miro.com:8080"],
+        "headers": { "api.miro.com": { "Authorization": "Bearer ${MIRO_TOKEN}" } } } }"#;
+
+fn manifest_abi(abi: u32, tools: &str) -> String {
+    manifest(tools).replace("\"abi\": 1", &format!("\"abi\": {abi}"))
+}
+
+#[test]
+fn a_tool_can_declare_network_access_under_abi_2() {
+    let parsed = PackageManifest::from_json(&manifest_abi(2, &format!("[{NET}]"))).unwrap();
+    let network = parsed.tools[0].network.as_ref().unwrap();
+    assert_eq!(network.hosts, ["api.miro.com", "*.example.com"]);
+    assert_eq!(network.credentials, ["MIRO_TOKEN"]);
+    assert_eq!(network.methods, ["GET"]);
+    assert_eq!(network.insecure_http, ["api.miro.com:8080"]);
+    assert_eq!(
+        network.headers["api.miro.com"]["Authorization"],
+        "Bearer ${MIRO_TOKEN}"
+    );
+    assert_eq!(
+        PackageManifest::from_json(&parsed.to_json()).unwrap(),
+        parsed
+    );
+}
+
+#[test]
+fn abi_1_still_parses_and_a_declaration_needs_abi_2() {
+    PackageManifest::from_json(&manifest_abi(1, &format!("[{ADD}]"))).unwrap();
+    assert_eq!(
+        PackageManifest::from_json(&manifest_abi(1, &format!("[{NET}]"))).unwrap_err(),
+        PackageError::NetworkNeedsAbi2 {
+            tool: "board".into()
+        }
+    );
+}
+
+#[test]
+fn a_package_folder_manifest_with_a_declaration_defaults_to_abi_2() {
+    let source = r#"{ "name": "acme-board", "version": "1.0.0", "tools": [
+        { "name": "board", "description": "d", "args": {},
+          "network": { "hosts": ["api.miro.com"] } }] }"#;
+    assert_eq!(PackageManifest::from_source_json(source).unwrap().abi, 2);
+}
+
+#[test]
+fn an_invalid_declaration_is_refused_with_the_tool_and_the_reason() {
+    for (patch, needle) in [
+        ("\"hosts\": []", "at least one host"),
+        (
+            "\"hosts\": [\"https://api.miro.com\"]",
+            "https://api.miro.com",
+        ),
+        ("\"credentials\": [\"not a name\"]", "not a name"),
+        ("\"methods\": [\"FETCH\"]", "FETCH"),
+    ] {
+        let key = patch.split(':').next().unwrap();
+        let json = NET
+            .replace("\"hosts\": [\"api.miro.com\", \"*.example.com\"]", "\"hosts\": [\"api.miro.com\"]")
+            .replace("\"credentials\": [\"MIRO_TOKEN\"]", "\"credentials\": []")
+            .replace("\"methods\": [\"GET\"]", "\"methods\": []")
+            .replace("\"insecure_http\": [\"api.miro.com:8080\"],", "")
+            .replace(
+                "\"headers\": { \"api.miro.com\": { \"Authorization\": \"Bearer ${MIRO_TOKEN}\" } }",
+                "\"headers\": {}",
+            );
+        let json = json.replacen(
+            &json[json.find(key).unwrap()
+                ..json.find(key).unwrap() + json[json.find(key).unwrap()..].find(']').unwrap() + 1],
+            patch,
+            1,
+        );
+        let error = PackageManifest::from_json(&manifest_abi(2, &format!("[{json}]"))).unwrap_err();
+        let PackageError::InvalidNetwork { tool, reason } = &error else {
+            panic!("{patch}: {error}")
+        };
+        assert_eq!(tool, "board");
+        assert!(reason.contains(needle), "{patch}: {reason}");
+    }
+}
+
+#[test]
+fn a_header_template_may_only_use_declared_credentials() {
+    let json = NET.replace("\"credentials\": [\"MIRO_TOKEN\"]", "\"credentials\": []");
+    let error = PackageManifest::from_json(&manifest_abi(2, &format!("[{json}]"))).unwrap_err();
+    assert!(error.to_string().contains("MIRO_TOKEN"), "{error}");
+    let json = NET.replace("api.miro.com\": {", "other.example.org\": {");
+    let error = PackageManifest::from_json(&manifest_abi(2, &format!("[{json}]"))).unwrap_err();
+    assert!(error.to_string().contains("other.example.org"), "{error}");
+}
+
+#[test]
+fn a_manifest_without_a_declaration_is_written_without_the_field() {
+    let parsed = PackageManifest::from_json(&manifest(&format!("[{ADD}]"))).unwrap();
+    assert!(!parsed.to_json().contains("network"));
 }

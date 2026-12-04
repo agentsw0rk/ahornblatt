@@ -628,6 +628,24 @@ impl<T: Transport> Bao<T> {
             .unwrap_or(0))
     }
 
+    /// Stores all `fields` (a JSON object of strings) as the next version of `path` and returns the
+    /// new version. The values are sent, never returned or put into an error.
+    pub async fn kv_put(&self, mount: &str, path: &str, fields: Value) -> Result<u64, BaoError> {
+        let response = self
+            .call(
+                "write",
+                Method::Post,
+                format!("/v1/{}/data/{path}", trim(mount)),
+                Some(json!({ "data": fields })),
+                &[],
+            )
+            .await?;
+        Ok(json(&response)
+            .ok()
+            .and_then(|body| body.pointer("/data/version").and_then(Value::as_u64))
+            .unwrap_or(0))
+    }
+
     /// Every field of the KV v2 secret `path` (its `data` object), `None` if it does not exist.
     pub async fn kv_read(&self, mount: &str, path: &str) -> Result<Option<Value>, BaoError> {
         Ok(self

@@ -27,6 +27,34 @@ pub struct PodRow {
     pub reason: Option<String>,
     /// `status.startTime` as the API server gives it.
     pub started_at: Option<String>,
+    /// The containers with their resources, usage and last termination.
+    pub containers: Vec<ContainerRow>,
+}
+
+/// CPU and memory as Kubernetes quantities (`50m`, `64Mi`), each only when set.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Quantities {
+    pub cpu: Option<String>,
+    pub memory: Option<String>,
+}
+
+/// Why a container ended last (`OOMKilled`, `Error`, …) and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Termination {
+    pub reason: String,
+    pub finished_at: Option<String>,
+}
+
+/// One container of a pod: the requests and limits of its spec, its current usage from the
+/// metrics API (`None` when that is not available or has no sample yet) and its history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContainerRow {
+    pub name: String,
+    pub restarts: u64,
+    pub requests: Quantities,
+    pub limits: Quantities,
+    pub usage: Option<Quantities>,
+    pub last_termination: Option<Termination>,
 }
 
 /// The Deployment of an agent.
@@ -87,6 +115,8 @@ pub struct AgentRow {
     pub created: Option<String>,
     pub deployment: Option<DeploymentRow>,
     pub pods: Vec<PodRow>,
+    /// The metrics API answered (the usage of the containers is filled where it has a sample).
+    pub metrics_available: bool,
     pub service_ports: Vec<ServicePortRow>,
     pub ingress: Option<IngressRow>,
     /// The NetworkPolicy `ahornblatt-egress` exists.
@@ -111,7 +141,49 @@ fn digest_of(reference: &str) -> Option<String> {
         .map(|(_, digest)| digest.to_owned())
 }
 
-fn pod_row(pod: &Value) -> PodRow {
+fn quantities(value: &Value) -> Quantities {
+    Quantities {
+        cpu: text(&value["cpu"]),
+        memory: text(&value["memory"]),
+    }
+}
+
+/// The containers of a pod; `usage` is the PodMetrics object of the pod, if there is one.
+fn container_rows(pod: &Value, metrics: Option<&Value>) -> Vec<ContainerRow> {
+    pod["spec"]["containers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|container| {
+            let name = container["name"].as_str().unwrap_or("");
+            let status = pod["status"]["containerStatuses"]
+                .as_array()
+                .and_then(|all| all.iter().find(|status| status["name"] == name));
+            let usage = metrics
+                .and_then(|metrics| metrics["containers"].as_array())
+                .and_then(|all| all.iter().find(|used| used["name"] == name))
+                .map(|used| quantities(&used["usage"]));
+            let ended = status.map(|status| &status["lastState"]["terminated"]);
+            ContainerRow {
+                name: name.to_owned(),
+                restarts: status
+                    .and_then(|status| status["restartCount"].as_u64())
+                    .unwrap_or(0),
+                requests: quantities(&container["resources"]["requests"]),
+                limits: quantities(&container["resources"]["limits"]),
+                usage,
+                last_termination: ended.and_then(|ended| {
+                    Some(Termination {
+                        reason: text(&ended["reason"])?,
+                        finished_at: text(&ended["finishedAt"]),
+                    })
+                }),
+            }
+        })
+        .collect()
+}
+
+fn pod_row(pod: &Value, metrics: Option<&Value>) -> PodRow {
     let info = pod_info(pod);
     let status = &pod["status"]["containerStatuses"][0];
     let reason = info
@@ -124,6 +196,7 @@ fn pod_row(pod: &Value) -> PodRow {
         restarts: info.restarts,
         reason,
         started_at: text(&pod["status"]["startTime"]),
+        containers: container_rows(pod, metrics),
     }
 }
 
@@ -181,6 +254,12 @@ async fn agent_row(cluster: &Cluster, namespace: &Value) -> Result<Option<AgentR
         .await
         .map_err(|error| read_error(&format!("Deployment {name}/{agent}"), error))?;
     let pods = rollout::pods(cluster, name, agent).await?;
+    // The metrics API is an add-on and may be refused: no usage then, never an error.
+    let metrics = cluster
+        .list_served(&kinds::POD_METRICS, Some(name))
+        .await
+        .ok()
+        .flatten();
     let service = cluster
         .get(&kinds::SERVICE, Some(name), agent)
         .await
@@ -202,7 +281,17 @@ async fn agent_row(cluster: &Cluster, namespace: &Value) -> Result<Option<AgentR
         deployment: deployment
             .as_ref()
             .map(|deployment| deployment_row(deployment, &pods)),
-        pods: pods.iter().map(pod_row).collect(),
+        pods: pods
+            .iter()
+            .map(|pod| {
+                let used = metrics.as_ref().and_then(|all| {
+                    all.iter()
+                        .find(|used| used["metadata"]["name"] == pod["metadata"]["name"])
+                });
+                pod_row(pod, used)
+            })
+            .collect(),
+        metrics_available: metrics.is_some(),
         service_ports: service
             .iter()
             .flat_map(|service| service["spec"]["ports"].as_array().into_iter().flatten())
