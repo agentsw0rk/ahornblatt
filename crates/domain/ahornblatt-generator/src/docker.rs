@@ -152,7 +152,7 @@ pub fn dockerfile(spec: &AgentSpec, options: &DockerfileOptions, tool_sources: b
          WORKDIR /src\n\
          {tools}\
          COPY . .\n\
-         # Set --build-arg CARGO_LOG=cargo::core::compiler::fingerprint=info to see why cargo\n\
+         # Set --build-arg CARGO_LOG=cargo::compiler::fingerprint=info to see why cargo\n\
          # rebuilds a pre-built dependency (empty: no effect).\n\
          ARG CARGO_LOG\n\
          # The lock file of the builder: the versions of the pre-built dependencies.\n\

@@ -15,7 +15,7 @@ WORKDIR /src
 COPY tools/ tools/
 RUN ahornblatt tools build . --cache /tmp/tool-cache
 COPY . .
-# Set --build-arg CARGO_LOG=cargo::core::compiler::fingerprint=info to see why cargo
+# Set --build-arg CARGO_LOG=cargo::compiler::fingerprint=info to see why cargo
 # rebuilds a pre-built dependency (empty: no effect).
 ARG CARGO_LOG
 # The lock file of the builder: the versions of the pre-built dependencies.

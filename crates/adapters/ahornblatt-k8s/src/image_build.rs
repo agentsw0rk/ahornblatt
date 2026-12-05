@@ -35,7 +35,7 @@ pub struct BuildRequest {
     pub git_secret: Option<String>,
     /// A Secret of type `kubernetes.io/dockerconfigjson` for the registry.
     pub registry_secret: Option<String>,
-    /// Run cargo of the generated Dockerfile with `CARGO_LOG=cargo::core::compiler::fingerprint=info`
+    /// Run cargo of the generated Dockerfile with `CARGO_LOG=cargo::compiler::fingerprint=info`
     /// (`--build-arg`), so the log says why a pre-built dependency is rebuilt.
     pub diagnose: bool,
     /// Keep the base images in a claim of the build namespace (ADR-0129): Kaniko unpacks the
@@ -82,7 +82,9 @@ fn warmer_image(kaniko_image: &str) -> String {
 }
 
 /// The build argument of a diagnosis build: the generated Dockerfile hands `CARGO_LOG` to cargo.
-const DIAGNOSIS_ARG: &str = "--build-arg=CARGO_LOG=cargo::core::compiler::fingerprint=info";
+/// The value is the tracing target of cargo's fingerprint module (cargo 1.99:
+/// `cargo::compiler::fingerprint`; check with a local build when the toolchain changes).
+const DIAGNOSIS_ARG: &str = "--build-arg=CARGO_LOG=cargo::compiler::fingerprint=info";
 
 /// The build Job of `request`: one Kaniko container, no retry (a failed build is reported, not
 /// repeated), the git token as `GIT_USERNAME`/`GIT_PASSWORD`, the registry's `config.json` from its
@@ -501,7 +503,7 @@ mod tests {
         assert!(!args(&normal).to_string().contains("CARGO_LOG"));
         let mut expected = args(&normal).as_array().unwrap().clone();
         expected.push(json!(
-            "--build-arg=CARGO_LOG=cargo::core::compiler::fingerprint=info"
+            "--build-arg=CARGO_LOG=cargo::compiler::fingerprint=info"
         ));
         assert_eq!(args(&diagnosis), Value::Array(expected));
     }

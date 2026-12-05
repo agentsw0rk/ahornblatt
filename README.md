@@ -461,9 +461,24 @@ service (RKEV) are already done.
 
 ## Versioning
 
-ahornblatt is a 1.0 pre-release (crate version 0.3.1): APIs may change between commits until the first
+ahornblatt is a 1.0 pre-release (crate version 0.3.2): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.3.2
+
+What is new (commit subjects since Release 0.3.1; group and reword them):
+
+- Revert Release 0.3.2: start the release again from 0.3.2-dev (the check of the release commit failed on a flaky test)
+- Studio: the conversation order test no longer depends on two conversations being created in different clock ticks
+- Build: the cache diagnosis uses cargo's current fingerprint log target cargo::compiler::fingerprint
+- studio-update: --version <release> deploys a published release studio image without building
+- studio-update: warn and ask before deploying a -dev build that refuses released builder images
+- Start 0.3.2-dev
+
+Changed behaviour when you upgrade:
+
+- (none)
 
 ### Release 0.3.1
 

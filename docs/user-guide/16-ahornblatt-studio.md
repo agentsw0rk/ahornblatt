@@ -256,7 +256,7 @@ shows the current state.
 3. **Registry and builder image** – registry server, user and token (sent once), where harness
    images go, the builder image and an optional name prefix. When the builder image's tag is
    another version than the studio generates for (`…/ahornblatt-builder:0.1.3` in a studio 0.1.4),
-   an amber warning says so and **Use ahornblatt-builder:0.3.1** writes the right tag (registry and
+   an amber warning says so and **Use ahornblatt-builder:0.3.2** writes the right tag (registry and
    repository stay). A build is refused before it starts in that case: the generated Dockerfile
    would fail the same check only after the whole Kaniko run. Digests and tags that are no version
    (`latest`) are not checked. **Save & check** looks the builder
@@ -542,7 +542,7 @@ dialog. The inspector shows only the status line; *Show build log* (Harness menu
 
 **Keeping the builder image in the cluster.** Kaniko unpacks the builder image (several GB) for every build, which takes minutes. In the Kubernetes step of the setup, *Keep the builder image in the cluster (Kaniko cache)* (`[harness] kaniko_cache = true` in `ahornblatt.toml`, off by default; `kaniko_cache_size`, default `20Gi`, sets the size) makes the studio create a PersistentVolumeClaim `ahornblatt-kaniko-cache` in `ahornblatt-builds` and run a Kaniko warmer in each build Job that fetches the images of the project's Dockerfile into it once per version; Kaniko then reads them from the claim (`--cache-dir`). It needs a default storage class and the right to create PersistentVolumeClaims in `ahornblatt-builds`. The claim is `ReadWriteOnce`: builds run on the node that holds it. Delete the claim to free the space.
 
-**A build that is slow because cargo recompiles dependencies.** The builder image ships the dependencies pre-built; if the log shows many `Compiling` lines for crates such as `aws-lc-sys`, `libgit2-sys` or `wasmtime`, run the command *Build & push with cache diagnosis* once. It builds as usual but cargo logs, for every unit, why it counts as dirty (`CARGO_LOG=cargo::core::compiler::fingerprint=info`, passed as a Kaniko build argument; the log is long, so the lines that matter are near the top). Send that log to whoever maintains the builder image. The API takes `{ "diagnose": true }` as the optional body of `POST …/harnesses/{path}:build`.
+**A build that is slow because cargo recompiles dependencies.** The builder image ships the dependencies pre-built; if the log shows many `Compiling` lines for crates such as `aws-lc-sys`, `libgit2-sys` or `wasmtime`, run the command *Build & push with cache diagnosis* once. It builds as usual but cargo logs, for every unit, why it counts as dirty (`CARGO_LOG=cargo::compiler::fingerprint=info`, passed as a Kaniko build argument; the log is long, so the lines that matter are near the top). Send that log to whoever maintains the builder image. The API takes `{ "diagnose": true }` as the optional body of `POST …/harnesses/{path}:build`.
 
 **The pipeline bar.** Above the BUILD tab, and in the detail of every agent on the KUBERNETES tab (as a row of four cells), a bar shows ① **Generate project** → ② **Build & push** → ③ **Deploy**
 for the selected harness (on the BUILD tab; else the one whose build is shown), each with its state underneath: the time,
@@ -1342,7 +1342,7 @@ studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 
    ```bash
    docker login registry.example.com
-   scripts/build-studio-image.sh local --image registry.example.com/ahornblatt-studio:0.3.1
+   scripts/build-studio-image.sh local --image registry.example.com/ahornblatt-studio:0.3.2
    ```
 
    The platform defaults to the architecture of the cluster's nodes (`--platform` overrides it),
@@ -1354,7 +1354,7 @@ studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 2. **Install it:**
 
    ```bash
-   ahornblatt-k8-ops studio deploy --image registry.example.com/ahornblatt-studio:0.3.1 \
+   ahornblatt-k8-ops studio deploy --image registry.example.com/ahornblatt-studio:0.3.2 \
      --storage-class local-path --storage-size 10Gi [--pull-secret regcred]
    ```
 
