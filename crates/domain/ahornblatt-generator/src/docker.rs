@@ -152,9 +152,12 @@ pub fn dockerfile(spec: &AgentSpec, options: &DockerfileOptions, tool_sources: b
          WORKDIR /src\n\
          {tools}\
          COPY . .\n\
+         # Set --build-arg CARGO_LOG=cargo::core::compiler::fingerprint=info to see why cargo\n\
+         # rebuilds a pre-built dependency (empty: no effect).\n\
+         ARG CARGO_LOG\n\
          # The lock file of the builder: the versions of the pre-built dependencies.\n\
          RUN cp {root}/Cargo.lock Cargo.lock \\\n    \
-         && CARGO_TARGET_DIR={root}/target cargo build --release --offline --features service \\\n    \
+         && env ${{CARGO_LOG:+CARGO_LOG=$CARGO_LOG}} CARGO_TARGET_DIR={root}/target cargo build --release --offline --features service \\\n    \
          && cp {root}/target/release/agent /usr/local/bin/agent\n\n\
          {runtime}\
          WORKDIR /app\n\

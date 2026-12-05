@@ -35,22 +35,76 @@ pub struct BuildRequest {
     pub git_secret: Option<String>,
     /// A Secret of type `kubernetes.io/dockerconfigjson` for the registry.
     pub registry_secret: Option<String>,
+    /// Run cargo of the generated Dockerfile with `CARGO_LOG=cargo::core::compiler::fingerprint=info`
+    /// (`--build-arg`), so the log says why a pre-built dependency is rebuilt.
+    pub diagnose: bool,
+    /// Keep the base images in a claim of the build namespace (ADR-0129): Kaniko unpacks the
+    /// builder image from it instead of pulling it for every build.
+    pub cache: Option<BuildCache>,
 }
+
+/// The base image cache of the build Job: a PersistentVolumeClaim that the Kaniko warmer fills
+/// and Kaniko reads (`--cache-dir`; the layer cache `--cache=true` would push to the registry
+/// and is not used).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildCache {
+    /// The claim's name, e.g. [`KANIKO_CACHE_CLAIM`].
+    pub claim: String,
+    /// Its size, e.g. [`DEFAULT_CACHE_SIZE`].
+    pub size: String,
+    /// The images of the Dockerfile's `FROM` lines that the warmer fetches into the claim.
+    pub warm_images: Vec<String>,
+}
+
+/// The name of the base image cache claim.
+pub const KANIKO_CACHE_CLAIM: &str = "ahornblatt-kaniko-cache";
+
+/// The size of the cache claim unless the deployment configuration names one.
+pub const DEFAULT_CACHE_SIZE: &str = "20Gi";
+
+/// The PersistentVolumeClaim of `cache` in `namespace` (one node: `ReadWriteOnce`, the only
+/// mode of the local-path provisioner of k3s).
+pub fn cache_claim(namespace: &str, cache: &BuildCache) -> Value {
+    json!({
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": { "name": cache.claim, "namespace": namespace },
+        "spec": {
+            "accessModes": ["ReadWriteOnce"],
+            "resources": { "requests": { "storage": cache.size } },
+        },
+    })
+}
+
+/// The image of the warmer that belongs to `kaniko_image` (the same tag with `-warmer`).
+fn warmer_image(kaniko_image: &str) -> String {
+    format!("{kaniko_image}-warmer")
+}
+
+/// The build argument of a diagnosis build: the generated Dockerfile hands `CARGO_LOG` to cargo.
+const DIAGNOSIS_ARG: &str = "--build-arg=CARGO_LOG=cargo::core::compiler::fingerprint=info";
 
 /// The build Job of `request`: one Kaniko container, no retry (a failed build is reported, not
 /// repeated), the git token as `GIT_USERNAME`/`GIT_PASSWORD`, the registry's `config.json` from its
 /// Secret at `/kaniko/.docker`.
 pub fn kaniko_job(request: &BuildRequest) -> Value {
     let short = &request.commit[..request.commit.len().min(8)];
+    let mut args = vec![
+        format!(
+            "--context=git://{}#{}#{}",
+            request.repository, request.git_ref, request.commit
+        ),
+        format!("--context-sub-path={}", request.sub_path),
+        "--dockerfile=Dockerfile".to_owned(),
+        format!("--destination={}", request.destination),
+    ];
+    if request.diagnose {
+        args.push(DIAGNOSIS_ARG.to_owned());
+    }
     let mut container = json!({
         "name": "kaniko",
         "image": request.kaniko_image,
-        "args": [
-            format!("--context=git://{}#{}#{}", request.repository, request.git_ref, request.commit),
-            format!("--context-sub-path={}", request.sub_path),
-            "--dockerfile=Dockerfile",
-            format!("--destination={}", request.destination),
-        ],
+        "args": args,
     });
     if let Some(secret) = &request.git_secret {
         let from = |key: &str| json!({ "secretKeyRef": { "name": secret, "key": key } });
@@ -60,10 +114,46 @@ pub fn kaniko_job(request: &BuildRequest) -> Value {
         ]);
     }
     let mut pod = json!({ "restartPolicy": "Never", "containers": [] });
+    let mut mounts = Vec::new();
+    let mut volumes = Vec::new();
     if let Some(secret) = &request.registry_secret {
-        container["volumeMounts"] = json!([{ "name": "registry", "mountPath": "/kaniko/.docker" }]);
-        pod["volumes"] = json!([{ "name": "registry", "secret": { "secretName": secret,
-            "items": [{ "key": ".dockerconfigjson", "path": "config.json" }] } }]);
+        mounts.push(json!({ "name": "registry", "mountPath": "/kaniko/.docker" }));
+        volumes.push(
+            json!({ "name": "registry", "secret": { "secretName": secret,
+            "items": [{ "key": ".dockerconfigjson", "path": "config.json" }] } }),
+        );
+    }
+    if let Some(cache) = &request.cache {
+        let mount = json!({ "name": "cache", "mountPath": "/cache" });
+        container["args"]
+            .as_array_mut()
+            .expect("args are a list")
+            .push(json!("--cache-dir=/cache"));
+        volumes.push(
+            json!({ "name": "cache", "persistentVolumeClaim": { "claimName": cache.claim } }),
+        );
+        if !cache.warm_images.is_empty() {
+            let mut warmer_mounts = vec![mount.clone()];
+            warmer_mounts.extend(mounts.iter().cloned());
+            let mut args = vec![json!("--cache-dir=/cache")];
+            args.extend(
+                cache
+                    .warm_images
+                    .iter()
+                    .map(|image| json!(format!("--image={image}"))),
+            );
+            pod["initContainers"] = json!([{
+                "name": "warm-cache",
+                "image": warmer_image(&request.kaniko_image),
+                "args": args,
+                "volumeMounts": warmer_mounts,
+            }]);
+        }
+        mounts.insert(0, mount);
+    }
+    if !mounts.is_empty() {
+        container["volumeMounts"] = json!(mounts);
+        pod["volumes"] = json!(volumes);
     }
     pod["containers"] = json!([container]);
     json!({
@@ -313,7 +403,107 @@ mod tests {
             destination: "ghcr.io/agentsw0rk/bot:0.1.0".into(),
             git_secret: Some("bot-git".into()),
             registry_secret: Some("bot-registry".into()),
+            diagnose: false,
+            cache: None,
         }
+    }
+
+    fn cached() -> BuildRequest {
+        BuildRequest {
+            cache: Some(BuildCache {
+                claim: "ahornblatt-kaniko-cache".into(),
+                size: "20Gi".into(),
+                warm_images: vec![
+                    "ghcr.io/agentsw0rk/ahornblatt-builder:0.3.0".into(),
+                    "gcr.io/distroless/cc-debian12:nonroot".into(),
+                ],
+            }),
+            ..request()
+        }
+    }
+
+    #[test]
+    fn without_a_cache_the_job_has_no_volume_for_it_and_no_init_container() {
+        let job = kaniko_job(&request());
+        let pod = &job["spec"]["template"]["spec"];
+
+        assert!(pod.get("initContainers").is_none());
+        assert!(!job.to_string().contains("--cache-dir"));
+        assert!(!job.to_string().contains("ahornblatt-kaniko-cache"));
+    }
+
+    #[test]
+    fn with_a_cache_a_warmer_fills_the_claim_with_the_base_images_and_kaniko_reads_them_from_it() {
+        let job = kaniko_job(&cached());
+        let pod = &job["spec"]["template"]["spec"];
+
+        let warmer = &pod["initContainers"][0];
+        assert_eq!(
+            warmer["image"],
+            "ghcr.io/osscontainertools/kaniko:v1.27.2-warmer"
+        );
+        assert_eq!(
+            warmer["args"],
+            json!([
+                "--cache-dir=/cache",
+                "--image=ghcr.io/agentsw0rk/ahornblatt-builder:0.3.0",
+                "--image=gcr.io/distroless/cc-debian12:nonroot"
+            ])
+        );
+        assert_eq!(
+            warmer["volumeMounts"],
+            json!([
+                { "name": "cache", "mountPath": "/cache" },
+                { "name": "registry", "mountPath": "/kaniko/.docker" }
+            ])
+        );
+        let kaniko = &pod["containers"][0];
+        assert!(
+            kaniko["args"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("--cache-dir=/cache"))
+        );
+        assert!(!kaniko["args"].to_string().contains("--cache=true"));
+        assert_eq!(
+            kaniko["volumeMounts"][0],
+            json!({ "name": "cache", "mountPath": "/cache" })
+        );
+        assert!(pod["volumes"].as_array().unwrap().contains(&json!(
+            { "name": "cache", "persistentVolumeClaim": { "claimName": "ahornblatt-kaniko-cache" } }
+        )));
+    }
+
+    #[test]
+    fn the_cache_claim_asks_for_its_size_on_one_node() {
+        let claim = cache_claim("ahornblatt-builds", &cached().cache.unwrap());
+
+        assert_eq!(claim["kind"], "PersistentVolumeClaim");
+        assert_eq!(
+            claim["metadata"],
+            json!({ "name": "ahornblatt-kaniko-cache", "namespace": "ahornblatt-builds" })
+        );
+        assert_eq!(claim["spec"]["accessModes"], json!(["ReadWriteOnce"]));
+        assert_eq!(claim["spec"]["resources"]["requests"]["storage"], "20Gi");
+    }
+
+    #[test]
+    fn a_diagnosis_build_passes_cargo_log_as_a_build_argument_and_a_normal_one_does_not() {
+        let args = |request: &BuildRequest| {
+            kaniko_job(request)["spec"]["template"]["spec"]["containers"][0]["args"].clone()
+        };
+        let normal = request();
+        let diagnosis = BuildRequest {
+            diagnose: true,
+            ..request()
+        };
+
+        assert!(!args(&normal).to_string().contains("CARGO_LOG"));
+        let mut expected = args(&normal).as_array().unwrap().clone();
+        expected.push(json!(
+            "--build-arg=CARGO_LOG=cargo::core::compiler::fingerprint=info"
+        ));
+        assert_eq!(args(&diagnosis), Value::Array(expected));
     }
 
     #[test]

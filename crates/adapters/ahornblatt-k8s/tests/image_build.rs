@@ -17,6 +17,8 @@ fn request() -> BuildRequest {
         destination: "ghcr.io/agentsw0rk/bot:0.1.0".into(),
         git_secret: None,
         registry_secret: None,
+        diagnose: false,
+        cache: None,
     }
 }
 

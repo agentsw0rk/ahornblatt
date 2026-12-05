@@ -20,6 +20,42 @@ fn the_registry_comes_from_the_nearest_ahornblatt_toml_above_the_harness_file() 
     );
 }
 
+#[test]
+fn the_kaniko_cache_is_off_by_default_and_its_size_is_checked() {
+    let off = TestDir::new("harness-kaniko-off");
+    let config = ahornblatt_agent_tree::harness_config(&config_in(&off, "[harness]\n")).unwrap();
+    assert!(!config.kaniko_cache);
+    assert_eq!(config.kaniko_cache_size, None);
+
+    let on = TestDir::new("harness-kaniko-on");
+    let harness = config_in(
+        &on,
+        "[harness]\nkaniko_cache = true\nkaniko_cache_size = \"50Gi\"\n",
+    );
+    let config = ahornblatt_agent_tree::harness_config(&harness).unwrap();
+    assert!(config.kaniko_cache);
+    assert_eq!(config.kaniko_cache_size.as_deref(), Some("50Gi"));
+
+    for (text, expected) in [
+        (
+            "kaniko_cache = \"yes\"",
+            "[harness] kaniko_cache must be true or false",
+        ),
+        (
+            "kaniko_cache_size = \"lots\"",
+            "[harness] kaniko_cache_size 'lots' must be a size such as 20Gi",
+        ),
+    ] {
+        let dir = TestDir::new("harness-kaniko-bad");
+        let error = ahornblatt_agent_tree::harness_config(&config_in(
+            &dir,
+            &format!("[harness]\n{text}\n"),
+        ))
+        .unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
 fn config_in(dir: &TestDir, toml: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(dir.join("harnesses")).unwrap();
     std::fs::write(dir.join("ahornblatt.toml"), toml).unwrap();

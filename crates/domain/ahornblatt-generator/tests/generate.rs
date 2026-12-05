@@ -500,6 +500,20 @@ fn generates_a_dockerfile_that_builds_offline_in_the_builder_image() {
 }
 
 #[test]
+fn the_dockerfile_takes_cargo_log_as_a_build_argument_and_passes_it_to_cargo_only_when_set() {
+    let files = dockerfile_files(&example("echo.json"));
+    let dockerfile = &files[&PathBuf::from("Dockerfile")];
+
+    let arg = dockerfile.find("\nARG CARGO_LOG\n").expect("ARG CARGO_LOG");
+    let build = dockerfile.find("cargo build --release").unwrap();
+    assert!(arg < build, "{dockerfile}");
+    assert!(
+        dockerfile.contains("env ${CARGO_LOG:+CARGO_LOG=$CARGO_LOG} CARGO_TARGET_DIR="),
+        "{dockerfile}"
+    );
+}
+
+#[test]
 fn the_dockerfile_refuses_a_builder_of_another_version_in_its_first_step() {
     let files = dockerfile_files(&example("echo.json"));
     let dockerfile = &files[&PathBuf::from("Dockerfile")];

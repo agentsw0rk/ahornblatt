@@ -55,6 +55,8 @@ pub async fn run(
         destination: destination.clone(),
         git_secret: options.git_secret,
         registry_secret: options.registry_secret,
+        diagnose: false,
+        cache: None,
     };
     ensure_namespace(services, &options.namespace).await?;
     for name in [&request.registry_secret, &request.git_secret]

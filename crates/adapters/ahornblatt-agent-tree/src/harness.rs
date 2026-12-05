@@ -27,9 +27,36 @@ pub struct HarnessConfig {
     pub egress_dns_namespace: Option<String>,
     /// `egress_dns_selector`: the label of the cluster's DNS pods as `key=value` (ADR-0128 H16).
     pub egress_dns_selector: Option<String>,
+    /// `kaniko_cache`: keep the base images of image builds in a claim of the build namespace
+    /// (ADR-0129); off unless `true`.
+    pub kaniko_cache: bool,
+    /// `kaniko_cache_size`: the size of that claim, a Kubernetes quantity such as `20Gi`.
+    pub kaniko_cache_size: Option<String>,
     /// The folder of the `ahornblatt.toml` that was read: the workspace root of the owner's
     /// harness path (H12). `None` without a file.
     pub root: Option<PathBuf>,
+}
+
+/// Checks a Kubernetes quantity of storage: digits (with an optional fraction) and an optional
+/// unit; the error is the rest of the message after the key.
+pub fn check_cache_size(text: &str) -> Result<(), String> {
+    if is_size(text) {
+        Ok(())
+    } else {
+        Err(format!("'{text}' must be a size such as 20Gi"))
+    }
+}
+
+fn is_size(text: &str) -> bool {
+    let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let unit = &text[digits.len()..];
+    !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && digits.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && matches!(
+            unit,
+            "" | "k" | "M" | "G" | "T" | "P" | "E" | "Ki" | "Mi" | "Gi" | "Ti" | "Pi" | "Ei"
+        )
 }
 
 /// `[harness] registry` and `builder_image` of the nearest `ahornblatt.toml` in the folder of
@@ -112,7 +139,26 @@ pub fn harness_config(harness_file: &Path) -> Result<HarnessConfig, String> {
         ahornblatt_spec::check_dns_selector(selector)
             .map_err(|message| fail(format!("[harness] egress_dns_selector {message}")))?;
     }
+    let kaniko_cache = match section.and_then(|section| section.get("kaniko_cache")) {
+        None => false,
+        Some(toml::Value::Boolean(value)) => *value,
+        Some(_) => {
+            return Err(fail(
+                "[harness] kaniko_cache must be true or false".to_owned(),
+            ));
+        }
+    };
+    let kaniko_cache_size = read("kaniko_cache_size")?;
+    if let Some(size) = &kaniko_cache_size {
+        if !is_size(size) {
+            return Err(fail(format!(
+                "[harness] kaniko_cache_size '{size}' must be a size such as 20Gi"
+            )));
+        }
+    }
     Ok(HarnessConfig {
+        kaniko_cache,
+        kaniko_cache_size,
         egress_cluster_cidr,
         egress_dns_namespace,
         egress_dns_selector,

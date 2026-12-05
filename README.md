@@ -461,9 +461,22 @@ service (RKEV) are already done.
 
 ## Versioning
 
-ahornblatt is a 1.0 pre-release (crate version 0.3.0): APIs may change between commits until the first
+ahornblatt is a 1.0 pre-release (crate version 0.3.1): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.3.1
+
+What is new (commit subjects since Release 0.3.0; group and reword them):
+
+- Build: opt-in Kaniko base image cache (claim, warmer, harness.kaniko_cache) for agent image builds
+- Build: optional cache diagnosis (CARGO_LOG fingerprint log) for agent image builds
+- Studio: show each Tool packages menu entry as one compact line, description as tooltip
+- Start 0.3.1-dev
+
+Changed behaviour when you upgrade:
+
+- (none)
 
 ### Release 0.3.0
 

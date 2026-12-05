@@ -17,7 +17,7 @@ mod tree;
 
 pub use ahornblatt_generator::CompanionKind;
 pub use build::build_tools;
-pub use harness::{HarnessConfig, harness_config, harness_registry};
+pub use harness::{HarnessConfig, check_cache_size, harness_config, harness_registry};
 pub use harness_links::{HarnessLink, HarnessLinks, harness_references, workspace_root};
 pub use harness_types::{HarnessTypeProblem, TypeSeverity, check_harness_types};
 pub use network_policy::{check_spec as check_network_policy, load_policy as load_network_policy};
