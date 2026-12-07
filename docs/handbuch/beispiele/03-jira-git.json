@@ -1,16 +1,22 @@
 {
   "spec_version": 1,
   "name": "ticket_worker",
-  "model": { "provider": "ollama", "id": "qwen3.5:9b" },
+  "model": {
+    "provider": "ollama",
+    "id": "qwen3.5:9b"
+  },
   "system_prompt": "Du arbeitest an Jira-Tickets. Lies das Ticket, hole das Repository, nimm die Änderung auf einem neuen Branch vor, committe und pushe sie und kommentiere dann das Ticket mit dem Branch-Namen. Antworte auf Deutsch.",
   "builtin_tools": {
     "tools": [
-      "jira_get_issue", "jira_add_comment",
-      "git_checkout", "git_list_branches", "git_create_branch", "git_commit", "git_push",
-      "read_file", "write_file"
+      "git_checkout",
+      "git_list_branches",
+      "git_create_branch",
+      "git_commit",
+      "git_push",
+      "read_file",
+      "write_file"
     ],
     "root": "work",
-    "jira": { "base_url": "https://example.atlassian.net" },
     "git": {
       "repo_url": "https://github.com/example/service.git",
       "directory": "service",
@@ -18,5 +24,49 @@
       "use_token": true
     }
   },
-  "strategy": { "kind": "react" }
+  "tool_packages": [
+    {
+      "git": "https://github.com/agentsw0rk/ahornblatt-tool-packages.git",
+      "path": "atlassian",
+      "tag": "atlassian-v0.1.0",
+      "tools": [
+        "jira_get_issue",
+        "jira_add_comment"
+      ],
+      "config": {
+        "base_url": "https://example.atlassian.net"
+      },
+      "network": {
+        "jira_get_issue": {
+          "allowed_hosts": [
+            "example.atlassian.net"
+          ],
+          "methods": [
+            "GET"
+          ],
+          "headers": {
+            "example.atlassian.net": {
+              "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+            }
+          }
+        },
+        "jira_add_comment": {
+          "allowed_hosts": [
+            "example.atlassian.net"
+          ],
+          "methods": [
+            "POST"
+          ],
+          "headers": {
+            "example.atlassian.net": {
+              "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "strategy": {
+    "kind": "react"
+  }
 }

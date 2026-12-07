@@ -17,7 +17,7 @@ const CALLERS_POLICY: &str =
 const DEPLOYMENT: &str = "/apis/apps/v1/namespaces/reviewer/deployments/reviewer";
 const IMAGE: &str = "registry.example.com/ahornblatt:1.0";
 
-/// An agent with an Ollama (address from `--env`), an A2A agent in the cluster, Jira outside and
+/// An agent with an Ollama (address from `--env`), an A2A agent in the cluster, git outside and
 /// a sub-agent that uses another model host.
 fn write_spec(dir: &TestDir) -> PathBuf {
     std::fs::write(
@@ -35,8 +35,8 @@ fn write_spec(dir: &TestDir) -> PathBuf {
             "agent_tools": {
                 "peer": {"url": "http://peer.team.svc:8080/a2a", "description": "Peer"},
                 "helper": {"spec": "helper.json", "description": "Helps"}},
-            "builtin_tools": {"tools": ["jira_get_issue"],
-                "jira": {"base_url": "https://acme.atlassian.net"}},
+            "builtin_tools": {"tools": ["git_checkout"],
+                "git": {"repo_url": "https://acme.atlassian.net/team/repo.git"}},
             "strategy": {"kind": "react"}})
         .to_string(),
     )
@@ -152,7 +152,7 @@ async fn the_policy_allows_dns_the_cluster_destinations_the_ips_and_the_external
         .find(|rule| rule["to"][0]["ipBlock"]["cidr"] == "10.1.2.3/32")
         .unwrap();
     assert_eq!(ports_of(ollama), [11434]);
-    // Jira outside: everything outside the cluster's ranges, on 443.
+    // git outside: everything outside the cluster's ranges, on 443.
     let external = all
         .iter()
         .find(|rule| rule["to"][0]["ipBlock"]["cidr"] == "0.0.0.0/0")

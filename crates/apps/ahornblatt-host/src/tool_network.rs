@@ -60,6 +60,7 @@ pub fn grant_of(
             .collect(),
         insecure_http: spec.insecure_http.clone(),
         headers,
+        auth: Vec::new(),
         extra_secrets,
         max_response_bytes: spec
             .max_response_bytes
@@ -70,9 +71,28 @@ pub fn grant_of(
     })
 }
 
+/// Like [`grant_of`] with the workload identities of `auth.spiffe` (ADR-0141): the same
+/// semantics as `builtin_tools.fetch.auth`; without a SPIFFE Workload API socket the error names
+/// `<label>.network.auth.<host>` and the missing variable, before the run.
+pub async fn grant_with_auth(
+    label: &str,
+    spec: &NetworkGrantSpec,
+    env: &dyn Env,
+) -> Result<NetworkGrant, String> {
+    let mut grant = grant_of(label, spec, env)?;
+    for (host, auth) in &spec.auth {
+        let identity =
+            crate::spiffe::client_auth(env, &format!("{label}.network.auth.{host}"), auth).await?;
+        grant
+            .auth
+            .push((host.clone(), ahornblatt_tools::GrantAuth::new(identity)));
+    }
+    Ok(grant)
+}
+
 /// The grants of the tools of `spec` by tool name (tools of `tool_files` are appended to
 /// `tools` when the spec is loaded, so they are in here too).
-pub fn grants(
+pub async fn grants(
     spec: &AgentSpec,
     package_tools: &[ResolvedTool],
     env: &dyn Env,
@@ -82,13 +102,14 @@ pub fn grants(
     // (done when the package was resolved), under the tool's name in this spec.
     for tool in package_tools {
         if let Some(network) = &tool.network {
-            let grant = grant_of(&format!("tool_packages.{}", tool.name), network, env)?;
+            let grant =
+                grant_with_auth(&format!("tool_packages.{}", tool.name), network, env).await?;
             grants.insert(tool.name.clone(), Arc::new(grant));
         }
     }
     for tool in &spec.tools {
         if let Some(network) = &tool.network {
-            let grant = grant_of(&format!("tools.{}", tool.name), network, env)?;
+            let grant = grant_with_auth(&format!("tools.{}", tool.name), network, env).await?;
             grants.insert(tool.name.clone(), Arc::new(grant));
         }
     }
@@ -103,20 +124,21 @@ pub fn self_made_grant(
     spec.self_tools
         .as_ref()
         .and_then(|tools| tools.network.as_ref())
+        .inspect(|network| debug_assert!(network.auth.is_empty(), "validation refuses it"))
         .map(|network| grant_of("self_tools", network, env).map(Arc::new))
         .transpose()
 }
 
 /// The sandbox of the tools of `spec`: with the network of its grants, or the closed sandbox when
 /// the spec grants none. Without the feature `tool-network` a spec with a grant is an error.
-pub fn runtime_for(
+pub async fn runtime_for(
     spec: &AgentSpec,
     package_tools: &[ResolvedTool],
     env: &dyn Env,
 ) -> Result<SandboxRuntime, String> {
     #[cfg(feature = "tool-network")]
     {
-        let grants = grants(spec, package_tools, env)?;
+        let grants = grants(spec, package_tools, env).await?;
         if grants.is_empty() {
             return SandboxRuntime::new().map_err(|error| error.to_string());
         }

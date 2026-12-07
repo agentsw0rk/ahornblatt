@@ -24,6 +24,13 @@ pub struct NetworkGrantSpec {
     /// the same name from the tool is replaced. They are not sent on a redirect to another host.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, BTreeMap<String, String>>,
+    /// Workload identity per host (ADR-0141), with the same fields and meaning as
+    /// `builtin_tools.fetch.auth`: the key is an entry of `allowed_hosts`; requests to it carry the
+    /// agent's SPIFFE SVID (mTLS or a JWT-SVID as `Authorization: Bearer`), which the host attaches
+    /// and the tool never sees. Excludes an `Authorization` header for the same host, plain
+    /// `http://` and `self_tools.network`; needs the SPIFFE Workload API socket at start.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub auth: BTreeMap<String, crate::AuthSpec>,
     /// Hosts (`host` for any port, or `host:port`) that may be called with plain `http://`;
     /// each must be covered by `allowed_hosts`. Default: HTTPS only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -80,6 +87,22 @@ mod tests {
             grant.headers["api.miro.com"]["Authorization"],
             "Bearer ${MIRO_TOKEN}"
         );
+    }
+
+    #[test]
+    fn a_grant_can_carry_a_workload_identity_per_host() {
+        let spec = parse(json!({ "tools": [{
+            "name": "board", "description": "d", "args": {}, "code": "x",
+            "network": { "allowed_hosts": ["api.internal"],
+                "auth": { "api.internal": { "spiffe": { "trust_domain": "agentswork.de" } } } }
+        }] }))
+        .unwrap();
+        let grant = spec.tools[0].network.as_ref().unwrap();
+        assert_eq!(
+            grant.auth["api.internal"].spiffe.trust_domain.as_deref(),
+            Some("agentswork.de")
+        );
+        assert!(spec.to_json().contains("\"auth\""));
     }
 
     #[test]

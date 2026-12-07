@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use ahornblatt_host::config::MapEnv;
-use ahornblatt_host::tool_network::{grants, runtime_for, self_made_grant};
+use ahornblatt_host::tool_network::{runtime_for, self_made_grant};
 use ahornblatt_spec::{AgentSpec, AgentSpecExt};
 use ahornblatt_toolbuild::ToolBuilder;
 use ahornblatt_tools::{ToolDescriptor, ToolRuntime};
@@ -117,6 +117,18 @@ const CALLS: &str = r#"
     let response = HttpRequest::get(url).header("Accept", "text/plain").send()?;
     Ok(format!("{} {}", response.status, response.body))"#;
 
+/// `tool_network::grants` for the synchronous tests (no auth, so nothing awaits the network).
+fn grants(
+    spec: &AgentSpec,
+    tools: &[ahornblatt_tools::ResolvedTool],
+    env: &dyn ahornblatt_host::config::Env,
+) -> Result<
+    std::collections::BTreeMap<String, std::sync::Arc<ahornblatt_tools::NetworkGrant>>,
+    String,
+> {
+    futures_executor::block_on(ahornblatt_host::tool_network::grants(spec, tools, env))
+}
+
 fn descriptor(name: &str) -> ToolDescriptor {
     ToolDescriptor {
         name: name.into(),
@@ -147,7 +159,7 @@ async fn an_inline_tool_calls_a_server_with_the_header_of_its_grant() {
         .unwrap()
         .unwrap();
 
-    let runtime = runtime_for(&spec, &[], &env).unwrap();
+    let runtime = runtime_for(&spec, &[], &env).await.unwrap();
     let tool = runtime.instantiate(&artifact, descriptor("items")).unwrap();
     let url = format!("{}/items", server.uri());
 
@@ -177,7 +189,7 @@ async fn a_tool_without_a_grant_is_refused_when_it_is_loaded() {
         .await
         .unwrap()
         .unwrap();
-    let runtime = runtime_for(&spec, &[], &MapEnv::default()).unwrap();
+    let runtime = runtime_for(&spec, &[], &MapEnv::default()).await.unwrap();
     let error = runtime
         .instantiate(&artifact, descriptor("items"))
         .err()
@@ -427,6 +439,7 @@ fn the_narrowed_grant_of_a_package_tool_is_resolved_under_its_name() {
             .unwrap(),
         ),
         warnings: Vec::new(),
+        config: None,
     };
 
     let found = grants(
@@ -441,5 +454,61 @@ fn the_narrowed_grant_of_a_package_tool_is_resolved_under_its_name() {
     assert!(
         error.contains("MIRO_TOKEN") && error.contains("board"),
         "{error}"
+    );
+    // ADR-0141 decision 4: a header variable of a package grant fails before the run, naming
+    // the header like the built-in Atlassian tools do.
+    assert_eq!(
+        error,
+        "tool_packages.board.network.headers.api.miro.com.Authorization: missing environment variable MIRO_TOKEN"
+    );
+}
+
+// --- workload identity per host (ADR-0141) ---
+
+const ID: &str = "spiffe://agentswork.de/ns/git/sa/git";
+
+fn auth_spec() -> AgentSpec {
+    spec(json!({ "tools": [tool("items", "Ok(String::new())", json!({
+        "allowed_hosts": ["api.internal"],
+        "auth": { "api.internal": { "spiffe": { "id": ID } } }
+    }))] }))
+}
+
+#[tokio::test]
+async fn auth_without_a_workload_api_socket_fails_before_the_run_naming_the_host() {
+    let error = ahornblatt_host::tool_network::grants(&auth_spec(), &[], &MapEnv::default())
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("tools.items.network.auth.api.internal"),
+        "{error}"
+    );
+    assert!(error.contains("SPIFFE_ENDPOINT_SOCKET"), "{error}");
+    let error = runtime_for(&auth_spec(), &[], &MapEnv::default())
+        .await
+        .err()
+        .unwrap();
+    assert!(error.contains("SPIFFE_ENDPOINT_SOCKET"), "{error}");
+}
+
+#[tokio::test]
+async fn auth_with_a_socket_puts_the_identity_into_the_grant() {
+    let dir = ahornblatt_test::TestDir::new("tool-network-auth");
+    let api =
+        ahornblatt_spiffe::testing::FakeWorkloadApi::start_denying(&dir.join("a.sock"), ID, 0);
+    let env = MapEnv::new([("SPIFFE_ENDPOINT_SOCKET", api.endpoint().as_str())]);
+
+    let grants = ahornblatt_host::tool_network::grants(&auth_spec(), &[], &env)
+        .await
+        .unwrap();
+
+    let grant = &grants["items"];
+    assert_eq!(grant.auth.len(), 1);
+    assert_eq!(grant.auth[0].0, "api.internal");
+    assert!(
+        grant.auth[0]
+            .1
+            .downcast::<ahornblatt_spiffe::ClientAuth>()
+            .is_some()
     );
 }

@@ -43,8 +43,6 @@ pub struct Config {
     pub providers: ProvidersConfig,
     /// Tool package registries.
     pub registry: RegistryConfig,
-    /// Jira and Confluence credentials.
-    pub atlassian: AtlassianConfig,
     /// Token and author of the git tools.
     pub git: GitEnvConfig,
     /// The System One service.
@@ -72,7 +70,6 @@ impl Config {
         Ok(Self {
             providers: ProvidersConfig::from_lookup(get),
             registry: RegistryConfig::from_lookup(get),
-            atlassian: AtlassianConfig::from_lookup(get),
             git: GitEnvConfig::from_lookup(get),
             system_one: SystemOneConfig::from_lookup(get),
             service: ServiceConfig::from_lookup(get)?,
@@ -164,30 +161,6 @@ impl ProvidersConfig {
     /// (one of [`COMPATIBLE_VARIABLES`]).
     pub fn compatible(&self, variable: &str) -> Option<String> {
         self.compatible.get(variable).cloned()
-    }
-}
-
-/// Jira and Confluence credentials (blank counts as unset).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AtlassianConfig {
-    /// `ATLASSIAN_EMAIL`.
-    pub email: Option<String>,
-    /// `ATLASSIAN_API_TOKEN`.
-    pub api_token: Option<String>,
-}
-
-impl AtlassianConfig {
-    /// From `env`.
-    pub fn from_env(env: &dyn Env) -> Self {
-        Self::from_lookup(&|name| env.var(name))
-    }
-
-    /// From a lookup function.
-    pub fn from_lookup(get: Lookup) -> Self {
-        Self {
-            email: non_blank(get, "ATLASSIAN_EMAIL"),
-            api_token: non_blank(get, "ATLASSIAN_API_TOKEN"),
-        }
     }
 }
 
@@ -784,12 +757,7 @@ mod tests {
 
     #[test]
     fn credentials_count_blank_values_as_unset() {
-        let env = MapEnv::new([
-            ("ATLASSIAN_EMAIL", "  "),
-            ("GIT_TOKEN", "t"),
-            ("RKEV_BASE_URL", " http://x "),
-        ]);
-        assert_eq!(AtlassianConfig::from_env(&env).email, None);
+        let env = MapEnv::new([("GIT_TOKEN", "t"), ("RKEV_BASE_URL", " http://x ")]);
         assert_eq!(GitEnvConfig::from_env(&env).token.as_deref(), Some("t"));
         assert_eq!(
             SystemOneConfig::from_env(&env).base_url.as_deref(),

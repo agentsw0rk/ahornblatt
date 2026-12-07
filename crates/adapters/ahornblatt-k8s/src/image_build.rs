@@ -99,6 +99,10 @@ pub fn kaniko_job(request: &BuildRequest) -> Value {
         format!("--context-sub-path={}", request.sub_path),
         "--dockerfile=Dockerfile".to_owned(),
         format!("--destination={}", request.destination),
+        // Kaniko's own retries (exponential backoff from 1 s) for a flaky link to the registries.
+        "--image-download-retry=3".to_owned(),
+        "--image-fs-extract-retry=3".to_owned(),
+        "--push-retry=3".to_owned(),
     ];
     if request.diagnose {
         args.push(DIAGNOSIS_ARG.to_owned());
@@ -569,7 +573,10 @@ mod tests {
                 "--context=git://github.com/agentsw0rk/agents.git#refs/heads/main#0123456789abcdef0123456789abcdef01234567",
                 "--context-sub-path=build/bot",
                 "--dockerfile=Dockerfile",
-                "--destination=ghcr.io/agentsw0rk/bot:0.1.0"
+                "--destination=ghcr.io/agentsw0rk/bot:0.1.0",
+                "--image-download-retry=3",
+                "--image-fs-extract-retry=3",
+                "--push-retry=3"
             ])
         );
         assert_eq!(

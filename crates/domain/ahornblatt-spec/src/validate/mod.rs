@@ -260,6 +260,16 @@ pub enum ValidationErrorKind {
         "'{host}' has `auth` (workload identity) and an `Authorization` header: they exclude each other"
     )]
     AuthorizationHeaderWithAuth { host: String },
+    /// `auth` and plain `http://` for the same host of a network grant (ADR-0141).
+    #[error(
+        "'{host}' has `auth` (workload identity) and is listed in `insecure_http`: an identity needs https"
+    )]
+    AuthWithInsecureHttp { host: String },
+    /// `auth` in `self_tools.network` (ADR-0141): the agent's identity must not serve code the agent wrote.
+    #[error(
+        "`self_tools.network` takes no `auth`: the agent's identity must not be used by tools the agent wrote itself"
+    )]
+    SelfToolsGrantAuth,
     /// A key of `builtin_tools.git.auth` does not match the host of `repo_url` (ADR-0110).
     #[error("'{host}' is not the host of `repo_url`: `auth` can only name the repository's host")]
     AuthHostNotRepository { host: String },
@@ -303,6 +313,9 @@ pub enum ValidationErrorKind {
     /// A tool of a built-in group without the section of that group (ADR-0104).
     #[error("the tools of '{group}' need a `{group}` section in `builtin_tools`")]
     MissingBuiltinSection { group: String },
+    /// A tool of the removed built-in Jira and Confluence groups (ADR-0141).
+    #[error("'{name}' is no longer a built-in tool: {}", crate::MOVED_TO_PACKAGE)]
+    RemovedBuiltinTool { name: String },
     /// A URL of `builtin_tools` is not usable (ADR-0104); the reason never repeats the URL.
     #[error("invalid URL: {reason}")]
     InvalidUrl { reason: String },
@@ -312,6 +325,14 @@ pub enum ValidationErrorKind {
     /// A tool package names none or both of `oci` and `git` (ADR-0107).
     #[error("give exactly one of `oci` and `git`")]
     ToolPackageSource,
+    /// `tool_packages[].config` is not a JSON object (ADR-0141).
+    #[error("`config` must be a JSON object")]
+    ToolPackageConfigNotObject,
+    /// A URL in `tool_packages[].config` whose host no grant of the entry allows (ADR-0141).
+    #[error(
+        "the URL has the host '{host}', which no `network` grant of this entry allows: add it to `allowed_hosts`"
+    )]
+    ConfigUrlHostNotGranted { host: String },
     /// A `skills` entry names none or both of `dir` and `git` (ADR-0103).
     #[error("give exactly one of `dir` and `git`")]
     SkillSource,

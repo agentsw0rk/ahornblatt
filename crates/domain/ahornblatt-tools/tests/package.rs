@@ -278,3 +278,19 @@ fn a_manifest_without_a_declaration_is_written_without_the_field() {
     let parsed = PackageManifest::from_json(&manifest(&format!("[{ADD}]"))).unwrap();
     assert!(!parsed.to_json().contains("network"));
 }
+
+#[test]
+fn the_manifest_can_carry_a_config_schema_that_must_be_an_object() {
+    let json = |config: &str| {
+        format!(
+            r#"{{"name":"p","version":"1.0.0","config":{config},"tools":[{{"name":"a","description":"A","args":{{"type":"object"}}}}]}}"#
+        )
+    };
+    let manifest = PackageManifest::from_source_json(&json(r#"{"type":"object"}"#)).unwrap();
+    assert_eq!(manifest.config.as_ref().unwrap()["type"], "object");
+    assert!(manifest.to_json().contains("\"config\""));
+    assert_eq!(
+        PackageManifest::from_source_json(&json("[]")).unwrap_err(),
+        PackageError::InvalidConfigSchema
+    );
+}

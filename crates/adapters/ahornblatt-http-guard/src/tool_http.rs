@@ -6,7 +6,9 @@ use std::time::Duration;
 use ahornblatt_tools::{GuestHttpRequest, GuestHttpResponse, NetworkGrant, ToolHttp};
 use futures_util::future::BoxFuture;
 
-use crate::{Guard, GuardConfig, GuardRequest, PlainHttp, Resolver, SystemResolver};
+use ahornblatt_spiffe::ClientAuth;
+
+use crate::{Guard, GuardConfig, GuardRequest, Identity, PlainHttp, Resolver, SystemResolver};
 
 /// Performs the requests of sandboxed tools: one guard per request, configured from the tool's
 /// grant. Error texts go back to the tool and never contain a URL or a header value.
@@ -58,6 +60,16 @@ impl ToolHttp for GuardedToolHttp {
                 ..GuardConfig::default()
             })
             .with_resolver(self.resolver.clone());
+            let identities: Vec<_> = grant
+                .auth
+                .iter()
+                .filter_map(|(host, auth)| Some((host.clone(), auth.downcast::<ClientAuth>()?)))
+                .collect();
+            let guard = if identities.is_empty() {
+                guard
+            } else {
+                guard.with_hook(Arc::new(Identity::new(identities)))
+            };
             let response = guard
                 .send(GuardRequest {
                     method: request.method,

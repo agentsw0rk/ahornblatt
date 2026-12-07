@@ -19,7 +19,9 @@ COPY . .
 # rebuilds a pre-built dependency (empty: no effect).
 ARG CARGO_LOG
 # The lock file of the builder: the versions of the pre-built dependencies.
-RUN cp /opt/ahornblatt/Cargo.lock Cargo.lock \
+# Kaniko does not restore directory mtimes; build scripts watching directories would rebuild them.
+RUN find /opt/ahornblatt/vendor -type d -exec touch -c -d @0 {} + \
+    && cp /opt/ahornblatt/Cargo.lock Cargo.lock \
     && env ${CARGO_LOG:+CARGO_LOG=$CARGO_LOG} CARGO_TARGET_DIR=/opt/ahornblatt/target cargo build --release --offline --features service \
     && cp /opt/ahornblatt/target/release/agent /usr/local/bin/agent
 

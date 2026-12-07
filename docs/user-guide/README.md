@@ -14,7 +14,7 @@ automatically on every test run.
 |---|---|---|
 | [1](01-getting-started.md) | Getting started | Set up ahornblatt, validate, run and chat with your first agent |
 | [2](02-models.md) | Models and providers | Use Ollama, OpenAI (and compatible providers), Anthropic and Gemini, mix several models, costs and budget |
-| [3](03-tools.md) | Tools | Give the agent capabilities: your own tool code, tool files, tools directories, built-in tools (files, Jira, Confluence, git) |
+| [3](03-tools.md) | Tools | Give the agent capabilities: your own tool code, tool files, tools directories, built-in tools (files, git), the Jira and Confluence package |
 | [4](04-flows.md) | Flows | Templates (`single_run`, `react`, `verified`, moderation) and your own graphs of nodes and edges |
 | [5](05-structured-data.md) | Structured data | Your own types for input and output instead of plain text |
 | [6](06-subgraphs-and-planners.md) | Subgraphs and planners | Split flows, work in parallel, let a planner plan (`plan`, GOAP) |

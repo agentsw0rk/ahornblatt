@@ -82,7 +82,6 @@ crates/
 │   ├── ahornblatt-tools-command   # the run_command tool (ADR-0099)
 │   ├── ahornblatt-mcp             # MCP client and server (ADR-0036, ADR-0051, ADR-0056)
 │   ├── ahornblatt-a2a             # A2A client: remote agents as tools (ADR-0055)
-│   ├── ahornblatt-atlassian       # Jira and Confluence Cloud tools via REST (ADR-0104)
 │   ├── ahornblatt-systemone       # Decider for decision nodes: System One service such as RKEV (ADR-0100)
 │   ├── ahornblatt-otel            # OpenTelemetry spans from agent events (ADR-0049)
 │   ├── ahornblatt-store-sql       # SQL store (SQLite/Postgres) for conversation histories and checkpoints (ADR-0048)
@@ -168,7 +167,6 @@ flowchart BT
     a2a[ahornblatt-a2a]
     otel[ahornblatt-otel]
     systemone[ahornblatt-systemone]
-    atlassian[ahornblatt-atlassian]
     sql[ahornblatt-store-sql]
     pgvec[ahornblatt-store-pgvector]
   end
@@ -199,7 +197,6 @@ flowchart BT
   ollama --> http & rag
   gemini --> http & rag
   systemone --> agents
-  atlassian --> tools
   toolbuild --> spec & tools
   oci --> spec
   toolpkg --> oci & git & spec & tools & toolbuild & config
@@ -221,7 +218,7 @@ flowchart BT
   sql --> agents
   pgvec --> rag
   host --> interp & builder & rag & toolbuild & config & agenttree
-  host -.-> openai & anthropic & bedrock & gemini & ollama & sandbox & httpguard & toolpkg & builtin & toolsgit & toolsweb & toolscommand & mcp & a2a & otel & sql & pgvec & systemone & atlassian & credentials
+  host -.-> openai & anthropic & bedrock & gemini & ollama & sandbox & httpguard & toolpkg & builtin & toolsgit & toolsweb & toolscommand & mcp & a2a & otel & sql & pgvec & systemone & credentials
   facade --> server & host & interp & builder & rag & toolbuild
   facade -.-> openai & anthropic & bedrock & gemini & ollama & sandbox & toolpkg & macros
   server --> interp & mcp

@@ -167,18 +167,6 @@ fn collect_spec(spec: &AgentSpec, origin: &str, collector: &mut Collector) {
                 }
             }
         }
-        for (section, label) in [(&builtin.jira, "Jira"), (&builtin.confluence, "Confluence")] {
-            if let Some(atlassian) = section {
-                let field = label.to_ascii_lowercase();
-                collector.url(
-                    Phase::Run,
-                    &atlassian.base_url,
-                    label,
-                    &at(&format!("/builtin_tools/{field}/base_url")),
-                    None,
-                );
-            }
-        }
         if let Some(git) = &builtin.git {
             collector.url(
                 Phase::Run,

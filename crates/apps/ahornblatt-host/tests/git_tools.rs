@@ -1,4 +1,4 @@
-//! Jira, Confluence and git tools from the spec (ADR-0104): credentials before the run.
+//! Git tools from the spec (ADR-0104): credentials before the run.
 
 use ahornblatt_spec::AgentSpecExt;
 use std::path::{Path, PathBuf};
@@ -8,10 +8,8 @@ use std::sync::Arc;
 use ahornblatt_host::config::MapEnv;
 use ahornblatt_spec::{AgentSpec, BuiltinToolsSpec};
 use serde_json::{Value, json};
-use wiremock::matchers::{header, method, path};
 mod support;
 use support::tools_with_env;
-use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn builtin(value: Value) -> BuiltinToolsSpec {
     serde_json::from_value(value).unwrap()
@@ -23,62 +21,6 @@ fn env(pairs: &[(&str, &str)]) -> MapEnv {
 
 fn names(tools: &[Arc<dyn ahornblatt_tools::DynTool>]) -> Vec<String> {
     tools.iter().map(|tool| tool.name().to_owned()).collect()
-}
-
-#[tokio::test]
-async fn provides_jira_and_confluence_tools_with_the_credentials_of_the_environment() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/rest/api/3/issue/ABC-1"))
-        .and(header("authorization", "Basic YUBiLmM6dG9r"))
-        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let spec = builtin(json!({
-        "tools": ["jira_get_issue", "confluence_get_page", "say_to_user"],
-        "jira": { "base_url": server.uri() },
-        "confluence": { "base_url": server.uri() }
-    }));
-
-    let tools = tools_with_env(
-        &spec,
-        Path::new("."),
-        env(&[("ATLASSIAN_EMAIL", "a@b.c"), ("ATLASSIAN_API_TOKEN", "tok")]),
-    )
-    .unwrap();
-    let issue = tools.iter().find(|t| t.name() == "jira_get_issue").unwrap();
-    let result = issue
-        .call_json(json!({ "issue_key": "ABC-1" }))
-        .await
-        .unwrap();
-
-    assert_eq!(
-        names(&tools),
-        ["say_to_user", "jira_get_issue", "confluence_get_page"]
-    );
-    assert_eq!(result, "HTTP 200\n{}");
-}
-
-#[test]
-fn missing_atlassian_credentials_fail_before_the_run_with_a_clear_message() {
-    let spec = builtin(json!({
-        "tools": ["jira_get_issue"],
-        "jira": { "base_url": "https://example.atlassian.net" }
-    }));
-
-    let no_token = tools_with_env(&spec, Path::new("."), env(&[("ATLASSIAN_EMAIL", "a@b.c")]));
-    let nothing = tools_with_env(&spec, Path::new("."), env(&[]));
-
-    let message = |result: Result<Vec<_>, String>| result.err().unwrap();
-    assert!(message(no_token).contains("ATLASSIAN_API_TOKEN is not set"));
-    let nothing = message(nothing);
-    assert!(
-        nothing.starts_with(
-            "the Jira tools need Atlassian Cloud credentials: ATLASSIAN_EMAIL is not set"
-        ),
-        "{nothing}"
-    );
 }
 
 /// A directory of one test that is removed again.

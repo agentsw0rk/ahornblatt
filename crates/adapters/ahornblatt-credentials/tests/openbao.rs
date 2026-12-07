@@ -32,6 +32,12 @@ ATLASSIAN_API_TOKEN = "openbao:kv/agents/reviewer#jira"
     .unwrap()
 }
 
+/// A server of its own, not one from wiremock's pool: a refresh thread of an earlier test can
+/// still send a request to the address it used, which would land on the next test's server.
+async fn mock_server() -> MockServer {
+    MockServer::builder().start().await
+}
+
 fn login_ok(lease: u64) -> ResponseTemplate {
     ResponseTemplate::new(200)
         .set_body_json(json!({"auth": {"client_token": "bao-token", "lease_duration": lease}}))
@@ -63,7 +69,7 @@ fn start(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn logs_in_with_the_jwt_svid_and_reads_the_kv_field() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     login_mock(&server, 3600).await;
     Mock::given(method("GET"))
         .and(path("/v1/kv/data/agents/reviewer"))
@@ -94,7 +100,7 @@ async fn an_unreachable_broker_fails_the_start_naming_variable_and_source() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refused_login_fails_the_start_with_the_server_message() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     Mock::given(method("POST"))
         .and(path("/v1/auth/jwt/login"))
         .respond_with(
@@ -113,7 +119,7 @@ async fn a_refused_login_fails_the_start_with_the_server_message() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_missing_identity_fails_the_start_naming_the_variable() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     let error = CredentialEnv::start(
         Arc::new(MapEnv::default()),
         &config(&server.uri(), "5m"),
@@ -128,7 +134,7 @@ async fn a_missing_identity_fails_the_start_naming_the_variable() {
 async fn a_failing_identity_fails_the_start() {
     let identity = FakeIdentity::new(ID);
     identity.fail_with(Some("agent down"));
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     let error = start(&config(&server.uri(), "5m"), &identity)
         .unwrap_err()
         .to_string();
@@ -140,7 +146,7 @@ async fn a_failing_identity_fails_the_start() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn errors_never_contain_secret_values() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     login_mock(&server, 3600).await;
     Mock::given(method("GET"))
         .and(path("/v1/kv/data/agents/reviewer"))
@@ -160,7 +166,7 @@ async fn errors_never_contain_secret_values() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_missing_secret_and_a_missing_field_are_errors() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     login_mock(&server, 3600).await;
     Mock::given(method("GET"))
         .and(path("/v1/kv/data/agents/reviewer"))
@@ -175,7 +181,7 @@ async fn a_missing_secret_and_a_missing_field_are_errors() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_403_triggers_one_new_login_and_a_retry() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     Mock::given(method("POST"))
         .and(path("/v1/auth/jwt/login"))
         .respond_with(login_ok(3600))
@@ -209,7 +215,7 @@ async fn a_403_triggers_one_new_login_and_a_retry() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn values_are_read_again_after_the_refresh_interval_with_the_same_token() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     Mock::given(method("POST"))
         .and(path("/v1/auth/jwt/login"))
         .respond_with(login_ok(3600))
@@ -219,13 +225,6 @@ async fn values_are_read_again_after_the_refresh_interval_with_the_same_token() 
     Mock::given(method("GET"))
         .and(path("/v1/kv/data/agents/reviewer"))
         .respond_with(kv("first"))
-        .up_to_n_times(1)
-        .with_priority(1)
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/v1/kv/data/agents/reviewer"))
-        .respond_with(kv("second"))
         .with_priority(2)
         .mount(&server)
         .await;
@@ -233,7 +232,14 @@ async fn values_are_read_again_after_the_refresh_interval_with_the_same_token() 
     config.refresh = Duration::from_millis(100);
     let env = start(&config, &FakeIdentity::new(ID)).unwrap();
     assert_eq!(env.var("ATLASSIAN_API_TOKEN").as_deref(), Some("first"));
-    for _ in 0..100 {
+    // Only now the secret changes: a refresh before the check above must not see it.
+    Mock::given(method("GET"))
+        .and(path("/v1/kv/data/agents/reviewer"))
+        .respond_with(kv("second"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    for _ in 0..600 {
         if env.var("ATLASSIAN_API_TOKEN").as_deref() == Some("second") {
             return;
         }
@@ -244,7 +250,7 @@ async fn values_are_read_again_after_the_refresh_interval_with_the_same_token() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_expiring_token_is_replaced_by_a_new_login_on_refresh() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     // A lease shorter than the margin: every use needs a new login.
     Mock::given(method("POST"))
         .and(path("/v1/auth/jwt/login"))
@@ -271,7 +277,7 @@ async fn an_expiring_token_is_replaced_by_a_new_login_on_refresh() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_refresh_keeps_the_previous_value() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     login_mock(&server, 3600).await;
     Mock::given(method("GET"))
         .and(path("/v1/kv/data/agents/reviewer"))
@@ -295,7 +301,7 @@ async fn a_failed_refresh_keeps_the_previous_value() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn check_reports_openbao_as_the_origin_and_the_length() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     login_mock(&server, 3600).await;
     Mock::given(method("GET"))
         .and(path("/v1/kv/data/agents/reviewer"))
@@ -331,7 +337,7 @@ async fn check_reports_openbao_as_the_origin_and_the_length() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn check_many_reports_each_variable_and_one_failure_does_not_hide_the_others() {
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     login_mock(&server, 3600).await;
     Mock::given(method("GET"))
         .and(path("/v1/kv/data/agents/reviewer"))
@@ -422,7 +428,7 @@ fn check_many_without_a_mapping_fails_for_all_but_checks_the_environment_by_name
 #[tokio::test]
 async fn the_client_is_a_token_source_for_other_openbao_calls() {
     use ahornblatt_openbao::TokenSource;
-    let server = MockServer::start().await;
+    let server = mock_server().await;
     login_mock(&server, 3600).await;
     let client = ahornblatt_credentials::OpenBaoClient::new(
         config(&server.uri(), "5m").openbao.unwrap(),

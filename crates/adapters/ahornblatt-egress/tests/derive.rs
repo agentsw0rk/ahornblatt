@@ -177,13 +177,9 @@ fn a_cluster_host_survives_resolving_and_shows_in_the_text_format() {
 }
 
 #[test]
-fn jira_confluence_and_git_are_destinations() {
+fn git_is_a_destination() {
     let all = derive(json!({"builtin_tools": {"tools": [],
-        "jira": {"base_url": "https://acme.atlassian.net"},
-        "confluence": {"base_url": "https://wiki.acme.net:8443/wiki"},
         "git": {"repo_url": "https://git.acme.net/team/repo.git"}}}));
-    assert_eq!(find(&all, "acme.atlassian.net").purpose, "Jira");
-    assert_eq!(find(&all, "wiki.acme.net").port, Some(8443));
     assert_eq!(find(&all, "git.acme.net").purpose, "git tools");
 }
 

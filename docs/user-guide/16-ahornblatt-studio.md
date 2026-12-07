@@ -256,7 +256,7 @@ shows the current state.
 3. **Registry and builder image** – registry server, user and token (sent once), where harness
    images go, the builder image and an optional name prefix. When the builder image's tag is
    another version than the studio generates for (`…/ahornblatt-builder:0.1.3` in a studio 0.1.4),
-   an amber warning says so and **Use ahornblatt-builder:0.3.2** writes the right tag (registry and
+   an amber warning says so and **Use ahornblatt-builder:0.3.4** writes the right tag (registry and
    repository stay). A build is refused before it starts in that case: the generated Dockerfile
    would fail the same check only after the whole Kaniko run. Digests and tags that are no version
    (`latest`) are not checked. **Save & check** looks the builder
@@ -1316,8 +1316,12 @@ Light mode (ADR-0140, F14.47) is a second way to use the same studio for people 
 
 - **The switch.** The header has a **Light | Expert** switch in both modes. Your choice is remembered in this browser, per workspace.
 - **The workspace default.** What a workspace opens with comes from its configuration (`deployment.studio.mode`, set through `PUT /workspaces/{id}/deployment`; a workspace without it opens in Expert mode, as before). It is studio state, not part of `ahornblatt.toml`. The setup's last step (*Settings → Deployment setup…*, Done) has the section *Studio mode for this workspace*, and *New workspace* asks for it (Light is preselected). A link with `?mode=light` or `?mode=expert` opens that mode once and remembers it.
-- **The screen.** Three columns: *My agents* on the left, the chat with the assistant in the middle, the history on the right (under 1024 px wide the history is a drawer; the header's *History* button opens it). The gear in the header opens the deployment setup. Light mode is being built in stages; the columns fill step by step.
-- **My agents.** Each harness of the workspace is an agent (its root spec is what the agent does; a spec without a harness is only visible in Expert mode). A card shows the name, what it is for (the first sentence of its instructions), a traffic light and a note: *Running*, *Changes not published*, *Not published*, *Paused* or *Needs attention*. The status comes from the harness file, the last deploy and the cluster; when the cluster does not answer, the list says so and shows what the files and the history know. The list refreshes by itself every 15 seconds.
+- **The screen.** Three columns: *My agents* on the left, the chat with the assistant in the middle, the history on the right (under 1024 px wide the history is a drawer; the header's *History* button opens it). The gear in the header opens the deployment setup. Under 800 px wide the agent list becomes a select above the chat.
+- **The look (redesign, 2026-12).** Light mode has its own dark look: a cyan-to-indigo accent for everything you can act on, cards with a rounded border, and a status that always shows an icon, a word and a colour. The selected agent has a softly glowing border; with "reduce motion" set in your system, the glow, the shimmer and the spinning ring stand still. Expert mode looks as before. Expert mode uses the same look (header, menus, canvas, panels, dialogs), so switching the mode never changes the colours or fonts.
+- **Quick actions on the selected agent.** Its card has **Test**, **Publish** and **Pause** or **Resume**. Test and Publish send that request to the assistant as a message, so the usual question (the approval card) comes first; Pause and Resume ask before they act. The other cards have a small pause or resume icon.
+- **Find an agent or action (Ctrl+K or ⌘K).** The search field in the header, or the shortcut, opens a list: *Publish <agent>*, *Test the selected agent*, your agents, *History* and *New agent*. Type to filter, use the arrow keys and Enter to run, Esc to close. Actions go to the assistant as messages and still ask before they change anything.
+- **History by day.** The history is grouped by day (Today, Yesterday, the weekday), each entry has an icon for what happened; *Show what changed* shows removed lines in red and added lines in green, and *Roll back to here* lists the changes it takes back before you confirm. Under 1024 px the history is a panel the **History** button in the header opens; the rest of the page is dimmed behind it.
+- **My agents.** Each harness of the workspace is an agent (its root spec is what the agent does; a spec without a harness is only visible in Expert mode). A card shows the name, what it is for (the `description` of its harness file, which the assistant fills in when it creates the agent; older agents show the first sentence of their instructions unless that only says "You are …", and then no line at all), a traffic light and a note: *Running*, *Changes not published*, *Not published*, *Paused* or *Needs attention*. The status comes from the harness file, the last deploy and the cluster; when the cluster does not answer, the list says so and shows what the files and the history know. The list refreshes by itself every 15 seconds.
 - **Open in Expert mode.** The head of the chat names the agent you work on and links to the same agent in the editor (`/?w=<workspace>&mode=expert&agent=<harness file>&tab=<place>`): its root spec opens on the overview with the harness selected. `tab` is `overview` (default), `flow`, `inspector`, `secrets`, `network`, `build` or `kubernetes`; an unknown value opens the overview. The parameters are used once and removed from the address.
 - **Chat.** The middle column is the assistant, scoped to the selected agent: every agent has its own conversation (the newest one is reopened; the first message of an agent without one starts it). You see what you and the assistant said, not the tool calls behind it. When the assistant wants to change a file it asks first (*Yes* / *Not now*). The cards for tests, approvals with their effects, progress and errors follow in later stages.
 - **History.** The right column lists what happened, newest first, in plain words: "Changed the instructions", "Added a tool", "Published the agent", "Rolled back to version 2", a failed test run. *Selected agent* shows the entries of the agent you work on, *All* those of every agent; *Show older* loads the next page. Each entry says when it happened and where it stands: *Not published yet* (made since the last publication), *In version 3*, *Running now* or *Undone*; *Show what changed* unfolds the lines that changed. The studio writes the history by itself, whoever made the change – the assistant, the editor in Expert mode or a coding agent – and keeps it for 180 days (at most 20 000 entries per workspace). Secrets appear by name only, never with their value.
@@ -1328,6 +1332,10 @@ Light mode (ADR-0140, F14.47) is a second way to use the same studio for people 
 - **How it works.** An agent card has a short description of what the agent does, written by the assistant from the saved version and kept per version of the specification.
 - **Costs.** An agent shows *Runs when called* and its **cost per run**: the mean of its last test runs, priced from the studio's price table; before the first test it says *unknown*. There is no monthly figure (it depends on how often the agent is called). The price table is filled with the providers' list prices (source and date next to it), a local model costs nothing, a model without a known price stays unknown; Expert mode has it under *Settings → Prices*.
 - **Deploy from the chat.** Ask the assistant to put the agent to work: it asks first (*Put "…" to work*, what happens, *Runs when called* and the cost per run) and, after *Yes*, publishes, builds and starts the agent. A **progress card** shows the three steps (getting your changes ready, building, putting the agent to work) and ends with *Done* or the reason. Until an admin finished the deployment setup nothing is asked and you are told that your admin needs to finish the setup. Going back works the same way: *go back to the previous version* asks first and deploys the earlier version again.
+- **Templates.** A workspace without agents, and *New agent*, start with a gallery: *Ticket summary*, *FAQ bot from help pages*, *Meeting notes to tasks* and *Weekly report*. A click sends the template to the assistant, which asks its few questions with buttons, builds the agent and then asks for the keys it needs. You can also just describe what you need.
+- **Keys.** When an agent needs a key (a token, a password) the assistant shows a **secure field** in the chat. The value you type there is stored as a run variable of the workspace; it never appears in the chat, the history or the model's context, and the assistant only hears "stored". A message you type that looks like a key is not sent. When you put the agent to work, the approval says that the keys it uses are copied to the cluster for this agent.
+- **Pause and resume.** The agent card has *Pause* (the agent stops, nothing is deleted) and, for a paused agent, *Resume*; both ask first. The assistant can do the same when you ask.
+- **Suggestions.** Below the cards the studio lists what you could do next: *Key missing - set it up* (opens the secure field), changes that are not live yet, or an agent that never ran. A click on the last two asks the assistant.
 - **Errors.** A failure is shown in plain words (no codes or paths) on an **error card** with **Fix it**, which asks the assistant to repair it.
 
 ## Running the studio in the cluster
@@ -1342,7 +1350,7 @@ studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 
    ```bash
    docker login registry.example.com
-   scripts/build-studio-image.sh local --image registry.example.com/ahornblatt-studio:0.3.2
+   scripts/build-studio-image.sh local --image registry.example.com/ahornblatt-studio:0.3.4
    ```
 
    The platform defaults to the architecture of the cluster's nodes (`--platform` overrides it),
@@ -1354,7 +1362,7 @@ studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 2. **Install it:**
 
    ```bash
-   ahornblatt-k8-ops studio deploy --image registry.example.com/ahornblatt-studio:0.3.2 \
+   ahornblatt-k8-ops studio deploy --image registry.example.com/ahornblatt-studio:0.3.4 \
      --storage-class local-path --storage-size 10Gi [--pull-secret regcred]
    ```
 

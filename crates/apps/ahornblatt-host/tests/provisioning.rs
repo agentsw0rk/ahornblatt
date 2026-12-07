@@ -186,21 +186,6 @@ async fn a_tool_group_works_from_the_given_environment_only() {
     assert!(output.contains("from-the-map"), "{output}");
 }
 
-#[tokio::test]
-async fn a_missing_credential_fails_before_the_first_run() {
-    let base = base("credentials");
-    let spec = spec(json!({ "builtin_tools": {
-        "tools": ["jira_search_issues"], "jira": { "base_url": "https://example.invalid" }
-    } }));
-
-    let error = ProvisionedAgent::new(&spec, &base, options())
-        .await
-        .err()
-        .unwrap();
-
-    assert!(error.contains("ATLASSIAN_EMAIL"), "{error}");
-}
-
 /// Sub-agents that report the user they were called for.
 struct Supplier;
 

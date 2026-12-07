@@ -4,9 +4,9 @@
 //! (ADR-0016): the generator and the host map a [`BuiltinGroup`] to their features themselves.
 
 use crate::{
-    BUILTIN_COMMAND_TOOLS, BUILTIN_CONFLUENCE_TOOLS, BUILTIN_FETCH_TOOLS, BUILTIN_FILE_TOOLS,
-    BUILTIN_GIT_TOOLS, BUILTIN_JIRA_TOOLS, BUILTIN_KV_TOOLS, BUILTIN_THINK_TOOLS,
-    BUILTIN_TODO_TOOLS, BUILTIN_USER_TOOLS, BuiltinToolsSpec,
+    BUILTIN_COMMAND_TOOLS, BUILTIN_FETCH_TOOLS, BUILTIN_FILE_TOOLS, BUILTIN_GIT_TOOLS,
+    BUILTIN_KV_TOOLS, BUILTIN_THINK_TOOLS, BUILTIN_TODO_TOOLS, BUILTIN_USER_TOOLS,
+    BuiltinToolsSpec,
 };
 
 /// A group of built-in tools.
@@ -24,10 +24,6 @@ pub enum BuiltinGroup {
     Todo,
     /// `store_value`, `retrieve_value`, `list_keys` (needs `root`).
     Kv,
-    /// The `jira_*` tools (section `jira`).
-    Jira,
-    /// The `confluence_*` tools (section `confluence`).
-    Confluence,
     /// The `git_*` tools (section `git`).
     Git,
     /// The file tools (need `root`).
@@ -79,13 +75,6 @@ pub const BUILTIN_GROUPS: &[BuiltinGroupInfo] = &[
     ),
     row(BuiltinGroup::Todo, BUILTIN_TODO_TOOLS, None, false),
     row(BuiltinGroup::Kv, BUILTIN_KV_TOOLS, None, true),
-    row(BuiltinGroup::Jira, BUILTIN_JIRA_TOOLS, Some("jira"), false),
-    row(
-        BuiltinGroup::Confluence,
-        BUILTIN_CONFLUENCE_TOOLS,
-        Some("confluence"),
-        false,
-    ),
     row(BuiltinGroup::Git, BUILTIN_GIT_TOOLS, Some("git"), false),
     row(BuiltinGroup::File, BUILTIN_FILE_TOOLS, None, true),
 ];
@@ -127,11 +116,9 @@ impl BuiltinToolsSpec {
             .collect()
     }
 
-    /// `true` if the section `section` (`jira`, `confluence`, `git`, `fetch`, `command`) is set.
+    /// `true` if the section `section` (`git`, `fetch`, `command`) is set.
     pub fn has_section(&self, section: &str) -> bool {
         match section {
-            "jira" => self.jira.is_some(),
-            "confluence" => self.confluence.is_some(),
             "git" => self.git.is_some(),
             "fetch" => self.fetch.is_some(),
             "command" => self.command.is_some(),
@@ -183,8 +170,6 @@ mod tests {
     #[test]
     fn the_sections_and_root_rules_of_the_groups() {
         let section = |group: BuiltinGroup| group.info().section;
-        assert_eq!(section(BuiltinGroup::Jira), Some("jira"));
-        assert_eq!(section(BuiltinGroup::Confluence), Some("confluence"));
         assert_eq!(section(BuiltinGroup::Git), Some("git"));
         assert_eq!(section(BuiltinGroup::Fetch), Some("fetch"));
         assert_eq!(section(BuiltinGroup::Command), Some("command"));
@@ -193,7 +178,7 @@ mod tests {
                 .iter()
                 .filter(|i| i.section.is_some())
                 .count(),
-            5
+            3
         );
         let needs_root: Vec<_> = BUILTIN_GROUPS
             .iter()
@@ -210,8 +195,6 @@ mod tests {
     fn every_section_of_the_table_is_a_section_of_the_spec() {
         let spec: BuiltinToolsSpec = serde_json::from_value(serde_json::json!({
             "tools": [],
-            "jira": { "base_url": "https://a.example" },
-            "confluence": { "base_url": "https://a.example" },
             "git": { "repo_url": "https://a.example/r.git" },
             "fetch": { "allowed_hosts": ["a.example"] },
             "command": { "allowed": ["ls"] }
@@ -222,7 +205,7 @@ mod tests {
                 assert!(spec.has_section(section), "{section}");
             }
         }
-        assert!(!BuiltinToolsSpec::default().has_section("jira"));
+        assert!(!BuiltinToolsSpec::default().has_section("fetch"));
     }
 
     #[test]

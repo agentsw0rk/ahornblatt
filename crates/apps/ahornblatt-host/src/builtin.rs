@@ -5,17 +5,13 @@ use std::path::Path;
 use std::path::{Component, PathBuf};
 use std::sync::Arc;
 
-#[cfg(feature = "atlassian")]
-pub use ahornblatt_atlassian::AtlassianClient;
 pub use ahornblatt_builtin_tools::{ConsoleUserIo, FileTools, UserIo, UserTools};
-#[cfg(feature = "atlassian")]
-use ahornblatt_spec::AtlassianSpec;
 use ahornblatt_spec::{BuiltinGroup, BuiltinToolsSpec};
 #[cfg(feature = "git")]
 use ahornblatt_spec::{GitSpec, PushPolicy};
 use ahornblatt_tools::DynTool;
 
-use crate::config::{AtlassianConfig, Env, GitEnvConfig, ProcessEnv};
+use crate::config::{Env, GitEnvConfig, ProcessEnv};
 #[cfg(feature = "git")]
 pub use ahornblatt_tools_git::{GitConfig, GitTools};
 
@@ -24,7 +20,6 @@ pub(crate) type FetchHeaders = Vec<(String, Vec<(String, String)>)>;
 
 /// The configuration the built-in tools read from the environment.
 pub(crate) struct Settings<'a> {
-    pub atlassian: &'a AtlassianConfig,
     pub git_env: &'a GitEnvConfig,
     /// Where the command tool takes the values of `command.env` from.
     pub command_env: &'a dyn Env,
@@ -127,7 +122,6 @@ pub(crate) fn kv_tools(
         None,
         user,
         &Settings {
-            atlassian: &AtlassianConfig::default(),
             git_env: &GitEnvConfig::default(),
             command_env: &ProcessEnv,
             fetch_auth: Vec::new(),
@@ -146,7 +140,7 @@ fn build(
     settings: &Settings<'_>,
     part: Part,
 ) -> Result<Vec<Arc<dyn DynTool>>, String> {
-    let (atlassian, git_env) = (settings.atlassian, settings.git_env);
+    let git_env = settings.git_env;
     // Credentials first: a missing one is the first thing to fix.
     let root = base_dir.join(builtin.root.as_deref().unwrap_or("."));
     let mut tools = Vec::new();
@@ -183,10 +177,6 @@ fn build(
                         .tools(names)?,
                 );
             }
-            BuiltinGroup::Jira => tools.extend(jira_tools(builtin, names, atlassian)?),
-            BuiltinGroup::Confluence => {
-                tools.extend(confluence_tools(builtin, names, atlassian)?);
-            }
             BuiltinGroup::Git => {
                 tools.extend(git_tools(
                     builtin,
@@ -208,12 +198,7 @@ fn build(
 }
 
 /// The error of a spec that uses a group of tools whose feature is not compiled in.
-#[cfg(not(all(
-    feature = "git",
-    feature = "fetch",
-    feature = "command",
-    feature = "atlassian"
-)))]
+#[cfg(not(all(feature = "git", feature = "fetch", feature = "command")))]
 fn missing_feature(what: &str, feature: &str) -> String {
     format!("this build has no {what} (feature `{feature}`)")
 }
@@ -296,42 +281,6 @@ fn command_tool(_: &BuiltinToolsSpec, _: &Path, _: &dyn Env) -> Result<Arc<dyn D
     Err(missing_feature("command tool", "command"))
 }
 
-#[cfg(feature = "atlassian")]
-fn jira_tools(
-    builtin: &BuiltinToolsSpec,
-    names: Vec<&str>,
-    atlassian: &AtlassianConfig,
-) -> Result<Vec<Arc<dyn DynTool>>, String> {
-    atlassian_client("Jira", builtin.jira.as_ref(), atlassian)?.jira_tools(names)
-}
-
-#[cfg(feature = "atlassian")]
-fn confluence_tools(
-    builtin: &BuiltinToolsSpec,
-    names: Vec<&str>,
-    atlassian: &AtlassianConfig,
-) -> Result<Vec<Arc<dyn DynTool>>, String> {
-    atlassian_client("Confluence", builtin.confluence.as_ref(), atlassian)?.confluence_tools(names)
-}
-
-#[cfg(not(feature = "atlassian"))]
-fn jira_tools(
-    _: &BuiltinToolsSpec,
-    _: Vec<&str>,
-    _: &AtlassianConfig,
-) -> Result<Vec<Arc<dyn DynTool>>, String> {
-    Err(missing_feature("Jira tools", "atlassian"))
-}
-
-#[cfg(not(feature = "atlassian"))]
-fn confluence_tools(
-    _: &BuiltinToolsSpec,
-    _: Vec<&str>,
-    _: &AtlassianConfig,
-) -> Result<Vec<Arc<dyn DynTool>>, String> {
-    Err(missing_feature("Confluence tools", "atlassian"))
-}
-
 #[cfg(feature = "git")]
 fn git_tools(
     builtin: &BuiltinToolsSpec,
@@ -358,33 +307,6 @@ fn git_tools(
     _: &Option<Arc<ahornblatt_spiffe::ClientAuth>>,
 ) -> Result<Vec<Arc<dyn DynTool>>, String> {
     Err(missing_feature("git tools", "git"))
-}
-
-#[cfg(feature = "atlassian")]
-fn atlassian_client(
-    product: &str,
-    section: Option<&AtlassianSpec>,
-    credentials: &AtlassianConfig,
-) -> Result<AtlassianClient, String> {
-    let section = section.ok_or_else(|| {
-        format!(
-            "the {product} tools need a `{}` section in `builtin_tools`",
-            product.to_lowercase()
-        )
-    })?;
-    let get = |value: &Option<String>, name: &str| {
-        value.clone().ok_or_else(|| format!("{name} is not set"))
-    };
-    let client = get(&credentials.email, "ATLASSIAN_EMAIL").and_then(|email| {
-        let token = get(&credentials.api_token, "ATLASSIAN_API_TOKEN")?;
-        AtlassianClient::new(&section.base_url, &email, &token)
-    });
-    client.map_err(|error| {
-        format!(
-            "the {product} tools need Atlassian Cloud credentials: {error} \
-             (ATLASSIAN_EMAIL is the account's e-mail address, ATLASSIAN_API_TOKEN an API token)"
-        )
-    })
 }
 
 #[cfg(feature = "git")]
@@ -459,8 +381,6 @@ mod dispatch {
             let builtin: BuiltinToolsSpec = serde_json::from_value(serde_json::json!({
                 "tools": info.tools,
                 "root": ".",
-                "jira": { "base_url": "https://example.atlassian.net" },
-                "confluence": { "base_url": "https://example.atlassian.net" },
                 "git": { "repo_url": "https://example.com/r.git" },
                 "fetch": { "allowed_hosts": ["example.com"] },
                 "command": { "allowed": ["ls"] }
@@ -470,7 +390,6 @@ mod dispatch {
                 kv_tools(&builtin, Path::new("."), None)
             } else {
                 let settings = Settings {
-                    atlassian: &AtlassianConfig::default(),
                     git_env: &GitEnvConfig::default(),
                     command_env: &ProcessEnv,
                     fetch_auth: Vec::new(),
@@ -497,12 +416,7 @@ mod dispatch {
 /// tests only exist (and run) in such builds, e.g. `--no-default-features --features builtin`.
 #[cfg(all(
     test,
-    not(all(
-        feature = "git",
-        feature = "fetch",
-        feature = "command",
-        feature = "atlassian"
-    ))
+    not(all(feature = "git", feature = "fetch", feature = "command"))
 ))]
 mod missing_features {
     use super::*;
@@ -552,19 +466,6 @@ mod missing_features {
         assert_eq!(
             error("fetch"),
             "this build has no fetch tool (feature `fetch`)"
-        );
-    }
-
-    #[cfg(not(feature = "atlassian"))]
-    #[test]
-    fn jira_and_confluence_tools_need_the_atlassian_feature() {
-        assert_eq!(
-            error("jira_search_issues"),
-            "this build has no Jira tools (feature `atlassian`)"
-        );
-        assert_eq!(
-            error("confluence_search_pages"),
-            "this build has no Confluence tools (feature `atlassian`)"
         );
     }
 }

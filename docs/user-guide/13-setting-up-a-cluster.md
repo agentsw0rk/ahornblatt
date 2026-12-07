@@ -465,7 +465,7 @@ pushed is the harness's `image`, else `<registry>/<name>:<version>` with `[harne
 nearest `ahornblatt.toml`; with neither there is nothing to push and the command says so. The Job
 runs in the namespace `ahornblatt-builds` (`--namespace`), which the command creates (not at the restricted
 Pod Security level: Kaniko runs as root), with the Kaniko image of `--kaniko-image`; it is deleted when it
-ends and gives up after `--timeout` seconds (default 1800). Exit code 0 when the image is pushed, 1 when
+ends (Kaniko retries a broken base image download, its extraction and the push three times itself) and gives up after `--timeout` seconds (default 1800). Exit code 0 when the image is pushed, 1 when
 Kaniko failed or the time was up.
 
 The builder image that the generated `Dockerfile` starts `FROM` is
@@ -475,7 +475,7 @@ one you built into your own registry:
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/ahornblatt-builder:0.3.2"
+builder_image = "registry.example.com/ahornblatt-builder:0.3.4"
 ```
 
 `ahornblatt harness generate` and the studio's generate both read it. `registry` and `builder_image` are
@@ -620,7 +620,7 @@ ahornblatt spec egress reviewer.json
 
 ```text
 run   http://localhost:11434  model (ollama)  [/model/provider]  (from OLLAMA_HOST)
-run   https://acme.atlassian.net:443  Jira  [/builtin_tools/jira/base_url]
+run   https://acme.atlassian.net:443  package tool jira_get_issue (network)  [/tool_packages/0/network/jira_get_issue/allowed_hosts/0]
 run   http://peer.team.svc:8080  agent peer (A2A)  [/agent_tools/peer/url]
 ```
 

@@ -34,7 +34,7 @@ pub use metadata::{
     REVISION_ANNOTATION, RUSTC_ANNOTATION, SOURCE_ANNOTATION, VERSION_ANNOTATION,
     package_annotations, rfc3339,
 };
-pub use pack::{ModuleBuilder, PackedPackage, ToolDiagnostic, pack_sources};
+pub use pack::{ModuleBuilder, PackedPackage, SHARED_FILE, ToolDiagnostic, pack_sources};
 pub use policy::{Policy, pem_blocks};
 pub use resolve::{
     GitInspection, GitSignatureStatus, PackageResolver, ResolvedSkills, SignatureStatus,

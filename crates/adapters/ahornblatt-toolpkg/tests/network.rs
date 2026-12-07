@@ -311,6 +311,37 @@ mod grants {
     }
 
     #[tokio::test]
+    async fn auth_for_a_host_the_package_does_not_declare_is_refused() {
+        let spiffe = json!({ "spiffe": { "trust_domain": "agentswork.de" } });
+        let error = resolve(
+            json!({ "hosts": ["api.example.com"] }),
+            json!({ "fetch": { "allowed_hosts": ["api.example.com", "evil.org"],
+                "auth": { "evil.org": spiffe } } }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            error.contains("evil.org") && error.contains("auth"),
+            "{error}"
+        );
+        let tools = resolve(
+            json!({ "hosts": ["api.example.com"] }),
+            json!({ "fetch": { "allowed_hosts": ["api.example.com"],
+                "auth": { "api.example.com": spiffe } } }),
+        )
+        .await
+        .unwrap();
+        assert!(
+            tools[0]
+                .network
+                .as_ref()
+                .unwrap()
+                .auth
+                .contains_key("api.example.com")
+        );
+    }
+
+    #[tokio::test]
     async fn a_grant_with_no_declared_host_is_refused() {
         let error = resolve(
             json!({ "hosts": ["api.example.com"] }),

@@ -294,12 +294,12 @@ pub const VARIABLES: &[Variable] = &[
     variable(
         "ATLASSIAN_EMAIL",
         "atlassian",
-        "E-mail address for the Jira and Confluence tools",
+        "E-mail address of the Atlassian account for the package atlassian (grant header template)",
     ),
     variable(
         "ATLASSIAN_API_TOKEN",
         "atlassian",
-        "API token for the Jira and Confluence tools",
+        "API token for the package atlassian (grant header template)",
     ),
     variable(
         "GIT_TOKEN",

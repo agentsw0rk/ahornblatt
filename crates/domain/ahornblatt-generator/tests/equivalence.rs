@@ -1624,6 +1624,84 @@ fn generated_crates_with_tool_sources_build_after_their_modules_are_built() {
     run_generated_tests("calculator (tool sources)", &dir);
 }
 
+/// A package tool with a `config` (ADR-0141) gets `{"args", "config"}` from the interpreter and from
+/// the generated crate alike: the tool answers with both, and the runs match event for event.
+#[test]
+#[ignore = "slow: compiles generated crates with cargo and runs them"]
+fn generated_crates_hand_a_package_tool_the_same_args_and_config_as_the_interpreter() {
+    let case = Case {
+        spec: "calculator.json",
+        expect: None,
+        input: r#""Shout hi""#,
+        mock: &[
+            Rule::CallTool("Shout hi", "shout", r#"{ "t": "hi" }"#),
+            Rule::Answer("https://x", "Done."),
+        ],
+    };
+    let mut spec = load(case.spec);
+    spec.tool_packages = vec![
+        serde_json::from_value(serde_json::json!({ "oci": "registry.example/test/shout:1" }))
+            .unwrap(),
+    ];
+    let builder = ToolBuilder::new(workspace_root().join("target/toolbuild-tests"));
+    builder.prepare().unwrap();
+    let artifact = builder
+        .build(&ahornblatt_spec::ToolSpec {
+            name: "shout".into(),
+            description: "Echoes its arguments and its config".into(),
+            args: serde_json::json!({ "type": "object", "properties": { "t": { "type": "string" } } }),
+            code: "Ok(format!(\"{}|{}\", args[\"t\"], config()[\"base\"]))".into(),
+            network: None,
+        })
+        .unwrap();
+    let packaged = ahornblatt_tools::ResolvedTool {
+        name: "shout".into(),
+        description: "Echoes its arguments and its config".into(),
+        args: serde_json::json!({ "type": "object", "properties": { "t": { "type": "string" } } }),
+        artifact,
+        limits: Default::default(),
+        network: None,
+        warnings: Vec::new(),
+        config: Some(serde_json::json!({ "base": "https://x" })),
+    };
+    let artifacts = build_tools(&spec);
+
+    let executor = PromptExecutor::builder()
+        .client(spec.model.provider.clone(), Arc::new(mock(case.mock)))
+        .build();
+    let log = Arc::new(event_log::EventLog::default());
+    let agent = Interpreter::new(Arc::new(executor))
+        .with_tool_runtime(Arc::new(SandboxRuntime::new().unwrap()))
+        .with_package_tools(vec![packaged.clone()])
+        .with_feature(log.clone())
+        .load_with_artifacts(&spec, &artifacts)
+        .unwrap();
+    let output = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(agent.run_json(serde_json::from_str(case.input).unwrap()))
+        .unwrap();
+    assert_eq!(output, serde_json::json!("Done."));
+    let events = log.events();
+    assert!(
+        events.to_string().contains("\\\"hi\\\"|\\\"https://x\\\""),
+        "{events}"
+    );
+    let expected = serde_json::json!({ "output": output, "events": events });
+
+    let dir = equivalence_dir().join("package_config");
+    write_crate_with(
+        &spec,
+        &artifacts,
+        &dir,
+        &ahornblatt_generator::GenerateOptions {
+            package_tools: vec![packaged],
+            ..Default::default()
+        },
+    );
+    write_test(&dir, &equivalence_test(&spec, &case, &expected));
+    run_generated_tests("package tool with config", &dir);
+}
+
 /// A multi-agent flow (ADR-0101): a generated app runs the `agent` and `for_each` nodes with
 /// its sub-agents from the loader, like the interpreter does in
 /// `ahornblatt-interpreter/tests/flow_for_each.rs`.

@@ -273,3 +273,68 @@ fn the_limits_have_bounds() {
         ));
     }
 }
+
+mod auth {
+    use super::*;
+
+    fn kinds(errors: Vec<(String, ValidationErrorKind)>) -> Vec<(String, String)> {
+        errors
+            .into_iter()
+            .map(|(p, k)| (p, k.to_string()))
+            .collect()
+    }
+
+    const SPIFFE: &str = "spiffe://agentswork.de/ns/a/sa/a";
+
+    #[test]
+    fn a_workload_identity_for_an_allowed_host_is_accepted() {
+        assert_eq!(
+            tool_errors(json!({ "allowed_hosts": ["api.internal"],
+                "auth": { "api.internal": { "spiffe": { "id": SPIFFE } } } })),
+            []
+        );
+    }
+
+    #[test]
+    fn auth_for_a_host_that_is_not_allowed_is_an_error() {
+        let errors = kinds(tool_errors(json!({ "allowed_hosts": ["a.example"],
+            "auth": { "b.example": { "spiffe": { "id": SPIFFE } } } })));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].0, "/tools/0/network/auth/b.example");
+    }
+
+    #[test]
+    fn auth_excludes_an_authorization_header_and_plain_http_for_its_host() {
+        let errors = kinds(tool_errors(json!({ "allowed_hosts": ["a.example"],
+            "headers": { "a.example": { "Authorization": "Bearer ${T}" } },
+            "insecure_http": ["a.example:8080"],
+            "auth": { "a.example": { "spiffe": { "id": SPIFFE } } } })));
+        let paths: Vec<&str> = errors.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(
+            paths.contains(&"/tools/0/network/headers/a.example/Authorization"),
+            "{errors:?}"
+        );
+        assert!(
+            paths.contains(&"/tools/0/network/auth/a.example"),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn the_spiffe_rules_of_fetch_apply() {
+        let errors = kinds(tool_errors(json!({ "allowed_hosts": ["a.example"],
+            "auth": { "a.example": { "spiffe": { "mode": "jwt" } } } })));
+        assert_eq!(
+            errors[0].0, "/tools/0/network/auth/a.example/spiffe",
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn self_tools_take_no_auth() {
+        let errors = kinds(self_errors(json!({ "allowed_hosts": ["a.example"],
+            "auth": { "a.example": { "spiffe": { "id": SPIFFE } } } })));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].0, "/self_tools/network/auth");
+    }
+}

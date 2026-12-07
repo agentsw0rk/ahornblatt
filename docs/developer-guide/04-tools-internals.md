@@ -1032,7 +1032,7 @@ copy loaded offline), `tests/loader.rs` (diamond provisioned once).
   (`git_transport.rs`, registered once per process, settings per call in a thread-local) that
   follows no redirect – libgit2's own HTTP code crashes on some redirects – and sends the token
   only to the host of the repository URL; git2 is built without `https`, so no OpenSSL),
-  Jira and Confluence in `ahornblatt-atlassian` (feature `atlassian`; REST, results `HTTP <status>\n<body>`). A spec that uses the tools of a group whose feature is not compiled in is refused when the tools are built (`this build has no git tools (feature `git`)`), and the generator enables the features a spec needs for the facade of a generated crate. Credentials
+  Jira and Confluence are not built in any more: they are the package `atlassian` in `ahornblatt-tool-packages` (ADR-0141). A spec that uses the tools of a group whose feature is not compiled in is refused when the tools are built (`this build has no git tools (feature `git`)`), and the generator enables the features a spec needs for the facade of a generated crate. Credentials
   are read when the tools are built, so a missing one fails before the run (ADR-0104).
 - Approvals are an interceptor (`ApprovalGate`) plus a `ToolApprover` per run.
 

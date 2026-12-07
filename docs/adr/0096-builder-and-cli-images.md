@@ -65,7 +65,7 @@ JVM build and needs network access to crates.io.
   generates a crate from `examples/specs/echo.json` with `--service --full-facade
   --ahornblatt-crates /opt/ahornblatt/crates`, builds it with `CARGO_TARGET_DIR=/opt/ahornblatt/target
   cargo build --release --offline --features service`, then removes the template crate's own
-  artifacts and sources, keeping the compiled dependencies. `ENV AHORNBLATT_VERSION` and the label
+  artifacts and sources, keeping the compiled dependencies. The generated Dockerfile resets the mtimes of the directories under `/opt/ahornblatt/vendor` to 0 before cargo runs, because Kaniko does not restore directory mtimes and build scripts watching directories would otherwise rebuild the pre-built dependencies. `ENV AHORNBLATT_VERSION` and the label
   `org.opencontainers.image.version` name the version.
 - **`--full-facade`** (generator option `full_facade`): the generated crate depends on the facade
   with its default features, i.e. all of them, instead of the list the spec needs. Measured with the

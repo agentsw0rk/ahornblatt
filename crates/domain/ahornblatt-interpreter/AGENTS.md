@@ -10,7 +10,7 @@ Node `for_each` (ADR-0101): `for_each_node` builds `ahornblatt_agents::for_each:
 
 `RunExtras.trace_parent` (ADR-0123): the caller's trace context, handed to `AgentRun::with_trace_parent` in `run_with`, `run_as_step` and the other runs, like `caller`.
 
-Package tools are loaded with `ToolRuntime::instantiate_limited` and their `ResolvedTool.limits` (ADR-0124).
+Package tools are loaded with `ToolRuntime::instantiate_limited` and their `ResolvedTool.limits` (ADR-0124); with `ResolvedTool.config` they are wrapped in `ConfiguredTool` (ADR-0141).
 
 
 ## Purpose

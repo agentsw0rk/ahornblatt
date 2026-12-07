@@ -385,7 +385,7 @@ impl ProvisionedAgent {
         // here, before the first run (ADR-0135).
         #[cfg(feature = "sandbox")]
         let tool_runtime = if crate::tool_network::has_grants(spec) {
-            Some(crate::tool_network::runtime_for(spec, &[], &*options.env)?)
+            Some(crate::tool_network::runtime_for(spec, &[], &*options.env).await?)
         } else {
             None
         };
@@ -624,7 +624,6 @@ async fn builtin_tools(
         base_dir,
         Arc::clone(&options.user_io),
         &crate::builtin::Settings {
-            atlassian: &crate::config::AtlassianConfig::from_env(&*options.env),
             git_env: &crate::config::GitEnvConfig::from_env(&*options.env),
             command_env: &*options.env,
             fetch_auth,

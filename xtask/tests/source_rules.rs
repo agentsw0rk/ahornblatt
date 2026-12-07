@@ -1,7 +1,10 @@
 //! Rules over the Rust sources: the studio reads registry settings only through its helper
 //! (`studio_registry`), and tests write scripts only with the test kit (ETXTBSY).
 
-use xtask::rules::{registry_auth_violations, source_rule_violations, test_script_mode_violations};
+use xtask::rules::{
+    registry_auth_violations, source_rule_violations, test_script_mode_violations,
+    untracked_source_violations,
+};
 
 fn source(path: &str, content: &str) -> Vec<(String, String)> {
     vec![(path.to_owned(), content.to_owned())]
@@ -111,4 +114,39 @@ fn the_real_sources_follow_the_source_rules() {
     let root = xtask::arch::workspace_root().unwrap();
     let violations = source_rule_violations(&root).unwrap();
     assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+fn paths(list: &[&str]) -> Vec<String> {
+    list.iter().map(|path| (*path).to_owned()).collect()
+}
+
+#[test]
+fn untracked_files_under_the_source_paths_are_reported_with_the_fix() {
+    let untracked = paths(&[
+        "crates/domain/ahornblatt-x/src/identity.rs",
+        "xtask/tests/new.rs",
+        "studio/web/lib/new.ts",
+        "examples/a.yaml",
+        "scripts/new.sh",
+        "docs/user-guide/examples/b.yaml",
+    ]);
+
+    let violations = untracked_source_violations(&untracked);
+
+    assert_eq!(violations.len(), 6, "{violations:?}");
+    assert!(violations[0].contains("identity.rs"), "{violations:?}");
+    assert!(violations[0].contains("git add"), "{violations:?}");
+    assert!(violations[0].contains(".gitignore"), "{violations:?}");
+}
+
+#[test]
+fn untracked_files_outside_the_source_paths_are_not_reported() {
+    let untracked = paths(&[
+        ".codex/config.toml",
+        "docs/assets/site/screen1.png",
+        "MyCodingWorkflow.md",
+        "crates-notes.txt",
+    ]);
+
+    assert!(untracked_source_violations(&untracked).is_empty());
 }

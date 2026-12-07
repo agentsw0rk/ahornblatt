@@ -577,7 +577,7 @@ pub async fn plan(
 pub enum TargetGroup {
     /// Model and embedding providers.
     Model,
-    /// MCP servers, built-in tools (fetch, Jira, git …), knowledge and stores.
+    /// MCP servers, built-in tools (fetch, git …), knowledge and stores.
     Tools,
     /// Other agents (A2A).
     Agents,
@@ -846,8 +846,8 @@ mod tests {
                 "https",
                 Some("acme.atlassian.net"),
                 Some(443),
-                "Jira",
-                "/builtin_tools/jira/base_url",
+                "git tools",
+                "/builtin_tools/git/repo_url",
             ),
             destination(
                 "http",
@@ -897,7 +897,7 @@ mod tests {
         );
         assert_eq!(row("MCP server search").group, TargetGroup::Tools);
         assert_eq!(row("MCP server search").kind, TargetKind::Cluster);
-        assert!(row("Jira").dropped_by_strict);
+        assert!(row("git tools").dropped_by_strict);
         assert_eq!(row("agent peer (A2A)").group, TargetGroup::Agents);
         assert_eq!(
             row("package tool miro_board (network)").group,

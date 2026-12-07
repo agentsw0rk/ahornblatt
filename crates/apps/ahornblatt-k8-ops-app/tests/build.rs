@@ -110,6 +110,9 @@ async fn build_runs_kaniko_for_the_pushed_commit_and_prints_the_log_and_the_outc
             "--context-sub-path=build/reviewer".to_owned(),
             "--dockerfile=Dockerfile".to_owned(),
             "--destination=ghcr.io/agentsw0rk/reviewer:0.1.0".to_owned(),
+            "--image-download-retry=3".to_owned(),
+            "--image-fs-extract-retry=3".to_owned(),
+            "--push-retry=3".to_owned(),
         ]
     );
     let namespace = env.fake.object(BUILDS).expect("namespace made");

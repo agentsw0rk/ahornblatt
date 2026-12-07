@@ -4,6 +4,67 @@ use super::Rules;
 use super::{ValidationError, ValidationErrorKind, escape_pointer_token, is_snake_case_identifier};
 use crate::ToolOrigin;
 
+/// The config of an entry (ADR-0141): an object whose URLs (strings with an http or https scheme)
+/// have a host that a grant of the entry allows, so a wrong `base_url` is an error at load time
+/// and not a refusal at the first call.
+fn check_config(
+    base: &str,
+    config: &serde_json::Value,
+    package: &crate::ToolPackageSpec,
+    push: &mut impl FnMut(String, ValidationErrorKind),
+) {
+    if !config.is_object() {
+        push(
+            base.to_owned(),
+            ValidationErrorKind::ToolPackageConfigNotObject,
+        );
+        return;
+    }
+    fn walk(
+        path: &str,
+        value: &serde_json::Value,
+        package: &crate::ToolPackageSpec,
+        push: &mut impl FnMut(String, ValidationErrorKind),
+    ) {
+        match value {
+            serde_json::Value::String(text)
+                if text.starts_with("https://") || text.starts_with("http://") =>
+            {
+                let host = crate::origin_host(text).unwrap_or_default();
+                let granted = package.network.values().any(|grant| {
+                    grant
+                        .allowed_hosts
+                        .iter()
+                        .any(|allowed| crate::host_matches(allowed, &host))
+                });
+                if !granted {
+                    push(
+                        path.to_owned(),
+                        ValidationErrorKind::ConfigUrlHostNotGranted { host },
+                    );
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    walk(&format!("{path}/{index}"), item, package, push);
+                }
+            }
+            serde_json::Value::Object(map) => {
+                for (key, item) in map {
+                    walk(
+                        &format!("{path}/{}", escape_pointer_token(key)),
+                        item,
+                        package,
+                        push,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(base, config, package, push);
+}
+
 impl Rules<'_> {
     /// Tool packages (ADR-0107): one source, a valid reference, snake_case names that are
     /// unique among all tools. Fetching is not part of validation, so the ABI version of a
@@ -69,6 +130,9 @@ impl Rules<'_> {
                 } else if !is_snake_case_identifier(to) {
                     push(at, ValidationErrorKind::InvalidId { id: to.clone() });
                 }
+            }
+            if let Some(config) = &package.config {
+                check_config(&format!("{path}/config"), config, package, &mut push);
             }
             for (tool, grant) in &package.network {
                 let at = format!("{path}/network/{}", escape_pointer_token(tool));

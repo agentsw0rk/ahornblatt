@@ -43,6 +43,11 @@ pub struct PackageManifest {
     pub source: Option<String>,
     /// Tool ABI version of all modules.
     pub abi: u32,
+    /// JSON schema of the package's configuration (ADR-0141): the `config` of a `tool_packages`
+    /// entry is checked against it and handed to every tool next to its arguments. Part of the
+    /// manifest, so the package signature covers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<serde_json::Value>,
     /// The tools of the package.
     pub tools: Vec<PackageTool>,
 }
@@ -137,6 +142,8 @@ struct PackageSource {
     source: Option<String>,
     #[serde(default)]
     abi: Option<u32>,
+    #[serde(default)]
+    config: Option<serde_json::Value>,
     tools: Vec<SourceTool>,
 }
 
@@ -172,6 +179,9 @@ pub enum PackageError {
     /// The modules are built for another tool ABI.
     #[error("unsupported tool ABI version {found} (supported: {TOOL_ABI}, {TOOL_ABI_NETWORK})")]
     UnsupportedAbi { found: u32 },
+    /// The `config` schema is not a JSON object.
+    #[error("the `config` schema must be a JSON object")]
+    InvalidConfigSchema,
     /// The package has no tools.
     #[error("the package contains no tools")]
     NoTools,
@@ -230,6 +240,7 @@ impl PackageManifest {
                     TOOL_ABI
                 }
             }),
+            config: source.config,
             tools: source
                 .tools
                 .into_iter()
@@ -262,6 +273,13 @@ impl PackageManifest {
         }
         if self.tools.is_empty() {
             return Err(PackageError::NoTools);
+        }
+        if self
+            .config
+            .as_ref()
+            .is_some_and(|schema| !schema.is_object())
+        {
+            return Err(PackageError::InvalidConfigSchema);
         }
         for (index, tool) in self.tools.iter().enumerate() {
             if !is_snake_case(&tool.name) {
@@ -345,4 +363,8 @@ pub struct ResolvedTool {
     pub network: Option<ahornblatt_spec_model::NetworkGrantSpec>,
     /// Warnings of the resolution (a grant that was narrowed or ignored).
     pub warnings: Vec<String>,
+    /// The `config` of the spec's entry (ADR-0141), already checked against the package's
+    /// schema; `Some` (an empty object without an entry value) exactly when the package declares
+    /// a config schema, so the runtime hands `{"args", "config"}` to such tools.
+    pub config: Option<serde_json::Value>,
 }

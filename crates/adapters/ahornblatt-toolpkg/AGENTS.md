@@ -25,6 +25,12 @@
 **Package metadata (ADR-0124), module `metadata`:** `package_annotations(&PackageManifest, &BuildInfo { created, rustc, checkout })` → the OCI annotations of a package (`org.opencontainers.image.title|version|description|licenses|authors|created|source|revision`, `vnd.ahornblatt.tools.abi|built-with|rustc`; constants `*_ANNOTATION`, empty values left out; `source` from the manifest, else the remote of the git checkout; `revision` = the checkout's commit), `BuildInfo::created_from(SOURCE_DATE_EPOCH)`, `rfc3339(seconds)`, `AHORNBLATT_VERSION`. `PackedPackage::with_annotations(map)` puts them on the manifest (new digest); `setup::pack_folder` does that with `SOURCE_DATE_EPOCH` (else now; `pack_folder_built_at(dir, builder, seconds)` takes the date), `ToolBuilder::rustc_version()` and `ahornblatt_git::checkout_of(dir)`. `Package.annotations` holds what a pulled manifest carries (empty for older packages, which still pull). `TestPackage::annotation`, `field` (top-level manifest field) and `limits(tool, json)` for tests.
 
 
+**Package grant auth (ADR-0141 stage 1):** `tool_network` refuses an `auth` host that the narrowing removed (the package does not declare it); test `auth_for_a_host_the_package_does_not_declare_is_refused`.
+
+**Package config (ADR-0141 stage 1):** `tools_of` checks the entry's `config` against `manifest.config` (`package_config`; errors `/tool_packages/<i>/config<pointer>: <reason>`, an entry config for a package without a schema is refused, a package with a schema checks `{}` for no config) and sets `ResolvedTool.config`. Tests `tests/config.rs`.
+
+**Shared code (ADR-0141 stage 1):** an optional `src/shared.rs` (`SHARED_FILE`) is read by `pack_sources` (new parameter `exists(relative)`), passed to `ModuleBuilder::build_shared` / `build_diagnosed_shared` (defaults refuse a package with shared code; `setup::Builds` calls `ToolBuilder::build_with_shared`), packed into the source layer, checked by `validate::check_folder` and built by `local::build_tools`; a tool named `shared` is refused. Tests `tests/shared.rs`.
+
 `resolve` copies each tool's `limits` from the package manifest into `ResolvedTool.limits` (ADR-0124).
 
 

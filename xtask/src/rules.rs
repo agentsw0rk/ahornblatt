@@ -5,6 +5,33 @@
 
 use serde_json::Value;
 
+/// Paths whose files the checks build or test (cargo sources, the studio frontend, the example
+/// specs read by tests, the scripts the script tests run). Untracked files elsewhere (editor
+/// folders, screenshots, notes) cannot break a clean clone's build or tests.
+const SOURCE_PATHS: &[&str] = &[
+    "crates/",
+    "xtask/",
+    "studio/web/",
+    "examples/",
+    "scripts/",
+    "docs/user-guide/examples/",
+];
+
+/// Violations of "every file the checks build is committed": `untracked` are the paths of
+/// `git ls-files --others --exclude-standard`. A check builds the working tree, so an untracked
+/// `mod identity;` file passes here and breaks a clean clone.
+pub fn untracked_source_violations(untracked: &[String]) -> Vec<String> {
+    untracked
+        .iter()
+        .filter(|path| SOURCE_PATHS.iter().any(|prefix| path.starts_with(prefix)))
+        .map(|path| {
+            format!(
+                "{path} is untracked: the check builds it but a clean clone would not have it; `git add {path}` (commit it with the change that uses it) or delete it / add it to .gitignore if it is scratch"
+            )
+        })
+        .collect()
+}
+
 /// The composition root whose default features the apps must pass on.
 const HOST: &str = "ahornblatt-host";
 /// The facade crate: it has no explicit feature list for the host but a `default` feature that

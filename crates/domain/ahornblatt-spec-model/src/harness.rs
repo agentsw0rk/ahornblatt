@@ -20,6 +20,9 @@ pub struct Harness {
     pub name: String,
     /// The root spec, relative to the harness file.
     pub spec: String,
+    /// What the agent is for, in one short sentence; shown on the agent's cards in the studio.
+    #[serde(default)]
+    pub description: Option<String>,
     /// The image that runs the agent (`ahornblatt-k8-ops agent deploy --harness`).
     #[serde(default)]
     pub image: Option<String>,
@@ -929,6 +932,14 @@ mod tests {
 
         assert_eq!(harness.image.as_deref(), Some("localhost:5000/agent:0.1.0"));
     }
+    #[test]
+    fn a_harness_may_describe_what_its_agent_is_for() {
+        let harness = bot(r#", "description": "Summarises tickets""#);
+
+        assert_eq!(harness.description.as_deref(), Some("Summarises tickets"));
+        assert_eq!(bot("").description, None);
+    }
+
     fn bot(extra: &str) -> Harness {
         Harness::parse(&format!(
             r#"{{ "version": 1, "name": "bot", "spec": "bot.json"{extra} }}"#

@@ -230,7 +230,7 @@ impl ToolBuilder {
 
     /// Artifact for `tool` from the cache, if it was already built.
     pub fn cached(&self, tool: &ToolSpec) -> Result<Option<ToolArtifact>, BuildError> {
-        self.cached_guest(&tool_guest(tool))
+        self.cached_guest(&tool_guest(tool, None))
     }
 
     /// Artifact for the code piece from the cache, if it was already built (ADR-0102).
@@ -253,7 +253,18 @@ impl ToolBuilder {
 
     /// Builds `tool` into a WASM module; already built artifacts come from the cache.
     pub fn build(&self, tool: &ToolSpec) -> Result<ToolArtifact, BuildError> {
-        self.build_guest(&tool_guest(tool))
+        self.build_guest(&tool_guest(tool, None))
+    }
+
+    /// Like [`build`](Self::build) with the `src/shared.rs` of a tool package (ADR-0141):
+    /// its items are part of the guest crate next to the tool's body and pass the same source
+    /// checks; the cache key covers them.
+    pub fn build_with_shared(
+        &self,
+        tool: &ToolSpec,
+        shared: &str,
+    ) -> Result<ToolArtifact, BuildError> {
+        self.build_guest(&tool_guest(tool, Some(shared)))
     }
 
     /// Builds the code of a graph (a `code` node, an `on_code` condition or an edge
@@ -264,7 +275,7 @@ impl ToolBuilder {
     }
 
     fn build_guest(&self, guest: &Guest) -> Result<ToolArtifact, BuildError> {
-        check_source(&guest.name, &guest.code)?;
+        check_guest(guest)?;
         if let Some(artifact) = self.cached_guest(guest)? {
             return Ok(artifact);
         }
@@ -442,7 +453,7 @@ impl ToolBuilder {
 }
 
 /// Version of the guest template; changes with `guest_source`, `code::piece_source` and the ABI glue.
-const GUEST_TEMPLATE_VERSION: &str = "abi-v2.0";
+const GUEST_TEMPLATE_VERSION: &str = "abi-v2.3";
 
 /// What is built: a tool or a code piece as guest source.
 struct Guest {
@@ -455,15 +466,18 @@ struct Guest {
     source: String,
     /// What else enters the cache key besides the source.
     extra: String,
+    /// The package's `src/shared.rs` (ADR-0141), checked like the code; it is part of `source`.
+    shared: Option<String>,
 }
 
-fn tool_guest(tool: &ToolSpec) -> Guest {
+fn tool_guest(tool: &ToolSpec, shared: Option<&str>) -> Guest {
     Guest {
         name: tool.name.clone(),
         kind: ToolSourceKind::Tool,
         code: tool.code.clone(),
-        source: guest_source(tool),
+        source: guest_source(tool, shared),
         extra: tool.args.to_string(),
+        shared: shared.map(str::to_owned),
     }
 }
 
@@ -478,6 +492,7 @@ fn piece_guest(piece: &CodePiece) -> Result<Guest, BuildError> {
         code: piece.code.clone(),
         source: code::piece_source(piece)?,
         extra: String::new(),
+        shared: None,
     })
 }
 
@@ -550,7 +565,15 @@ fn guest_crate_name(name: &str) -> String {
 /// what [`ToolBuilder::build`] writes and compiles, with the hash that `ahornblatt tools build`
 /// checks. The code is checked for forbidden constructs here (F13.15); no toolchain is needed.
 pub fn guest_crate(tool: &ToolSpec) -> Result<ToolSourceCrate, BuildError> {
-    source_crate(&tool_guest(tool))
+    source_crate(&tool_guest(tool, None))
+}
+
+/// Like [`guest_crate`] with the `src/shared.rs` of a tool package (ADR-0141).
+pub fn guest_crate_with_shared(
+    tool: &ToolSpec,
+    shared: &str,
+) -> Result<ToolSourceCrate, BuildError> {
+    source_crate(&tool_guest(tool, Some(shared)))
 }
 
 /// The guest crate of a code piece (ADR-0102) as text, like [`guest_crate`]: the sources that
@@ -559,8 +582,17 @@ pub fn code_guest_crate(piece: &CodePiece) -> Result<ToolSourceCrate, BuildError
     source_crate(&piece_guest(piece)?)
 }
 
-fn source_crate(guest: &Guest) -> Result<ToolSourceCrate, BuildError> {
+/// The code check of the tool's body and of its shared code.
+fn check_guest(guest: &Guest) -> Result<(), BuildError> {
     check_source(&guest.name, &guest.code)?;
+    if let Some(shared) = &guest.shared {
+        check_source("shared.rs", shared)?;
+    }
+    Ok(())
+}
+
+fn source_crate(guest: &Guest) -> Result<ToolSourceCrate, BuildError> {
+    check_guest(guest)?;
     let manifest = guest_manifest(&guest_crate_name(&guest.name));
     let source = guest.source.clone();
     let hash = source_hash(&manifest, &source);
@@ -616,7 +648,11 @@ panic = "abort"
 }
 
 /// Source of the guest crate: tool code plus ABI glue (ADR-0029).
-fn guest_source(tool: &ToolSpec) -> String {
+fn guest_source(tool: &ToolSpec, shared: Option<&str>) -> String {
+    // After the body, so that `CODE_FIRST_LINE` stays; items may be used before they are defined.
+    let shared = shared.map_or_else(String::new, |shared| {
+        format!("\n// --- src/shared.rs ---\n{shared}\n")
+    });
     format!(
         "//! Generated from the spec tool `{name}` – do not edit by hand.\n\
          \n\
@@ -625,7 +661,7 @@ fn guest_source(tool: &ToolSpec) -> String {
          fn tool(args: Value) -> Result<String, String> {{\n\
          {code}\n\
          }}\n\
-         {ABI_GLUE}{HTTP_GLUE}",
+         {shared}{ABI_GLUE}{HTTP_GLUE}",
         name = tool.name,
         code = tool.code
     )
@@ -633,6 +669,16 @@ fn guest_source(tool: &ToolSpec) -> String {
 
 /// The ABI exports of tool ABI v1 around `fn tool(args: Value) -> Result<String, String>`.
 const ABI_GLUE: &str = r#"
+thread_local! {
+    static CONFIG: std::cell::RefCell<Value> = const { std::cell::RefCell::new(Value::Null) };
+}
+
+/// The `config` of the `tool_packages` entry (ADR-0141); `null` when the call carries none.
+#[allow(dead_code)]
+pub fn config() -> Value {
+    CONFIG.with(|slot| slot.borrow().clone())
+}
+
 /// Reserves `len` bytes for the input.
 #[unsafe(no_mangle)]
 pub extern "C" fn gw_alloc(len: i32) -> i32 {
@@ -648,6 +694,13 @@ pub extern "C" fn gw_call(pointer: i32, len: i32) -> i64 {
     // SAFETY: `pointer`/`len` come from `gw_alloc` and were filled in by the host.
     let input = unsafe { Vec::from_raw_parts(pointer as *mut u8, len as usize, len as usize) };
     let result = match serde_json::from_slice::<Value>(&input) {
+        Ok(Value::Object(mut map))
+            if map.len() == 2 && map.contains_key("args") && map.contains_key("config") =>
+        {
+            // The host's envelope for packages with a `config` (ADR-0141).
+            CONFIG.with(|slot| *slot.borrow_mut() = map.remove("config").unwrap_or_default());
+            tool(map.remove("args").unwrap_or_default())
+        }
         Ok(args) => tool(args),
         Err(error) => Err(format!("invalid arguments: {error}")),
     };
@@ -670,6 +723,21 @@ const HTTP_GLUE: &str = r#"
 #[link(wasm_import_module = "ahornblatt")]
 unsafe extern "C" {
     fn http_request(pointer: i32, len: i32) -> i64;
+}
+
+/// Percent-encodes a query or path component: everything but `A-Z a-z 0-9 - . _ ~` becomes
+/// `%XX` per UTF-8 byte (RFC 3986), for JQL, CQL and search queries.
+#[allow(dead_code)]
+pub fn url_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// An HTTP request through the host; the spec's network grant decides what is allowed.

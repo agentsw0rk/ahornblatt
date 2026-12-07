@@ -154,6 +154,33 @@ pub trait ModuleBuilder: Send + Sync {
             }]
         })
     }
+    /// Like [`Self::build`] with the package's `src/shared.rs` (ADR-0141); a builder that does
+    /// not know shared code refuses a package that has some instead of ignoring it.
+    fn build_shared(
+        &self,
+        tool: &ahornblatt_spec::ToolSpec,
+        shared: Option<&str>,
+    ) -> Result<Vec<u8>, String> {
+        match shared {
+            None => self.build(tool),
+            Some(_) => Err("this builder cannot build `src/shared.rs`".into()),
+        }
+    }
+    /// Like [`Self::build_diagnosed`] with the package's `src/shared.rs`.
+    fn build_diagnosed_shared(
+        &self,
+        tool: &ahornblatt_spec::ToolSpec,
+        shared: Option<&str>,
+    ) -> Result<Vec<u8>, Vec<ToolDiagnostic>> {
+        match shared {
+            None => self.build_diagnosed(tool),
+            Some(_) => Err(vec![ToolDiagnostic {
+                message: "this builder cannot build `src/shared.rs`".into(),
+                line: None,
+                column: None,
+            }]),
+        }
+    }
 }
 
 /// A compiler message about the code body of a tool; `line` and `column` (from 1) refer to the
@@ -165,14 +192,19 @@ pub struct ToolDiagnostic {
     pub column: Option<usize>,
 }
 
+/// The shared code of a package (ADR-0141), an optional file next to the tools' code.
+pub const SHARED_FILE: &str = "src/shared.rs";
+
 /// Packs a package folder given by its files: `manifest_bytes` is the `ahornblatt-tools.json`
 /// (source form, see `PackageManifest::from_source_json`), `read("src/<tool>.rs")` returns the
 /// code body of a tool, `label(relative)` names a file in error messages. Every module is
 /// built from the sources with `builder`; the same sources give the same package (apart from
-/// what the toolchain produces).
+/// what the toolchain produces). `exists(relative)` tells whether an optional file is there
+/// (`src/shared.rs`, ADR-0141: shared code in front of every tool's body, packed with the sources).
 pub fn pack_sources(
     manifest_bytes: Vec<u8>,
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+    exists: &dyn Fn(&str) -> bool,
     label: &dyn Fn(&str) -> String,
     builder: &dyn ModuleBuilder,
 ) -> Result<PackedPackage, String> {
@@ -184,19 +216,37 @@ pub fn pack_sources(
         .map_err(|error| format!("tool dependencies not prepared: {error}"))?;
     let mut modules = BTreeMap::new();
     let mut source = BTreeMap::from([(MANIFEST_FILE.to_owned(), manifest_bytes)]);
+    let shared = if exists(SHARED_FILE) {
+        let bytes = read(SHARED_FILE)?;
+        let text = String::from_utf8(bytes.clone())
+            .map_err(|_| format!("{}: not UTF-8 text", label(SHARED_FILE)))?;
+        source.insert(SHARED_FILE.to_owned(), bytes);
+        Some(text)
+    } else {
+        None
+    };
     for tool in &manifest.tools {
+        if tool.name == "shared" {
+            return Err(format!(
+                "{}: a tool cannot be called 'shared': `{SHARED_FILE}` is the shared code",
+                label(MANIFEST_FILE)
+            ));
+        }
         let relative = format!("src/{}.rs", tool.name);
         let code_bytes = read(&relative)?;
         let code = String::from_utf8(code_bytes.clone())
             .map_err(|_| format!("{}: not UTF-8 text", label(&relative)))?;
         let module = builder
-            .build(&ahornblatt_spec::ToolSpec {
-                name: tool.name.clone(),
-                description: tool.description.clone(),
-                args: tool.args.clone(),
-                code,
-                network: None,
-            })
+            .build_shared(
+                &ahornblatt_spec::ToolSpec {
+                    name: tool.name.clone(),
+                    description: tool.description.clone(),
+                    args: tool.args.clone(),
+                    code,
+                    network: None,
+                },
+                shared.as_deref(),
+            )
             .map_err(|error| format!("{}: {error}", label(&relative)))?;
         if let Some(error) = crate::network::undeclared_import(tool, &module) {
             return Err(format!("{}: {error}", label(MANIFEST_FILE)));

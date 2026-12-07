@@ -186,11 +186,23 @@ impl NetworkDeclaration {
                 }
             })
             .collect();
+        let auth = grant
+            .auth
+            .iter()
+            .filter_map(|(host, auth)| {
+                let kept = hosts.iter().find(|kept| kept.eq_ignore_ascii_case(host));
+                if kept.is_none() {
+                    notes.push(format!("auth for '{host}' was removed with the host"));
+                }
+                Some((kept?.clone(), auth.clone()))
+            })
+            .collect();
         Narrowed {
             grant: NetworkGrantSpec {
                 allowed_hosts: hosts,
                 methods,
                 headers,
+                auth,
                 insecure_http,
                 max_response_bytes: grant.max_response_bytes,
                 request_timeout_ms: grant.request_timeout_ms,

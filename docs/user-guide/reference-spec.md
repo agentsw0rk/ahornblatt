@@ -83,6 +83,7 @@ In `tools[].network` and `self_tools.network` ([chapter 3](03-tools.md#network-a
 | `methods` | list of text | all | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` |
 | `headers` | object host → object name → value | – | Per allowed host; `${NAME}` and `${basic:USER:PASSWORD}` placeholders |
 | `insecure_http` | list of text | – | `host` or `host:port`, each covered by `allowed_hosts`; no `*.` |
+| `auth` | object host → `{ "spiffe": … }` | – | Workload identity per allowed host, the form and meaning of `builtin_tools.fetch.auth` (ADR-0141); excludes an `Authorization` header and `insecure_http` for the host; not allowed in `self_tools.network` |
 | `max_response_bytes` | number | `1048576` | 1 to 67108864 |
 | `request_timeout_ms` | number | `30000` | 1 to 300000 |
 
@@ -99,6 +100,7 @@ Each entry names exactly one source.
 | `path` | text | repository root | Git only: folder of the package in the repository (relative, no `..`) |
 | `rev`, `tag`, `branch` | text | – | Git only, exactly one: a commit (7 to 40 lowercase hex digits), or a tag or branch that is resolved to a commit and locked |
 | `network` | object `name → `[network grant](#network)` | `{}` | Network grants of imported tools that declare network access ([15](15-the-tool-catalog.md#tools-that-call-the-network)); the key is the tool's name in the package (like the keys of `as`) and, when `tools` is given, one of the selected tools |
+| `config` | object | – | Configuration of the package (ADR-0141), e.g. `{ "base_url": "https://acme.atlassian.net" }`; every tool of the entry receives it next to its arguments, the model never sees it. It must be an object (`ToolPackageConfigNotObject`), and every URL in it needs a host that a `network` grant of the entry allows (`ConfigUrlHostNotGranted`, at the pointer of the value). The package manifest's `config` schema is checked when the package is resolved (pointer `/tool_packages/<i>/config/…`); a package without a schema takes no config. No secrets: they stay in the grant's `headers` |
 
 The tools join the namespace of all other tools. Names that are known without fetching the package
 (those listed in `tools`, after renaming) are checked by `spec validate`, which never needs the
@@ -158,11 +160,9 @@ CLI options take precedence per field. Impossible values → `InvalidLimit` at `
 | `root` | path | – | Directory under which the file tools and the git directory work; required for file tools and the key-value tools (`kv.json`) |
 | `fetch` | `{ allowed_hosts, allow_http?, auth?, headers? }` | – | Hosts of the `fetch` tool: exact host/IP or `*.domain`; `allow_http` (default `false`) also allows `http://`; private, loopback and link-local addresses are refused unless the host is listed exactly (ADR-0098); `auth` maps hosts to a workload identity (`{ "<allowed host>": { "spiffe": … } }`, the form of `auth.spiffe` below): such hosts are called over `https://` only, with mTLS or a JWT-SVID, other hosts without (ADR-0110; `AuthHostNotAllowed`); `headers` maps an `allowed_hosts` entry to header names and values with `${NAME}` placeholders resolved from the environment at start, added to requests to matching hosts only (not after a redirect to another host), replacing a header of the model, never shown to it (`HeadersHostNotAllowed`, `InvalidHeaderName`, `AuthorizationHeaderWithAuth`, ADR-0110 addendum) |
 | `command` | `{ allowed, shell?, i_understand_shell?, approve_each_call?, timeout_secs?, max_output_bytes?, env?, workload_api? }` | – | The `run_command` tool (ADR-0099): `allowed` programs (bare names or absolute paths; exactly `["*"]` in shell mode); `shell` (default `false`) runs `{ command }` with `sh -c` and needs `allowed: ["*"]` and `i_understand_shell: true`; `approve_each_call` (default `true`, shell mode only) asks before every call; `timeout_secs` 1–3600 (default 60); `max_output_bytes` 1–10485760 per stream (default 65536); `env` the variables the program gets (default `["PATH"]`, everything else is cleared); `workload_api` (default `false`) adds `SPIFFE_ENDPOINT_SOCKET` (and `SPIFFE_FETCH_TIMEOUT`) for the allowlisted programs, which then act as the agent; an error in shell mode (`WorkloadApiWithShell`, ADR-0110) |
-| `jira` | `{ base_url }` | – | Atlassian Cloud site of the `jira_*` tools; `base_url` is `https://` (a path such as `/wiki` is ignored) |
-| `confluence` | `{ base_url }` | – | Atlassian Cloud site of the `confluence_*` tools |
 | `git` | `{ repo_url, directory?, push_policy?, use_token?, auth? }` | – | The one repository of the `git_*` tools: `repo_url` `https://` without user info, `directory` relative to `root` (or the spec directory), default `repo`; `push_policy` `new_branches` (default) or `any`; `use_token` (default `false`) authenticates with `GIT_TOKEN`; `auth` (`{ "<host of repo_url or a pattern>": { "spiffe": … } }`) uses mTLS or a JWT-SVID instead of the token for clone, fetch and push, excludes `use_token` (ADR-0110; `AuthHostNotRepository`, `GitTokenWithAuth`) |
 
-The tools `jira_search_issues`, `jira_get_issue`, `jira_create_issue`, `jira_add_comment`, `jira_transition_issue`, `confluence_search_pages`, `confluence_get_page`, `confluence_create_page`, `confluence_update_page`, `git_checkout`, `git_list_branches`, `git_create_branch`, `git_commit` and `git_push` (ADR-0104) each need the section of their group. A git tool that is not listed is not offered: listing only `git_checkout` and `git_list_branches` makes the repository read-only.
+The built-in Jira and Confluence tools and the sections `jira` and `confluence` were removed (ADR-0141): use the package `atlassian` ([chapter 3](03-tools.md#jira-confluence-and-git)); the sections fail to parse and the tool names in `tools` give `RemovedBuiltinTool`. The tools `git_checkout`, `git_list_branches`, `git_create_branch`, `git_commit` and `git_push` (ADR-0104) each need the section of their group. A git tool that is not listed is not offered: listing only `git_checkout` and `git_list_branches` makes the repository read-only.
 
 ### `mcp_servers.<id>`
 
@@ -442,7 +442,7 @@ and the result of the node.
 | `SaveWithoutToolsDir` | `` `save` needs a `tools_dir` to store the tools in `` | `self_tools.save` without `tools_dir` |
 | `SelfToolsNotConfigured` | `` `self_tools` in a subgraph needs `self_tools` at the top of the spec `` | a subgraph controls `self_tools`, but the spec does not allow it |
 | `MissingBuiltinRoot` | `` built-in file and key-value tools need `root` (directory relative to the spec) `` | file tools or key-value tools without `builtin_tools.root` |
-| `MissingBuiltinSection` | `` the tools of '<group>' need a `<group>` section in `builtin_tools` `` | a `jira_*`, `confluence_*`, `git_*`, `fetch` or `run_command` tool without `builtin_tools.jira`, `.confluence`, `.git`, `.fetch` or `.command` (at that path) |
+| `MissingBuiltinSection` | `` the tools of '<group>' need a `<group>` section in `builtin_tools` `` | a `git_*`, `fetch` or `run_command` tool without `builtin_tools.git`, `.fetch` or `.command` (at that path) |
 | `EmptyAllowedCommands` | `allowed is empty: the command tool could not start any program` | `builtin_tools.command.allowed` is `[]` |
 | `WildcardWithoutShell` | `'*' is only allowed together with "shell": true` | `*` in `allowed` (`…/allowed/<i>`) without shell mode |
 | `InvalidAllowedProgram` | `'<program>' is not a program: …` | an entry that is empty, has spaces or is a relative path with a `/` |
@@ -458,6 +458,8 @@ and the result of the node.
 | `ForbiddenGrantHeader` | `'<name>' is set by the HTTP client and cannot be configured` | `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `Proxy-*`, `TE`, `Trailer` or `Keep-Alive` in `network.headers` |
 | `InvalidPlaceholder` | `unterminated … in the header value`, `'<x>' is not a variable name` or a `basic` placeholder without two variable names | a malformed `${…}` placeholder in `network.headers` |
 | `InsecureHttpHostNotAllowed` | `'<host>' is not in allowed_hosts: insecure_http can only name an allowed host` | `network.insecure_http/<j>` |
+| `AuthWithInsecureHttp` | `'<host>' has `auth` (workload identity) and is listed in `insecure_http`: an identity needs https` | `network.auth` for a host that `network.insecure_http` also names |
+| `SelfToolsGrantAuth` | `` `self_tools.network` takes no `auth`: the agent's identity must not be used by tools the agent wrote itself `` | `self_tools.network.auth` is set |
 | `InvalidInsecureHttpEntry` | `'<e>' is not host or host:port (no *.: plain http only for named hosts)` | `network.insecure_http/<j>` |
 | `NetworkLimitOutOfRange` | `<field> must be from 1 to <max>, not <n>` | `max_response_bytes` or `request_timeout_ms` |
 | (tool policy) | `'<host>' is not allowed by the tool policy: allowed_network_hosts lists …` | a grant outside the `[tool_packages]` network keys; at the pointer of the grant, found by `spec validate` and when loading, not by the single-spec check |

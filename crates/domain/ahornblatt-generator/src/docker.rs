@@ -156,7 +156,9 @@ pub fn dockerfile(spec: &AgentSpec, options: &DockerfileOptions, tool_sources: b
          # rebuilds a pre-built dependency (empty: no effect).\n\
          ARG CARGO_LOG\n\
          # The lock file of the builder: the versions of the pre-built dependencies.\n\
-         RUN cp {root}/Cargo.lock Cargo.lock \\\n    \
+         # Kaniko does not restore directory mtimes; build scripts watching directories would rebuild them.\n\
+         RUN find {root}/vendor -type d -exec touch -c -d @0 {{}} + \\\n    \
+         && cp {root}/Cargo.lock Cargo.lock \\\n    \
          && env ${{CARGO_LOG:+CARGO_LOG=$CARGO_LOG}} CARGO_TARGET_DIR={root}/target cargo build --release --offline --features service \\\n    \
          && cp {root}/target/release/agent /usr/local/bin/agent\n\n\
          {runtime}\

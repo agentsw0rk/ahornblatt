@@ -385,11 +385,11 @@ impl Interpreter {
                 description: tool.description.clone(),
                 parameters: tool.args.clone(),
             };
-            registry = registry.shared(runtime.instantiate_limited(
-                &tool.artifact,
-                descriptor,
-                &tool.limits,
-            )?);
+            let instance = runtime.instantiate_limited(&tool.artifact, descriptor, &tool.limits)?;
+            registry = registry.shared(match &tool.config {
+                Some(config) => ahornblatt_tools::ConfiguredTool::wrap(instance, config.clone()),
+                None => instance,
+            });
         }
         // External tools (MCP, knowledge, sub-agents, built-in; ADR-0050): only the declared
         // ones are offered.

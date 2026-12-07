@@ -427,7 +427,7 @@ workload identity:
 | `fetch` | the host has an entry in `builtin_tools.fetch.auth`; never to other hosts, and checked again after every redirect |
 | Local sub-agents (`agent` and `for_each` nodes, local `agent_tools`) | always: they run in the same process and inside the same run |
 
-A call to an external host never carries it. Tools at the boundary (Jira, Confluence, git) use
+A call to an external host never carries it. Tools at the boundary (the Atlassian package, git) use
 their own credentials in stage 1. The Txn-Token never reaches the model, the logs or the events.
 
 ## The identity service
@@ -955,7 +955,7 @@ addresses outside the cluster for it, because a NetworkPolicy cannot match host 
 
 ## Limits of this stage
 
-- No exchange at the boundary yet: built-in Jira, Confluence and git tools use the agent's own
+- No exchange at the boundary yet: the Atlassian package tools and the built-in git tools use the agent's own
   credentials, not the person's (stage 2).
 - Grants are created on the command line only; consent through the identity service as a
   confidential client is [ADR-0125](../adr/0125-grant-consent-through-the-identity-service.md)

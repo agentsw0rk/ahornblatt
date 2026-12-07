@@ -130,3 +130,94 @@ async fn a_host_that_is_not_granted_is_refused() {
         "{error}"
     );
 }
+
+mod identity {
+    use std::sync::{Arc, Mutex};
+
+    use ahornblatt_spiffe::testing::{FakeIdentity, TestCa};
+    use ahornblatt_spiffe::{AuthMode, ClientAuth, SpiffeId, SpiffeMatch, TlsIdentity};
+    use ahornblatt_tools::GrantAuth;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    const SERVER: &str = "spiffe://agentswork.de/ns/git/sa/git";
+    const CLIENT: &str = "spiffe://agentswork.de/ns/reviewer/sa/reviewer";
+
+    /// An mTLS server that answers `hello` and records the request text.
+    async fn https_server(ca: &TestCa) -> (u16, Arc<Mutex<Vec<String>>>) {
+        let identity = FakeIdentity::with_ca(ca, SERVER);
+        let config = identity.server_tls(&["agentswork.de".to_owned()]).unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (acceptor, record) = (acceptor.clone(), Arc::clone(&record));
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(stream).await else {
+                        return;
+                    };
+                    let mut buffer = vec![0; 8192];
+                    let Ok(read) = tls.read(&mut buffer).await else {
+                        return;
+                    };
+                    record
+                        .lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(&buffer[..read]).into_owned());
+                    let _ = tls
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello")
+                        .await;
+                    let _ = tls.shutdown().await;
+                });
+            }
+        });
+        (port, seen)
+    }
+
+    fn grant_with(ca: &TestCa, mode: AuthMode) -> NetworkGrant {
+        let identity = FakeIdentity::with_ca(ca, CLIENT);
+        let expected = SpiffeMatch::Id(SpiffeId::parse(SERVER).unwrap());
+        let audience = (mode == AuthMode::Jwt).then(|| "git".to_owned());
+        let auth = ClientAuth::new(Arc::new(identity), mode, Some(expected), audience).unwrap();
+        NetworkGrant {
+            auth: vec![("127.0.0.1".into(), GrantAuth::new(Arc::new(auth)))],
+            ..grant()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_host_with_an_identity_is_called_with_it_and_the_modules_authorization_is_replaced() {
+        let ca = TestCa::new("agentswork.de");
+        let (port, seen) = https_server(&ca).await;
+        let mut call = request(format!("https://127.0.0.1:{port}/x"));
+        call.headers
+            .push(("Authorization".into(), "Bearer from-the-module".into()));
+
+        let response = send(&grant_with(&ca, AuthMode::Jwt), call).await.unwrap();
+
+        assert_eq!(response.status, 200);
+        let text = seen.lock().unwrap()[0].to_lowercase();
+        assert!(text.contains("authorization: bearer "), "{text}");
+        assert!(!text.contains("from-the-module"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn mtls_checks_the_server_id_and_plain_http_to_the_host_is_refused() {
+        let ca = TestCa::new("agentswork.de");
+        let (port, _) = https_server(&ca).await;
+        let grant = grant_with(&ca, AuthMode::Mtls);
+
+        let ok = send(&grant, request(format!("https://127.0.0.1:{port}/x"))).await;
+        assert_eq!(ok.unwrap().body, b"hello");
+
+        let error = send(&grant, request(format!("http://127.0.0.1:{port}/x")))
+            .await
+            .unwrap_err();
+        assert!(error.contains("workload identity"), "{error}");
+    }
+}

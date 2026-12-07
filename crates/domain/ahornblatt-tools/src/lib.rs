@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 pub mod catalog;
+mod config;
 mod declaration;
 mod delegation;
 mod network;
@@ -23,13 +24,14 @@ mod sources;
 mod trace_headers;
 
 pub use ahornblatt_prompt::ToolDescriptor;
+pub use config::{ConfiguredTool, check_config};
 pub use declaration::{Narrowed, NetworkDeclaration, header_variables, imports_http_request};
 pub use delegation::{
     Delegation, TXN_TOKEN_HEADER, current_delegation, delegation_header, with_delegation,
 };
 pub use network::{
-    GuestHttpRequest, GuestHttpResponse, HTTP_METHODS, HostHeaders, Masker, NetworkGrant, ToolHttp,
-    error_json,
+    GrantAuth, GuestHttpRequest, GuestHttpResponse, HTTP_METHODS, HostHeaders, Masker,
+    NetworkGrant, ToolHttp, error_json,
 };
 pub use package::{
     MANIFEST_FILE, PACKAGE_FORMAT, PackageError, PackageManifest, PackageTool, ResolvedTool,

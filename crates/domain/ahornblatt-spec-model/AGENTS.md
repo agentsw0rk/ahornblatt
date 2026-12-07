@@ -35,6 +35,10 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 
 `NetworkGrantSpec` (`src/network.rs`, ADR-0135): the network grant of `tools[].network` and `self_tools.network` (`allowed_hosts`, `methods`, `headers` per allowed host, `insecure_http`, `max_response_bytes`, `request_timeout_ms`); pure data, the rules live in `ahornblatt-spec` and `ahornblatt-tools`.
 
+`NetworkGrantSpec.auth` (ADR-0141): `BTreeMap<host, AuthSpec>`, the workload identity per host with the semantics of `builtin_tools.fetch.auth` (`AuthSpec`/`SpiffeAuthSpec` are `Eq` now).
+
+`ToolPackageSpec.config` (ADR-0141, `Option<serde_json::Value>`, written only when set): the configuration of the package entry; the schema is the package manifest's (checked when the package is resolved), spec validation checks object-ness and URL hosts.
+
 `ToolPackageSpec.network` (ADR-0135 stage 2): `BTreeMap<tool name in the package, NetworkGrantSpec>`, the grants of package tools that declare network access (keyed like `as`); its header placeholders are in `external_variables()`.
 
 ## Working on this crate
@@ -47,5 +51,7 @@ Approvals (ADR-0119): `AgentSpec::approval_tools()` names the tools that need an
 ADR-0128 H13 (stage 1): an `agent_tools` `url` of the form `harness:<name>` refers to another harness of the workspace. `AgentToolSpec::target()` gives the distinct variant `AgentToolTarget::{Local, Remote, Harness}`; `parse_harness_reference(url)` checks the name (DNS label); `HARNESS_REFERENCE_PREFIX`, `DEFAULT_MTLS_PORT` (8443, the port the deployment renders). `SpiffeAuthSpec::id_path` (`/ns/<namespace>/sa/<name>`) names the server in the trust domain of the agent's own SVID (the runtime fills it, see the host).
 
 ADR-0128 H15 (F14.36): `Harness::observability` (`Observability { otel, otel_endpoint, otel_content, events }`, all off without it): `otel_endpoint` is checked by `check_otel_endpoint` (http(s) URL with a host, no blanks; default `DEFAULT_OTEL_ENDPOINT` = `http://lgtm.lgtm.svc:4318`), and `otel_endpoint`/`otel_content` without `otel: true` are refused at `/observability/otel_endpoint` and `/observability/otel_content`.
+
+`Harness::description` (optional text, what the agent is for; the studio's light mode shows it as the agent's purpose; written by `create_agent`).
 
 ADR-0128 H16 (F14.42): `Harness::egress_strict` (bool, default false; needs `egress`, else refused at `/egress_strict`) and the checks of the workspace's egress settings: `check_cluster_cidr` (`[harness] egress_cluster_cidr`, one range), `check_dns_selector` (`egress_dns_selector`, `key=value`), `check_dns_namespace` (`egress_dns_namespace`).

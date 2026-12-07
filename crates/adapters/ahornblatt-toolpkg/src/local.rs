@@ -34,6 +34,7 @@ pub fn build_tools(dir: &Path, builder: &dyn ModuleBuilder) -> Result<Vec<ToolBu
     builder
         .prepare()
         .map_err(|error| vec![format!("tool dependencies not prepared: {error}")])?;
+    let shared = std::fs::read_to_string(dir.join(crate::SHARED_FILE)).ok();
     let mut results = Vec::new();
     for tool in &manifest.tools {
         let relative = format!("src/{}.rs", tool.name);
@@ -46,34 +47,36 @@ pub fn build_tools(dir: &Path, builder: &dyn ModuleBuilder) -> Result<Vec<ToolBu
             code,
             network: None,
         };
-        results.push(match builder.build_diagnosed(&spec) {
-            Ok(module) => match crate::network::undeclared_import(tool, &module) {
-                Some(message) => ToolBuild {
+        results.push(
+            match builder.build_diagnosed_shared(&spec, shared.as_deref()) {
+                Ok(module) => match crate::network::undeclared_import(tool, &module) {
+                    Some(message) => ToolBuild {
+                        name: tool.name.clone(),
+                        module_size: None,
+                        errors: vec![ToolDiagnostic {
+                            message,
+                            line: None,
+                            column: None,
+                        }],
+                        warnings: Vec::new(),
+                    },
+                    None => ToolBuild {
+                        name: tool.name.clone(),
+                        module_size: Some(module.len()),
+                        errors: Vec::new(),
+                        warnings: crate::network::unused_declaration(tool, &module)
+                            .into_iter()
+                            .collect(),
+                    },
+                },
+                Err(errors) => ToolBuild {
                     name: tool.name.clone(),
                     module_size: None,
-                    errors: vec![ToolDiagnostic {
-                        message,
-                        line: None,
-                        column: None,
-                    }],
+                    errors,
                     warnings: Vec::new(),
                 },
-                None => ToolBuild {
-                    name: tool.name.clone(),
-                    module_size: Some(module.len()),
-                    errors: Vec::new(),
-                    warnings: crate::network::unused_declaration(tool, &module)
-                        .into_iter()
-                        .collect(),
-                },
             },
-            Err(errors) => ToolBuild {
-                name: tool.name.clone(),
-                module_size: None,
-                errors,
-                warnings: Vec::new(),
-            },
-        });
+        );
     }
     Ok(results)
 }

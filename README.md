@@ -90,7 +90,7 @@ throughout, and keeps its domain core free of I/O.
   branches with `concat`, `index` or `llm_select` merges.
 * **Tools:** Rust tool code in a WASM sandbox (inline, from files, or loaded from a directory at
   run time), ready-built tool packages pulled from OCI registries, or built from a git repository at a pinned commit (`GIT_TOKEN` for private ones), and pinned in `ahornblatt.lock` (`tool_packages`, `ahornblatt tools pull|inspect|lock`, for OCI references and `git+<url>@<rev>|tag:…|branch:…`; publish your own with `tools pack|push`, logins from `AHORNBLATT_REGISTRY_AUTH` or the Docker configuration; a tool policy in `ahornblatt.toml` restricts registries and git hosts and requires cosign-compatible signatures of OCI packages (`tools keygen`, `tools push --sign-key`) or SSH-signed git commits and tags; a **tool catalog** per registry – browsable in ahornblatt studio (view *Tool packages*: signatures, policy verdict, where used, add and update with the lockfile diff) and by `ahornblatt-tools catalog list|search|show|add|remove|sync`, kept current by `push`, judged per entry by the reader's tool policy, the index optionally signed – with package metadata as OCI annotations (description, licence, build date, source and revision) and sandbox limits per tool; `ahornblatt-tools new` scaffolds a tool repository with tests and a CI workflow), skills (instruction folders the agent loads on demand with `load_skill`, from local directories or git repositories pinned in `ahornblatt.lock`, copied into generated images; `skills`), tools the agent builds for itself, Rust tools with `#[ahornblatt::tool]` and
-  `#[ahornblatt::toolset]`, built-in file and user tools, `think`, `fetch` (allow-listed hosts), a key-value store and a todo list, an opt-in `run_command` tool (allowlist of programs, cleared environment, timeout; shell mode only explicitly and with an approval per call), Jira, Confluence and git tools, MCP
+  `#[ahornblatt::toolset]`, built-in file and user tools, `think`, `fetch` (allow-listed hosts), a key-value store and a todo list, an opt-in `run_command` tool (allowlist of programs, cleared environment, timeout; shell mode only explicitly and with an approval per call), git tools (Jira and Confluence as the tool package `atlassian`), MCP
   servers (stdio, Streamable HTTP and the older HTTP+SSE transport, including resources), and other agents as tools – local or remote via
   A2A (`"url": "harness:<name>"` calls another harness of the workspace; address and SPIFFE identity are resolved when the project is generated; deploying or preparing a harness grants the calls of its `harness:` targets automatically and withdraws removed ones; entries are type-checked against the target's root spec, text-only); ahornblatt studio draws these calls as dashed edges between the harness frames of the Workspace tab, creates them by dragging one agent to another, draws failing ones red and runs them locally as sub-agents.
 * **Knowledge and memory:** RAG over your own documents and web pages (`urls`, fetched at start with conditional requests; text, Markdown, HTML), a minimum similarity, and the best sections injected as context (`inject`) instead of or besides the search tool; conversations across runs (per user),
@@ -137,12 +137,12 @@ throughout, and keeps its domain core free of I/O.
   draws, saves and runs specs with tools of its own while you watch – both edit one working copy in the
   backend with invertible operations and live sync, the agent's changes light up on the canvas and
   in EVENTS. An **assistant** side panel ([ADR-0132](docs/adr/0132-studio-assistant.md)) builds specs, tool files and harnesses with an LLM (Anthropic, OpenAI or Ollama) through the same tools – live on the canvas, each edit undoable, saving and harness writes only after your approval – with conversations per workspace; its answers render as safe markdown and reasoning that local models leak into an answer is folded into a Reasoning block (the run transcript does the same). Build, deploy and cluster logs show their ANSI colours. GitHub workspaces follow in part 2b. In Enterprise setups the studio also runs as a pod in your cluster (one instance, behind your own login; the image comes from the studio's private image build and `ahornblatt-k8-ops studio deploy` installs it; [chapter 16](docs/user-guide/16-ahornblatt-studio.md#running-the-studio-in-the-cluster)).
-* **Light mode in ahornblatt studio** (**Enterprise**, F14.47, [ADR-0140](docs/adr/0140-light-mode.md); built in stages, stages A to C are in): a second shell for people who are not developers – no canvas, no JSON, no Kubernetes terms. A **Light | Expert** switch (remembered per browser; the workspace default is `deployment.studio.mode` of the workspace configuration, chosen in the setup and when a workspace is created), *My agents* (one card per harness with a plain status: running, changes not published, not published, paused, needs attention), a chat with the assistant per agent, and *Open in Expert mode* deep links. Stage B adds a **History** panel (what happened, in words, kept 180 days) with **Undo** for a change that is not published yet, **Roll back** and numbered versions to go back to; Stage C adds cards in the chat (agent, question with buttons, test run with its cost, approval, progress, error with *Fix it*), the assistant tools to create, test, deploy and roll back an agent (always after your approval), a price table and the cost per run, and a deploy that publishes, builds and starts an agent as one job; templates, suggestions and the secure secret field follow.
+* **Light mode in ahornblatt studio** (**Enterprise**, F14.47, [ADR-0140](docs/adr/0140-light-mode.md); built in stages, stages A to D are in): a second shell for people who are not developers – no canvas, no JSON, no Kubernetes terms. A **Light | Expert** switch (remembered per browser; the workspace default is `deployment.studio.mode` of the workspace configuration, chosen in the setup and when a workspace is created), *My agents* (one card per harness with a plain status: running, changes not published, not published, paused, needs attention), a chat with the assistant per agent, and *Open in Expert mode* deep links. Stage B adds a **History** panel (what happened, in words, kept 180 days) with **Undo** for a change that is not published yet, **Roll back** and numbered versions to go back to; Stage C adds cards in the chat (agent, question with buttons, test run with its cost, approval, progress, error with *Fix it*), the assistant tools to create, test, deploy and roll back an agent (always after your approval), a price table and the cost per run, and a deploy that publishes, builds and starts an agent as one job; Stage D adds pause and resume, a secure field for keys, a template gallery, suggestions and a responsive layout.
 * **Serving:** CLI, chat, HTTP service with streaming and per-user tokens (opt-in chat API
   `/api/chat` and `/api/signature` with `--chat-api`, used e.g. by AgentWeaver), Agent2Agent (A2A)
   server, and MCP server – an agent becomes a tool for Claude Desktop or your IDE.
 * **Network access for tools (ADR-0135):** a tool (spec, `tool_files`, self-made via `self_tools.network`) may call the hosts of its `network` grant through `HttpRequest` (tool ABI v2, one host import `ahornblatt::http_request`): allowed hosts, methods, per-host headers with `${VAR}`/`${basic:…}` the tool never sees (and that are masked in results, errors and events), plain http only for `insecure_http`, redirects checked per hop, private addresses refused, limits and a policy upper bound in `[tool_packages]` (`allowed_network_hosts`, …); `fetch` runs on the same guard (a redirect from https to http is now refused); tool packages declare the access they need in their manifest (`network`, tool ABI 2; covered by the package signature, shown by `tools inspect` and the catalog) and the spec grants it in `tool_packages[].network`, narrowed to the declaration; user guide chapters 3 and 15.
-* **Egress list:** `spec egress` prints every destination an agent and its local sub-agents may reach, derived from the specs (model hosts, MCP servers, remote agents, `fetch` hosts, Jira, git, System One, knowledge URLs, OpenBao, …) with `phase` and `from_env`; `spec generate --dockerfile` writes it to `app/egress.json` ([ADR-0110](docs/adr/0110-workload-identity-for-tools-and-credentials.md)).
+* **Egress list:** `spec egress` prints every destination an agent and its local sub-agents may reach, derived from the specs (model hosts, MCP servers, remote agents, `fetch` hosts, package tool grants, git, System One, knowledge URLs, OpenBao, …) with `phase` and `from_env`; `spec generate --dockerfile` writes it to `app/egress.json` ([ADR-0110](docs/adr/0110-workload-identity-for-tools-and-credentials.md)).
 * **Code generation:** `spec generate` writes a crate with typed functions; with the `app`
   feature, `run_app` wires providers, MCP, knowledge, built-in tools, sub-agents and memory just
   like `ahornblatt spec run` (one `provision` call builds the agent once, `run_provisioned` runs it
@@ -374,7 +374,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 All features are on by default: `macros`, `ollama`, `openai`, `anthropic`, `gemini`, `bedrock`, `sandbox`,
 `mcp`, `builtin` (light built-in tools), `git` (git tools, libgit2), `fetch` (the `fetch` tool), `command` (the `run_command` tool),
-`atlassian` (Jira and Confluence), `sql`, `pgvector` (PostgreSQL with pgvector for knowledge and memory), `otel`, `a2a`. For a leaner build, turn off the defaults and pick what
+`sql`, `pgvector` (PostgreSQL with pgvector for knowledge and memory), `otel`, `a2a`. For a leaner build, turn off the defaults and pick what
 you need:
 
 ```toml
@@ -461,9 +461,99 @@ service (RKEV) are already done.
 
 ## Versioning
 
-ahornblatt is a 1.0 pre-release (crate version 0.3.2): APIs may change between commits until the first
+ahornblatt is a 1.0 pre-release (crate version 0.3.4): APIs may change between commits until the first
 release. The spec format carries its own version (`"spec_version": 1`); specs of other versions
 are rejected instead of being misread.
+
+### Release 0.3.4
+
+What is new (commit subjects since Release 0.3.3; group and reword them):
+
+- Drop the AgentWeaver import from ADR-0141: the studio replaced AgentWeaver
+- Record the implementation notes of ADR-0141 stage 2 and mark F14.49 done
+- Test that the package atlassian builds offline from a local git repository (ADR-0141 stage 2)
+- Remove the host test file that moved to git_tools.rs (ADR-0141 stage 2)
+- Document Jira and Confluence as the package atlassian in the guides, README and crate notes (ADR-0141 stage 2)
+- Remove the built-in jira and confluence groups, the atlassian crate and feature; refuse them naming the package (ADR-0141 stage 2)
+- Record the studio-wide trusted keys as a stage 3 decision of ADR-0141 (F14.50)
+- Fail check --affected and --full early on untracked source files that a clean clone would not have
+- Add the stage 1 source and test files of ADR-0141 that the earlier commits referenced but did not stage
+- Move hosts_from_grant to stage 4 of ADR-0141 and record the stage 1 follow-ups
+- Test end to end that a package tool reaches an auth.spiffe host with the agent SVID and loses its own Authorization header (ADR-0141 stage 1)
+- Test that the interpreter and a generated crate hand a package tool the same args and config (ADR-0141 stage 1)
+- Do not offer a workload identity field for self_tools.network in the studio (the validator refuses it)
+- Record the stage 1 implementation notes of ADR-0141 and mark F14.48 done
+- Edit the workload identity (auth.spiffe) per allowed host in the studio network grant form (ADR-0141 stage 1)
+- Provision workload identities of network grants through the host so tools reach hosts with auth.spiffe (ADR-0141 stage 1)
+- Add auth.spiffe per host to network grants: model, validation and narrowing to the package declaration (ADR-0141 stage 1)
+- Hand the package config to tools next to their arguments in the interpreter and generated crates (ADR-0141 stage 1)
+- Check tool_packages[].config against the schema of the package manifest when resolving (ADR-0141 stage 1)
+- Add tool_packages[].config to the spec, checked for object shape and granted URL hosts (ADR-0141 stage 1)
+- Add src/shared.rs shared code to tool packages with the same source checks (ADR-0141 stage 1)
+- Test that a missing header variable of a package grant fails before the run (ADR-0141 stage 1)
+- Add url_encode helper to the tool guest glue (ADR-0141 stage 1)
+- Add the missing ADR-0136 line to the ADR index
+- ADR-0141: workload identity (auth.spiffe) per host in network grants, resolving the fetch.auth open point (stage 1)
+- Add ADR-0141: built-in tools as tool packages in a separate repository, with the stages as planned features F14.48-F14.52
+- Remove unused studio frontend components and the stores and clients only they used
+- Document the app-wide design tokens and the shared look of the expert mode (studio/web AGENTS.md, user guide 16)
+- Restyle the expert command palette and start page, and the log event colour, in the light shell look
+- Restyle the expert assistant panel like the light chat: user bubble, neon approval card and composer with gradient focus
+- Restyle the inspector, spec form groups, bottom panel, problems and cluster views: token colours instead of the old sky, amber and red utilities
+- Restyle the canvas: neon border on the selected node, grid background, rounded harness frames and mono caps labels
+- Restyle the expert header, menu bar, activity bar, tab strip and status bar in the light shell look
+- Make the redesign tokens app-wide and restyle the ui primitives (button, input, select, dialog, badge, tabs) in the new look
+- Test that an agent card shows no purpose line when the purpose is empty
+- Show the user bubble of the light chat compact and right-aligned with a cyan tint
+- Give agents a real purpose: harness description written by create_agent, preferred by /light/agents
+- Light shell redesign: user guide, studio/web AGENTS.md (token scope, palette) and ADR-0140 implementation note
+- Light shell redesign R7: responsive layout with dimmed history drawer, History button label and the styled agent select
+- Light shell redesign R6: command palette (Ctrl/Cmd+K and header search) with a pure filter, tests and an e2e scenario
+- Light shell redesign R5: history timeline by day with kind icons, one-line actions, red/green diff and the roll back dialog
+- Light shell redesign R4b: agent summary, test, paused and thinking cards
+- Light shell redesign R4a: choice, approval, secure key, progress and error cards
+- Light shell redesign R3: chat bubbles with orb, chat head badge, composer with gradient focus, banners, first-run hero
+- Light shell redesign R2: agent cards with status badge, neon selection, quick actions, empty state and suggestion rows
+- Light shell redesign R1: scoped design tokens, Space Grotesk, new header and frame with grid background
+- Light chat: a settings answer without a model (read while the provider was down) never replaces a known model, so Send stays enabled (light e2e provider-fails)
+- Light mode stage D: ADR-0140 implementation notes (including the request_secret deviation), F14.47 status, user guide, README and AGENTS.md
+- Light shell: responsive layout with an agent select at 800 px and less and a history drawer that leaves the header button free
+- Light shell: suggestions panel below the agent cards (key to set up opens the secure field, the rest goes to the assistant)
+- Light suggestions: pure suggestions.rs and GET /workspaces/{id}/light/suggestions (missing keys, changes to put live, agents never started)
+- Light shell: template gallery as the first screen of a new-agent chat and of a workspace without agents
+- Light templates: the gallery data with questions and needs, sent as template with the first message and kept on the conversation so the light prompt guides the build
+- Light chat: secure field card for request_secret (value straight into the run variable, never echoed) and a guard that does not send a message that looks like a key
+- Assistant tool request_secret stores a key as a workspace run variable through the secure field (turn waits, value never in the chat) and a deploy copies the keys it uses to the cluster
+- Pause and resume in light mode: assistant tools with approval and Pause/Resume buttons on the agent card, asked first
+- Pause and resume of an agent: :pause and :resume scale its Deployment to zero or back, mark it, log the event and the light agent list reports paused
+- Light chat: retries the default model while none is known and says the model is not reachable instead of pointing to the admin
+- Assistant and run streams: skip the browser's own error event, which reached the error listener without data and threw (light e2e provider-fails)
+- Light chat: send creates the conversation of a new chat itself, so a shell switch meanwhile no longer drops the first message (light e2e switch-modes)
+- Light e2e provider-fails: break the provider once the message can be sent and wait for the failed turn in the chat, not any role=alert
+- Credentials tests: unpooled mock servers and the refreshed secret mounted after the first read, so a refresh under load cannot race the assertion
+- Export script: --to-dir also prunes Cargo.lock of the excluded crates, so the builder image builds the exported tree with --locked
+- Studio update script: --with-builder builds the matching builder image in the own cluster without GitHub
+- Builder image script: cluster --context-dir streams a local tree into Kaniko without GitHub
+- Export script: --to-dir writes the public tree of HEAD into a directory without check, clone or push
+- Release script: BUILDER_BUILD=cluster builds the builder image in the cluster from the public tag instead of copying it from ghcr.io
+- Builder image build: the cluster Kaniko Job retries base image downloads, extraction and the push three times
+
+Changed behaviour when you upgrade:
+
+- (none)
+
+### Release 0.3.3
+
+What is new (commit subjects since Release 0.3.2; group and reword them):
+
+- Generator: the agent Dockerfile resets the directory mtimes of the vendored sources so Kaniko builds reuse the pre-built dependencies
+- Build: the Kaniko job retries base image downloads, extraction and the push three times
+- Release script: step 8 mirrors the builder image into BUILDER_MIRROR_REPO so clusters with a slow link to ghcr.io pull it locally
+- Start 0.3.3-dev
+
+Changed behaviour when you upgrade:
+
+- (none)
 
 ### Release 0.3.2
 

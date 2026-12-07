@@ -29,6 +29,30 @@ impl std::fmt::Debug for HostHeaders {
     }
 }
 
+/// The workload identity of one host of a grant (ADR-0141), built by the host from `auth.spiffe`.
+/// The domain crate does not know the identity type; the adapter that sends the request
+/// (`ahornblatt-http-guard`) takes it back out with [`GrantAuth::downcast`].
+#[derive(Clone)]
+pub struct GrantAuth(std::sync::Arc<dyn std::any::Any + Send + Sync>);
+
+impl GrantAuth {
+    /// Wraps an identity.
+    pub fn new<T: std::any::Any + Send + Sync>(identity: std::sync::Arc<T>) -> Self {
+        Self(identity)
+    }
+
+    /// The identity, when it is a `T`.
+    pub fn downcast<T: std::any::Any + Send + Sync>(&self) -> Option<std::sync::Arc<T>> {
+        std::sync::Arc::clone(&self.0).downcast().ok()
+    }
+}
+
+impl std::fmt::Debug for GrantAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GrantAuth(..)")
+    }
+}
+
 /// A network grant with its header values resolved (real secrets): what one tool may call.
 #[derive(Debug, Clone)]
 pub struct NetworkGrant {
@@ -40,6 +64,9 @@ pub struct NetworkGrant {
     pub insecure_http: Vec<String>,
     /// Headers the host adds per host.
     pub headers: Vec<HostHeaders>,
+    /// Workload identity per host pattern (`auth.spiffe`, ADR-0141); the first pattern that
+    /// matches the host of a hop decides.
+    pub auth: Vec<(String, GrantAuth)>,
     /// Secrets besides the header values that must never reach a tool (the raw parts of a
     /// `${basic:…}` credential).
     pub extra_secrets: Vec<String>,
@@ -56,6 +83,7 @@ impl Default for NetworkGrant {
             methods: Vec::new(),
             insecure_http: Vec::new(),
             headers: Vec::new(),
+            auth: Vec::new(),
             extra_secrets: Vec::new(),
             max_response_bytes: 1_048_576,
             request_timeout: Duration::from_secs(30),

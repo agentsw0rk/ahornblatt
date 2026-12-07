@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-default = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "atlassian", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials", "tool-network"]
+default = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials", "tool-network"]
 ollama = ["dep:ahornblatt-ollama"]
 openai = ["dep:ahornblatt-openai"]
 anthropic = ["dep:ahornblatt-anthropic"]
@@ -21,7 +21,6 @@ builtin = ["dep:ahornblatt-builtin-tools"]
 git = ["dep:ahornblatt-tools-git"]
 fetch = ["dep:ahornblatt-tools-web"]
 command = ["dep:ahornblatt-tools-command"]
-atlassian = ["dep:ahornblatt-atlassian"]
 sql = ["dep:ahornblatt-store-sql"]
 pgvector = ["dep:ahornblatt-store-pgvector"]
 a2a = ["dep:ahornblatt-a2a"]
@@ -41,7 +40,6 @@ ahornblatt-openbao = { workspace = true, optional = true }
 ahornblatt-a2a = { workspace = true, optional = true }
 ahornblatt-builder-agent.workspace = true
 ahornblatt-builtin-tools = { workspace = true, optional = true }
-ahornblatt-atlassian = { workspace = true, optional = true }
 ahornblatt-anthropic = { workspace = true, optional = true }
 ahornblatt-gemini = { workspace = true, optional = true }
 ahornblatt-bedrock = { workspace = true, optional = true }
@@ -86,6 +84,7 @@ ahornblatt-git = { workspace = true, features = ["test-git-server"] }
 ahornblatt-toolpkg = { workspace = true, features = ["test-registry"] }
 reqwest.workspace = true
 tokio.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 wiremock.workspace = true
 futures-executor.workspace = true
 
@@ -100,8 +99,8 @@ name = "agent_tree"
 required-features = ["mcp", "builtin", "sandbox", "a2a", "packages"]
 
 [[test]]
-name = "atlassian_git"
-required-features = ["mcp", "builtin", "git", "atlassian"]
+name = "git_tools"
+required-features = ["mcp", "builtin", "git"]
 
 [[test]]
 name = "tool_network"

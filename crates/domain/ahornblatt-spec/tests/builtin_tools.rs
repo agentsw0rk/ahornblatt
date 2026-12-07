@@ -120,11 +120,9 @@ fn error_kinds(spec: &AgentSpec) -> Vec<(String, ValidationErrorKind)> {
 }
 
 #[test]
-fn accepts_jira_confluence_and_git_sections_with_their_tools() {
+fn accepts_the_git_section_with_its_tools() {
     let spec = atlassian_git_spec(json!({
-        "tools": ["jira_search_issues", "confluence_get_page", "git_checkout", "git_push"],
-        "jira": { "base_url": "https://example.atlassian.net" },
-        "confluence": { "base_url": "https://example.atlassian.net/wiki" },
+        "tools": ["git_checkout", "git_push"],
         "git": { "repo_url": "https://github.com/org/repo.git", "directory": "repo",
                  "push_policy": "any", "use_token": true },
         "root": "work"
@@ -133,10 +131,6 @@ fn accepts_jira_confluence_and_git_sections_with_their_tools() {
 
     assert_eq!(spec.validate(), Ok(()));
     let builtin = spec.builtin_tools.as_ref().unwrap();
-    assert_eq!(
-        builtin.jira.as_ref().unwrap().base_url,
-        "https://example.atlassian.net"
-    );
     let git = builtin.git.as_ref().unwrap();
     assert_eq!(git.push_policy, PushPolicy::Any);
     assert!(git.use_token);
@@ -159,51 +153,74 @@ fn git_section_defaults_to_new_branches_without_token_in_the_directory_repo() {
 
 #[test]
 fn a_tool_of_a_group_needs_the_section_of_that_group() {
-    let spec = atlassian_git_spec(json!({
-        "tools": ["jira_get_issue", "confluence_get_page", "git_list_branches"]
-    }))
-    .unwrap();
+    let spec = atlassian_git_spec(json!({ "tools": ["git_list_branches"] })).unwrap();
 
     assert_eq!(
         error_kinds(&spec),
-        [
-            (
-                "/builtin_tools/jira".to_owned(),
-                ValidationErrorKind::MissingBuiltinSection {
-                    group: "jira".into()
-                }
-            ),
-            (
-                "/builtin_tools/confluence".to_owned(),
-                ValidationErrorKind::MissingBuiltinSection {
-                    group: "confluence".into()
-                }
-            ),
-            (
-                "/builtin_tools/git".to_owned(),
-                ValidationErrorKind::MissingBuiltinSection {
-                    group: "git".into()
-                }
-            ),
-        ]
+        [(
+            "/builtin_tools/git".to_owned(),
+            ValidationErrorKind::MissingBuiltinSection {
+                group: "git".into()
+            }
+        )]
     );
+}
+
+#[test]
+fn jira_and_confluence_tools_are_refused_with_the_package_that_replaces_them() {
+    let spec =
+        atlassian_git_spec(json!({ "tools": ["jira_get_issue", "confluence_get_page"] })).unwrap();
+
+    let errors = spec.validate().unwrap_err();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert_eq!(errors[0].path, "/builtin_tools/tools/0");
+    let text = errors[0].to_string();
+    assert!(
+        text.contains("jira_get_issue")
+            && text.contains("ahornblatt-tool-packages")
+            && text.contains("atlassian"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_removed_jira_and_confluence_sections_name_the_package_that_replaces_them() {
+    for section in ["jira", "confluence"] {
+        let error = AgentSpec::from_json(
+            &json!({
+                "spec_version": 1, "name": "triage",
+                "model": { "provider": "ollama", "id": "m" },
+                "builtin_tools": { "tools": ["think"], section: { "base_url": "https://acme.atlassian.net" } },
+                "strategy": { "kind": "single_run" }
+            })
+            .to_string(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.starts_with(&format!("/builtin_tools/{section}: ")),
+            "{error}"
+        );
+        assert!(
+            error.contains("ahornblatt-tool-packages") && error.contains("atlassian"),
+            "{error}"
+        );
+    }
 }
 
 #[test]
 fn urls_must_be_https_without_user_info() {
     let spec = atlassian_git_spec(json!({
-        "tools": ["jira_get_issue", "git_checkout"],
-        "jira": { "base_url": "http://example.atlassian.net" },
+        "tools": ["git_checkout"],
         "git": { "repo_url": "https://user:secret@github.com/org/repo.git" }
     }))
     .unwrap();
 
     let errors = error_kinds(&spec);
-    assert_eq!(errors.len(), 2, "{errors:?}");
-    assert_eq!(errors[0].0, "/builtin_tools/jira/base_url");
-    assert_eq!(errors[1].0, "/builtin_tools/git/repo_url");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].0, "/builtin_tools/git/repo_url");
     assert!(
-        matches!(&errors[1].1, ValidationErrorKind::InvalidUrl { reason } if reason.contains("user info")),
+        matches!(&errors[0].1, ValidationErrorKind::InvalidUrl { reason } if reason.contains("user info")),
         "{errors:?}"
     );
     // The secret must not end up in the message.

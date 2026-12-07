@@ -9,11 +9,11 @@ fn main() -> ExitCode {
     match xtask::check::parse_args(&args) {
         Ok(Command::CheckArch) => check_arch(),
         Ok(Command::Check(Mode::Full)) => match xtask::arch::workspace_root() {
-            Ok(root) => exit_code(run(&full_plan(), &root)),
+            Ok(root) => guarded(&root, |root| run(&full_plan(), root)),
             Err(error) => fail(&error),
         },
         Ok(Command::Check(Mode::Affected { base })) => match xtask::check::affected(&base) {
-            Ok((root, plan)) => exit_code(run(&plan, &root)),
+            Ok((root, plan)) => guarded(&root, |root| run(&plan, root)),
             Err(error) => fail(&error),
         },
         Err(usage) => fail(&usage),
@@ -35,6 +35,14 @@ fn check_arch() -> ExitCode {
             }
         }
         Err(error) => fail(&error),
+    }
+}
+
+/// Runs the check only when every source file is tracked (fails before cargo starts).
+fn guarded(root: &std::path::Path, check: impl FnOnce(&std::path::Path) -> bool) -> ExitCode {
+    match xtask::check::require_tracked_sources(root) {
+        Ok(()) => exit_code(check(root)),
+        Err(message) => fail(&message),
     }
 }
 

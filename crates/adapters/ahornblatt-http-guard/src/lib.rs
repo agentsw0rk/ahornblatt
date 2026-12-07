@@ -3,6 +3,7 @@
 
 mod guard;
 mod hosts;
+mod identity;
 mod resolver;
 mod tool_http;
 
@@ -10,5 +11,6 @@ pub use guard::{
     Guard, GuardConfig, GuardError, GuardRequest, GuardResponse, HopHook, HopOutcome, PlainHttp,
 };
 pub use hosts::{host_matches, is_internal, listed};
+pub use identity::Identity;
 pub use resolver::{Resolver, SystemResolver};
 pub use tool_http::GuardedToolHttp;

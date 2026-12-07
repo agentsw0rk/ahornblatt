@@ -300,3 +300,41 @@ fn a_valid_grant_of_a_package_tool_is_accepted() {
     }]));
     assert_eq!(found, vec![]);
 }
+
+// ADR-0141: `config` of an entry.
+
+#[test]
+fn accepts_a_config_whose_urls_have_a_granted_host() {
+    let found = errors(json!([{ "oci": "ghcr.io/acme/jira:1.0",
+        "config": { "base_url": "https://acme.atlassian.net/", "page_size": 50, "name": "x" },
+        "network": { "jira_search": { "allowed_hosts": ["*.atlassian.net"] } } }]));
+    assert_eq!(found, vec![]);
+}
+
+#[test]
+fn rejects_a_config_url_without_a_granting_host_with_its_pointer() {
+    let found = errors(json!([{ "oci": "ghcr.io/acme/jira:1.0",
+        "config": { "sites": [{ "base_url": "https://evil.example" }] },
+        "network": { "jira_search": { "allowed_hosts": ["acme.atlassian.net"] } } }]));
+    assert_eq!(
+        found,
+        vec![(
+            "/tool_packages/0/config/sites/0/base_url".to_owned(),
+            ValidationErrorKind::ConfigUrlHostNotGranted {
+                host: "evil.example".into()
+            }
+        )]
+    );
+}
+
+#[test]
+fn rejects_a_config_that_is_not_an_object() {
+    let found = errors(json!([{ "oci": "ghcr.io/acme/jira:1.0", "config": ["a"] }]));
+    assert_eq!(
+        found,
+        vec![(
+            "/tool_packages/0/config".to_owned(),
+            ValidationErrorKind::ToolPackageConfigNotObject
+        )]
+    );
+}

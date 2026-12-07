@@ -668,7 +668,8 @@ impl PackageResolver {
                     )
                 })
             };
-            pack_sources(manifest, &mut read, &label, builder.as_ref())
+            let exists = |relative: &str| files.contains_key(relative);
+            pack_sources(manifest, &mut read, &exists, &label, builder.as_ref())
         })
         .await
         .map_err(|error| fail(error.to_string()))?
@@ -1099,6 +1100,16 @@ fn tool_network(
             declared.hosts.join(", ")
         )));
     }
+    if let Some(host) = grant
+        .auth
+        .keys()
+        .find(|host| !narrowed.grant.auth.contains_key(*host))
+    {
+        return Err(fail(format!(
+            "the `auth` of tool '{}' of `{reference}` names '{host}', which the package does not declare",
+            tool.name
+        )));
+    }
     let missing = declared.credentials_not_provided(&narrowed.grant);
     if !missing.is_empty() {
         return Err(fail(format!(
@@ -1122,6 +1133,37 @@ fn tool_network(
     Ok((Some(narrowed.grant), warnings))
 }
 
+/// The `config` of the entry checked against the package's schema (ADR-0141): errors name the
+/// pointer in the spec. `None` when the package declares no schema (an entry `config` is then an
+/// error: nothing would read it); else the entry's config or an empty object.
+fn package_config(
+    index: usize,
+    reference: &str,
+    entry: &ToolPackageSpec,
+    package: &Package,
+) -> Result<Option<serde_json::Value>, PackageFetchError> {
+    let at = format!("/tool_packages/{index}/config");
+    let Some(schema) = &package.manifest.config else {
+        return match &entry.config {
+            Some(_) => Err(PackageFetchError::InvalidPackage(format!(
+                "{at}: `{reference}` declares no `config` schema, so it takes no configuration"
+            ))),
+            None => Ok(None),
+        };
+    };
+    let config = entry
+        .config
+        .clone()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let errors = ahornblatt_tools::check_config(schema, &config);
+    if let Some((pointer, reason)) = errors.first() {
+        return Err(PackageFetchError::InvalidPackage(format!(
+            "{at}{pointer}: {reason} (`{reference}`)"
+        )));
+    }
+    Ok(Some(config))
+}
+
 /// Selects and renames the tools of every package entry and checks the names.
 fn tools_of(
     spec: &AgentSpec,
@@ -1135,12 +1177,13 @@ fn tools_of(
         .map(str::to_owned)
         .collect();
     let mut resolved = Vec::new();
-    for entry in &spec.tool_packages {
+    for (entry_index, entry) in spec.tool_packages.iter().enumerate() {
         let Some(reference) = entry_key(entry) else {
             continue;
         };
         let reference = reference.as_str();
         let package = &packages[reference];
+        let config = package_config(entry_index, reference, entry, package)?;
         let has = |name: &str| package.manifest.tools.iter().any(|tool| tool.name == name);
         for name in entry
             .tools
@@ -1186,6 +1229,7 @@ fn tools_of(
                 limits: tool.limits,
                 network,
                 warnings,
+                config: config.clone(),
             });
         }
     }

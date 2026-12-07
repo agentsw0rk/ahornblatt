@@ -128,7 +128,7 @@ async fn a_package_tool_with_network_is_locked_loaded_with_a_grant_and_calls_a_s
     );
 
     let env = MapEnv::new([("ITEMS_TOKEN", "tok-123")]);
-    let runtime = runtime_for(&granted, &tools, &env).unwrap();
+    let runtime = runtime_for(&granted, &tools, &env).await.unwrap();
     let tool = runtime
         .instantiate_limited(
             &tools[0].artifact,
@@ -168,5 +168,151 @@ async fn a_package_tool_with_network_is_locked_loaded_with_a_grant_and_calls_a_s
     assert!(
         refused.contains("grants none") && refused.contains("127.0.0.1"),
         "{refused}"
+    );
+}
+
+// --- workload identity of a package tool's host (ADR-0141) ---
+
+const SERVER_ID: &str = "spiffe://agentswork.de/ns/git/sa/git";
+const CLIENT_ID: &str = "spiffe://agentswork.de/ns/reviewer/sa/reviewer";
+
+/// A tool that sends its own `Authorization` header, which the host has to replace.
+const AUTH_CODE: &str = r#"
+    let url = args["url"].as_str().ok_or("url is missing")?;
+    let response = HttpRequest::get(url).header("Authorization", "Bearer from-the-module").send()?;
+    Ok(format!("{} {}", response.status, response.body))"#;
+
+/// An https server whose certificate is the SVID of `SERVER_ID`; it records every request.
+async fn svid_server(
+    ca: &ahornblatt_spiffe::testing::TestCa,
+) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use ahornblatt_spiffe::TlsIdentity;
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let identity = ahornblatt_spiffe::testing::FakeIdentity::with_ca(ca, SERVER_ID);
+    let config = identity.server_tls(&["agentswork.de".to_owned()]).unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&seen);
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (acceptor, record) = (acceptor.clone(), Arc::clone(&record));
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(stream).await else {
+                    return;
+                };
+                let mut buffer = vec![0; 8192];
+                let Ok(read) = tls.read(&mut buffer).await else {
+                    return;
+                };
+                record
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buffer[..read]).into_owned());
+                let _ = tls
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello",
+                    )
+                    .await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "slow: builds tool code for WASM with cargo"]
+async fn a_package_tool_reaches_a_grant_host_with_the_agents_svid_instead_of_its_own_authorization()
+{
+    let dir = TestDir::new("package-network-auth");
+    let registry = TestRegistry::start().await;
+    let config = RegistryConfig::from_env(&MapEnv::default());
+    let folder = dir.join("items-pkg");
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("src/items.rs"), AUTH_CODE).unwrap();
+    std::fs::write(
+        folder.join("ahornblatt-tools.json"),
+        json!({
+            "name": "items-pkg", "version": "1.0.0",
+            "tools": [{
+                "name": "items", "description": "Reads items from a server",
+                "args": { "type": "object", "properties": { "url": { "type": "string" } } },
+                "network": { "hosts": ["127.0.0.1"] }
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let packed = tokio::task::spawn_blocking(move || pack_folder(&folder, &builder()))
+        .await
+        .unwrap()
+        .unwrap();
+    let reference = format!("{}/test/items:1.0", registry.host());
+    push_package_with(&reference, &packed, &config)
+        .await
+        .unwrap();
+
+    let ca = ahornblatt_spiffe::testing::TestCa::new("agentswork.de");
+    let (port, seen) = svid_server(&ca).await;
+    let api = ahornblatt_spiffe::testing::FakeWorkloadApi::start_with_ca(
+        &dir.join("workload.sock"),
+        CLIENT_ID,
+        0,
+        &ca,
+    );
+    let granted = spec(
+        &reference,
+        json!({ "items": {
+            "allowed_hosts": ["127.0.0.1"],
+            "auth": { "127.0.0.1": { "spiffe": { "mode": "jwt", "audience": "git", "id": SERVER_ID } } }
+        } }),
+    );
+    let tools = resolve_tools_with(
+        &dir.join("spec.json"),
+        &granted,
+        &dir.join("cache"),
+        false,
+        &config,
+        &ToolBuilder::new(dir.join("cache")),
+    )
+    .await
+    .unwrap();
+    let env = MapEnv::new([("SPIFFE_ENDPOINT_SOCKET", api.endpoint().as_str())]);
+    let runtime = runtime_for(&granted, &tools, &env).await.unwrap();
+    let tool = runtime
+        .instantiate_limited(
+            &tools[0].artifact,
+            ToolDescriptor {
+                name: "items".into(),
+                description: "t".into(),
+                parameters: json!({ "type": "object" }),
+            },
+            &tools[0].limits,
+        )
+        .unwrap();
+
+    let answer = tool
+        .call_json(json!({ "url": format!("https://127.0.0.1:{port}/items") }))
+        .await
+        .unwrap();
+
+    assert_eq!(answer, "200 hello");
+    let request = seen.lock().unwrap()[0].clone();
+    assert!(!request.contains("from-the-module"), "{request}");
+    let token = request
+        .lines()
+        .find(|line| line.to_lowercase().starts_with("authorization:"))
+        .and_then(|line| line.split_once("Bearer "))
+        .map(|(_, token)| token.trim().to_owned())
+        .unwrap_or_else(|| panic!("no bearer token in {request}"));
+    assert_eq!(
+        ahornblatt_spiffe::testing::validate_test_token(&token, "git")
+            .unwrap()
+            .to_string(),
+        CLIENT_ID
     );
 }

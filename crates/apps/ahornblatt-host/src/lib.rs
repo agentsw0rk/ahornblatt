@@ -2,7 +2,7 @@
 //! tool provisioning, memory, knowledge, packages, MCP, telemetry). The facade `ahornblatt` re-exports
 //! every module under the same path (ADR-0108, stage 4a).
 //! Cargo features: `ollama`, `openai`, `anthropic`, `gemini`, `bedrock`, `sandbox`, `packages` (implies
-//! `sandbox`), `mcp`, `builtin`, `git`, `fetch`, `atlassian`, `sql`, `pgvector`, `otel`, `a2a`, `systemone`;
+//! `sandbox`), `mcp`, `builtin`, `git`, `fetch`, `sql`, `pgvector`, `otel`, `a2a`, `systemone`;
 //! `loader` needs `mcp`, `builtin`, `sandbox` and `a2a` (tool packages in it need `packages`).
 
 #[cfg(all(

@@ -4,8 +4,8 @@
 
 use ahornblatt_spec_model::NetworkGrantSpec;
 
-use super::builtin_tools::{is_header_name, is_invalid_host};
-use super::sections::is_env_name;
+use super::builtin_tools::{is_header_name, is_invalid_host, patterns_overlap};
+use super::sections::{check_spiffe, is_env_name};
 use super::{Rules, ValidationError, ValidationErrorKind, escape_pointer_token};
 
 /// The HTTP methods a grant can allow.
@@ -25,6 +25,12 @@ impl Rules<'_> {
     pub(super) fn check_self_tools_grant(&self, errors: &mut Vec<ValidationError>) {
         if let Some(grant) = self.self_tools.as_ref().and_then(|s| s.network.as_ref()) {
             check_grant("/self_tools/network", grant, errors);
+            if !grant.auth.is_empty() {
+                errors.push(ValidationError {
+                    path: "/self_tools/network/auth".into(),
+                    kind: ValidationErrorKind::SelfToolsGrantAuth,
+                });
+            }
         }
     }
 }
@@ -74,8 +80,60 @@ fn placeholder_problem(value: &str) -> Option<String> {
     None
 }
 
+/// `auth` per host of a grant (ADR-0141): the same rules as `builtin_tools.fetch.auth`, and it
+/// excludes an `Authorization` header and plain `http://` for the same host.
+fn check_grant_auth(base: &str, grant: &NetworkGrantSpec, errors: &mut Vec<ValidationError>) {
+    let mut push = |path: String, kind| errors.push(ValidationError { path, kind });
+    let mut specs = Vec::new();
+    for (host, auth) in &grant.auth {
+        let key = escape_pointer_token(host);
+        let path = format!("{base}/auth/{key}");
+        if !grant
+            .allowed_hosts
+            .iter()
+            .any(|entry| entry.trim().eq_ignore_ascii_case(host.trim()))
+        {
+            push(
+                path.clone(),
+                ValidationErrorKind::AuthHostNotAllowed { host: host.clone() },
+            );
+        }
+        for (name, _) in grant
+            .headers
+            .iter()
+            .filter(|(pattern, _)| patterns_overlap(pattern, host))
+            .flat_map(|(_, headers)| headers)
+        {
+            if name.eq_ignore_ascii_case("authorization") {
+                push(
+                    format!(
+                        "{base}/headers/{}/{}",
+                        escape_pointer_token(host),
+                        escape_pointer_token(name)
+                    ),
+                    ValidationErrorKind::AuthorizationHeaderWithAuth { host: host.clone() },
+                );
+            }
+        }
+        if grant.insecure_http.iter().any(|entry| {
+            let entry_host = entry.rsplit_once(':').map_or(entry.as_str(), |(h, _)| h);
+            patterns_overlap(host, entry_host)
+        }) {
+            push(
+                path.clone(),
+                ValidationErrorKind::AuthWithInsecureHttp { host: host.clone() },
+            );
+        }
+        specs.push((path, &auth.spiffe));
+    }
+    for (path, spiffe) in specs {
+        check_spiffe(&path, spiffe, errors);
+    }
+}
+
 /// Checks one grant; `base` is its JSON pointer.
 pub(super) fn check_grant(base: &str, grant: &NetworkGrantSpec, errors: &mut Vec<ValidationError>) {
+    check_grant_auth(base, grant, errors);
     let mut push = |path: String, kind| errors.push(ValidationError { path, kind });
     if grant.allowed_hosts.is_empty() {
         push(

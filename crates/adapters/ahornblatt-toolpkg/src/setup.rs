@@ -143,40 +143,50 @@ pub struct Builds(pub ToolBuilder);
 
 impl ModuleBuilder for Builds {
     fn build_diagnosed(&self, tool: &ToolSpec) -> Result<Vec<u8>, Vec<crate::ToolDiagnostic>> {
+        self.build_diagnosed_shared(tool, None)
+    }
+
+    fn build_diagnosed_shared(
+        &self,
+        tool: &ToolSpec,
+        shared: Option<&str>,
+    ) -> Result<Vec<u8>, Vec<crate::ToolDiagnostic>> {
         use ahornblatt_toolbuild::BuildError;
-        self.0
-            .build(tool)
-            .map(|artifact| artifact.bytes)
-            .map_err(|error| match error {
-                BuildError::Compile {
-                    diagnostics,
-                    output,
-                    ..
-                } => {
-                    let mut found: Vec<_> = diagnostics
-                        .into_iter()
-                        .filter(|d| d.level == "error")
-                        .map(|d| crate::ToolDiagnostic {
-                            message: d.message,
-                            line: d.line,
-                            column: d.column,
-                        })
-                        .collect();
-                    if found.is_empty() {
-                        found.push(crate::ToolDiagnostic {
-                            message: output.trim().to_owned(),
-                            line: None,
-                            column: None,
-                        });
-                    }
-                    found
+        match shared {
+            Some(shared) => self.0.build_with_shared(tool, shared),
+            None => self.0.build(tool),
+        }
+        .map(|artifact| artifact.bytes)
+        .map_err(|error| match error {
+            BuildError::Compile {
+                diagnostics,
+                output,
+                ..
+            } => {
+                let mut found: Vec<_> = diagnostics
+                    .into_iter()
+                    .filter(|d| d.level == "error")
+                    .map(|d| crate::ToolDiagnostic {
+                        message: d.message,
+                        line: d.line,
+                        column: d.column,
+                    })
+                    .collect();
+                if found.is_empty() {
+                    found.push(crate::ToolDiagnostic {
+                        message: output.trim().to_owned(),
+                        line: None,
+                        column: None,
+                    });
                 }
-                other => vec![crate::ToolDiagnostic {
-                    message: other.to_string(),
-                    line: None,
-                    column: None,
-                }],
-            })
+                found
+            }
+            other => vec![crate::ToolDiagnostic {
+                message: other.to_string(),
+                line: None,
+                column: None,
+            }],
+        })
     }
 
     fn prepare(&self) -> Result<(), String> {
@@ -184,10 +194,16 @@ impl ModuleBuilder for Builds {
     }
 
     fn build(&self, tool: &ToolSpec) -> Result<Vec<u8>, String> {
-        self.0
-            .build(tool)
-            .map(|artifact| artifact.bytes)
-            .map_err(|error| error.to_string())
+        self.build_shared(tool, None)
+    }
+
+    fn build_shared(&self, tool: &ToolSpec, shared: Option<&str>) -> Result<Vec<u8>, String> {
+        match shared {
+            Some(shared) => self.0.build_with_shared(tool, shared),
+            None => self.0.build(tool),
+        }
+        .map(|artifact| artifact.bytes)
+        .map_err(|error| error.to_string())
     }
 }
 
@@ -381,6 +397,7 @@ pub fn pack_folder_with(
     let packed = pack_sources(
         manifest,
         &mut read,
+        &|relative| file(relative).is_file(),
         &|relative| file(relative).display().to_string(),
         builder,
     )?;
@@ -404,6 +421,7 @@ pub fn pack_folder_built_at(
     let packed = pack_sources(
         manifest,
         &mut read,
+        &|relative| file(relative).is_file(),
         &|relative| file(relative).display().to_string(),
         &Builds(builder.clone()),
     )?;

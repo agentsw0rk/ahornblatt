@@ -287,6 +287,7 @@ impl AgentLoader {
                         &resolution.package_tools,
                         &*self.env,
                     )
+                    .await
                     .map_err(|error| fail(&error))?;
                     Some(Arc::new(sandbox))
                 };

@@ -145,7 +145,12 @@ pub fn generate_crate_with(
         .filter(|tool| !tool.limits.is_empty())
         .map(|tool| (tool.name.clone(), tool.limits))
         .collect();
-    let lib = generate_lib_limited(spec, &limits)?;
+    let configs: BTreeMap<String, serde_json::Value> = options
+        .package_tools
+        .iter()
+        .filter_map(|tool| Some((tool.name.clone(), tool.config.clone()?)))
+        .collect();
+    let lib = generate_lib_configured(spec, &limits, &configs)?;
     let mut files = BTreeMap::new();
     files.insert(
         PathBuf::from("Cargo.toml"),
@@ -449,6 +454,16 @@ pub fn generate_lib_limited(
     spec: &AgentSpec,
     limits: &BTreeMap<String, ahornblatt_tools::ToolLimits>,
 ) -> Result<String, GeneratorError> {
+    generate_lib_configured(spec, limits, &BTreeMap::new())
+}
+
+/// Like [`generate_lib_limited`]; the tools named in `configs` (package tools whose package
+/// declares a config schema, ADR-0141) are wrapped in `ConfiguredTool` with that config.
+pub fn generate_lib_configured(
+    spec: &AgentSpec,
+    limits: &BTreeMap<String, ahornblatt_tools::ToolLimits>,
+    configs: &BTreeMap<String, serde_json::Value>,
+) -> Result<String, GeneratorError> {
     spec.validate().map_err(GeneratorError::Invalid)?;
     // Tools directory at runtime (ADR-0074) only in the interpreter.
     if spec.tools_dir.is_some() {
@@ -631,7 +646,7 @@ pub fn generate_lib_limited(
             scope.import("ahornblatt_tools", "ToolDescriptor");
             scope.import("ahornblatt_tools", "ToolRuntime");
         }
-        scope.push_fn(tools_fn(spec, has_external, limits));
+        scope.push_fn(tools_fn(spec, has_external, limits, configs));
         if has_grants(spec) {
             scope.push_fn(tools_wrapper_fn(has_external));
         }
@@ -849,7 +864,7 @@ fn builtin_features(spec: &AgentSpec) -> Vec<&'static str> {
 }
 
 /// The facade features in the order they are written into the generated `Cargo.toml`.
-const FEATURE_ORDER: &[&str] = &["git", "fetch", "command", "atlassian"];
+const FEATURE_ORDER: &[&str] = &["git", "fetch", "command"];
 
 /// The facade feature that a group of built-in tools needs; `None` for the groups that every
 /// build has. The table of groups lives in the domain, features do not (ADR-0016, ADR-0117).
@@ -859,7 +874,6 @@ fn group_feature(group: ahornblatt_spec::BuiltinGroup) -> Option<&'static str> {
         G::Git => Some("git"),
         G::Fetch => Some("fetch"),
         G::Command => Some("command"),
-        G::Jira | G::Confluence => Some("atlassian"),
         G::User | G::Think | G::Todo | G::Kv | G::File => None,
     }
 }
@@ -997,6 +1011,7 @@ fn tools_fn(
     spec: &AgentSpec,
     external: bool,
     limits: &BTreeMap<String, ahornblatt_tools::ToolLimits>,
+    configs: &BTreeMap<String, serde_json::Value>,
 ) -> ahornblatt_codegen::Function {
     let grants = has_grants(spec);
     let mut function = ahornblatt_codegen::Function::new(if grants { "tools_in" } else { "tools" });
@@ -1033,16 +1048,23 @@ fn tools_fn(
             ),
             None => ("instantiate", String::new()),
         };
-        function.line(format!(
-            ".shared(runtime.{method}(\
+        let instance = format!(
+            "runtime.{method}(\
              &ToolArtifact {{ name: {name:?}.into(), bytes: include_bytes!(\"../{path}\").to_vec(), hash: String::new() }}, \
              ToolDescriptor {{ name: {name:?}.into(), description: {description:?}.into(), \
-             parameters: serde_json::from_str({parameters:?})? }}{limits})?)",
+             parameters: serde_json::from_str({parameters:?})? }}{limits})?",
             name = tool.name,
             path = tool_artifact_path(&tool.name).display(),
             description = tool.description,
             parameters = tool.args.to_string(),
-        ));
+        );
+        function.line(match configs.get(&tool.name) {
+            Some(config) => format!(
+                ".shared(ahornblatt_tools::ConfiguredTool::wrap({instance}, serde_json::from_str({:?})?))",
+                config.to_string()
+            ),
+            None => format!(".shared({instance})"),
+        });
     }
     if external {
         function
@@ -1523,8 +1545,6 @@ mod tests {
             [
                 BuiltinGroup::Fetch,
                 BuiltinGroup::Command,
-                BuiltinGroup::Jira,
-                BuiltinGroup::Confluence,
                 BuiltinGroup::Git
             ]
         );

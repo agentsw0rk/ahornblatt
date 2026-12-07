@@ -12,6 +12,9 @@ use ahornblatt_agent_deploy::rollout::{self, pod_info, rolled_out};
 use ahornblatt_k8s::{Cluster, Kind, kinds};
 use serde_json::Value;
 
+/// The annotation of a Deployment the studio scaled to zero on purpose (ADR-0140 pause).
+pub const PAUSED_ANNOTATION: &str = "ahornblatt.io/paused";
+
 use crate::agent::{AGENT_LABEL, MANAGED_BY, MANAGER};
 use crate::callers::{CALLERS_KEY, CALLERS_MAP, marks_of, namespace_of_id, parse_callers};
 
@@ -60,6 +63,8 @@ pub struct ContainerRow {
 /// The Deployment of an agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeploymentRow {
+    /// The Deployment carries the annotation [`PAUSED_ANNOTATION`] (the studio paused the agent, ADR-0140).
+    pub paused: bool,
     pub image: String,
     /// `sha256:…` – from the image reference, else from the image ID a pod reports.
     pub digest: Option<String>,
@@ -226,6 +231,7 @@ fn deployment_row(deployment: &Value, pods: &[Value]) -> DeploymentRow {
         })
         .and_then(|condition| text(&condition["message"]));
     DeploymentRow {
+        paused: deployment["metadata"]["annotations"][PAUSED_ANNOTATION].is_string(),
         image,
         digest,
         wanted: deployment["spec"]["replicas"].as_u64().unwrap_or(1),

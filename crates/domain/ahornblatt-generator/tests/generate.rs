@@ -316,16 +316,14 @@ fn generates_a_cost_limit_into_the_limits_of_the_run() {
     assert!(source.contains("provisioned.prices()"), "{source}");
 }
 
-/// ADR-0104: Jira, Confluence and git tools are external tools like the other built-in ones;
+/// ADR-0104: git tools are external tools like the other built-in ones;
 /// the facade provides them (feature `builtin`), the credentials are checked before the run.
 #[test]
-fn generates_jira_confluence_and_git_tools_as_external_tools() {
+fn generates_git_tools_as_external_tools() {
     let mut spec = example("echo.json");
     spec.builtin_tools = Some(
         serde_json::from_value(serde_json::json!({
-            "tools": ["jira_get_issue", "confluence_get_page", "git_checkout"],
-            "jira": { "base_url": "https://example.atlassian.net" },
-            "confluence": { "base_url": "https://example.atlassian.net" },
+            "tools": ["git_checkout"],
             "git": { "repo_url": "https://github.com/org/repo.git" }
         }))
         .unwrap(),
@@ -339,13 +337,11 @@ fn generates_jira_confluence_and_git_tools_as_external_tools() {
     )
     .unwrap();
 
-    for tool in ["jira_get_issue", "confluence_get_page", "git_checkout"] {
-        assert!(source.contains(&format!("\"{tool}\",")), "{tool}: {source}");
-    }
+    assert!(source.contains("\"git_checkout\""), "{source}");
     assert!(source.contains("provisioned.tools_for("), "{source}");
     let manifest = &krate.files[std::path::Path::new("Cargo.toml")];
     // The groups come with their own facade features (ADR-0108); fetch is not used here.
-    for feature in ["\"builtin\"", "\"git\"", "\"atlassian\""] {
+    for feature in ["\"builtin\"", "\"git\""] {
         assert!(manifest.contains(feature), "{feature}: {manifest}");
     }
     assert!(!manifest.contains("\"fetch\""), "{manifest}");
@@ -405,10 +401,7 @@ fn generates_the_fetch_tool_with_the_facade_feature_fetch() {
 
     let manifest = &krate.files[std::path::Path::new("Cargo.toml")];
     assert!(manifest.contains("\"fetch\""), "{manifest}");
-    assert!(
-        !manifest.contains("\"git\"") && !manifest.contains("\"atlassian\""),
-        "{manifest}"
-    );
+    assert!(!manifest.contains("\"git\""), "{manifest}");
 }
 
 #[test]
@@ -514,6 +507,18 @@ fn the_dockerfile_takes_cargo_log_as_a_build_argument_and_passes_it_to_cargo_onl
 }
 
 #[test]
+fn the_dockerfile_resets_the_directory_mtimes_of_the_vendor_tree_before_cargo_runs() {
+    let files = dockerfile_files(&example("echo.json"));
+    let dockerfile = &files[&PathBuf::from("Dockerfile")];
+
+    let reset = dockerfile
+        .find("find /opt/ahornblatt/vendor -type d -exec touch -c -d @0 {} +")
+        .expect("directory mtime reset");
+    let build = dockerfile.find("cargo build --release").unwrap();
+    assert!(reset < build, "{dockerfile}");
+}
+
+#[test]
 fn the_dockerfile_refuses_a_builder_of_another_version_in_its_first_step() {
     let files = dockerfile_files(&example("echo.json"));
     let dockerfile = &files[&PathBuf::from("Dockerfile")];
@@ -595,6 +600,7 @@ fn packaged() -> (AgentSpec, ahornblatt_tools::ResolvedTool) {
         limits: Default::default(),
         network: None,
         warnings: Vec::new(),
+        config: None,
     };
     (spec, tool)
 }
@@ -1237,6 +1243,7 @@ fn with_grant(spec: &mut AgentSpec) {
         allowed_hosts: vec!["api.example".into()],
         methods: Vec::new(),
         headers: Default::default(),
+        auth: Default::default(),
         insecure_http: Vec::new(),
         max_response_bytes: None,
         request_timeout_ms: None,
@@ -1283,4 +1290,25 @@ fn a_spec_without_a_network_grant_is_generated_as_before() {
         "{lib}"
     );
     assert!(!generated.files[&PathBuf::from("Cargo.toml")].contains("tool-network"));
+}
+
+#[test]
+fn package_tools_with_a_config_are_wrapped_with_it_in_the_generated_crate() {
+    let (spec, mut tool) = packaged();
+    tool.config = Some(serde_json::json!({ "base_url": "https://x" }));
+
+    let generated = ahornblatt_generator::generate_crate_with(
+        &spec,
+        &AhornblattDependency::Path("/opt/ahornblatt/crates".into()),
+        &[],
+        &ahornblatt_generator::GenerateOptions {
+            package_tools: vec![tool],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let lib = &generated.files[std::path::Path::new("src/lib.rs")];
+    assert!(lib.contains("ConfiguredTool::wrap"), "{lib}");
+    assert!(lib.contains("base_url"), "{lib}");
 }

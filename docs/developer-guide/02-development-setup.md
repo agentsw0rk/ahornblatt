@@ -119,7 +119,7 @@ cargo xtask check --affected --base main   # changed since main (plus working tr
 them to packages, adds every package that depends on a changed one and prints the selection with
 the reason. Changes to `Cargo.toml`, `Cargo.lock`, `.cargo/`, `xtask/` or `rust-toolchain*` select
 the whole workspace; the examples of the guides select `ahornblatt-host`; other documents run only the
-format check. It stops at the first failing step and prints that step's output.
+format check. It stops at the first failing step and prints that step's output. Both modes first fail, before cargo starts, when untracked files that are not ignored lie under `crates/`, `xtask/`, `studio/web/`, `examples/`, `scripts/` or `docs/user-guide/examples/`: the check builds the working tree, so a file you forgot to `git add` would pass here and break a clean clone. `git add` it with the change that uses it, or delete it or add it to `.gitignore`.
 
 The rule (section 2.3): `--affected` before every commit, `--full` in CI on tags and by hand. On
 a warm build a change in a leaf crate takes seconds, one in `ahornblatt-prompt` (below almost

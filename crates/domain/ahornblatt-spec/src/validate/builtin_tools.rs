@@ -20,9 +20,14 @@ impl Rules<'_> {
         };
         for (index, name) in builtin.tools.iter().enumerate() {
             if !is_known_builtin(name) {
+                let removed = name.starts_with("jira_") || name.starts_with("confluence_");
                 errors.push(ValidationError {
                     path: format!("/builtin_tools/tools/{index}"),
-                    kind: ValidationErrorKind::UnknownTool { name: name.clone() },
+                    kind: if removed {
+                        ValidationErrorKind::RemovedBuiltinTool { name: name.clone() }
+                    } else {
+                        ValidationErrorKind::UnknownTool { name: name.clone() }
+                    },
                 });
             }
         }
@@ -42,7 +47,7 @@ impl Rules<'_> {
     }
 }
 
-/// Sections of the Jira, Confluence and git tools (ADR-0104).
+/// Sections of the git, fetch and command tools (ADR-0104).
 pub(super) fn check_atlassian_git(
     builtin: &crate::BuiltinToolsSpec,
     errors: &mut Vec<ValidationError>,
@@ -62,14 +67,6 @@ pub(super) fn check_atlassian_git(
                 ValidationErrorKind::MissingBuiltinSection {
                     group: section.to_owned(),
                 },
-            );
-        }
-    }
-    for (group, section) in [("jira", &builtin.jira), ("confluence", &builtin.confluence)] {
-        if let Some(reason) = section.as_ref().and_then(|s| url_problem(&s.base_url)) {
-            push(
-                &format!("/builtin_tools/{group}/base_url"),
-                ValidationErrorKind::InvalidUrl { reason },
             );
         }
     }
@@ -120,7 +117,7 @@ pub(super) fn is_invalid_host(host: &str) -> bool {
 }
 
 /// Whether two host patterns (exact or `*.domain`) can match the same host.
-fn patterns_overlap(a: &str, b: &str) -> bool {
+pub(super) fn patterns_overlap(a: &str, b: &str) -> bool {
     let (a, b) = (a.trim().to_ascii_lowercase(), b.trim().to_ascii_lowercase());
     match (a.strip_prefix("*."), b.strip_prefix("*.")) {
         (None, None) => a == b,

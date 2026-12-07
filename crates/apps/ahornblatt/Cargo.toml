@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-default = ["macros", "ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "atlassian", "sql", "pgvector", "otel", "a2a", "systemone", "service", "packages", "credentials", "tool-network"]
+default = ["macros", "ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "sql", "pgvector", "otel", "a2a", "systemone", "service", "packages", "credentials", "tool-network"]
 ollama = ["dep:ahornblatt-ollama", "ahornblatt-host/ollama", "ahornblatt-server/ollama"]
 openai = ["dep:ahornblatt-openai", "ahornblatt-host/openai"]
 anthropic = ["dep:ahornblatt-anthropic", "ahornblatt-host/anthropic"]
@@ -21,7 +21,6 @@ builtin = ["ahornblatt-host/builtin"]
 git = ["ahornblatt-host/git"]
 fetch = ["ahornblatt-host/fetch"]
 command = ["ahornblatt-host/command"]
-atlassian = ["ahornblatt-host/atlassian"]
 sql = ["ahornblatt-host/sql", "ahornblatt-server/sql"]
 pgvector = ["ahornblatt-host/pgvector"]
 a2a = ["ahornblatt-host/a2a"]

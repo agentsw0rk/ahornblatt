@@ -2824,10 +2824,9 @@ async fn run_asks_the_system_one_service_for_decisions() {
     assert_eq!(stdout(&with), "Great product, thanks!\n");
 }
 
-/// ADR-0104: Jira tools need the Atlassian credentials and git tools with `use_token` need
-/// `GIT_TOKEN`; without them the run fails before it starts, naming the variable.
+/// ADR-0104: git tools with `use_token` need `GIT_TOKEN`; without it the run fails before it starts, naming the variable.
 #[test]
-fn run_fails_before_the_run_without_credentials_for_jira_and_git_tools() {
+fn run_fails_before_the_run_without_credentials_for_git_tools() {
     let tmp = TestDir::new("cli");
     let dir = tmp.join("atlassian-git");
     let _ = std::fs::remove_dir_all(&dir);
@@ -2846,19 +2845,10 @@ fn run_fails_before_the_run_without_credentials_for_jira_and_git_tools() {
         Command::new(env!("CARGO_BIN_EXE_ahornblatt"))
             .args(["spec", "run", file.to_str().unwrap(), "hello"])
             .current_dir(workspace())
-            .env_remove("ATLASSIAN_EMAIL")
-            .env_remove("ATLASSIAN_API_TOKEN")
             .env_remove("GIT_TOKEN")
             .output()
             .unwrap()
     };
-    let jira = write(
-        "jira.json",
-        serde_json::json!({
-            "tools": ["jira_get_issue"],
-            "jira": { "base_url": "https://example.atlassian.net" }
-        }),
-    );
     let git = write(
         "git.json",
         serde_json::json!({
@@ -2867,14 +2857,8 @@ fn run_fails_before_the_run_without_credentials_for_jira_and_git_tools() {
         }),
     );
 
-    let jira = run(&jira);
     let git = run(&git);
 
-    assert_eq!(jira.status.code(), Some(1), "{jira:?}");
-    assert!(
-        String::from_utf8_lossy(&jira.stderr).contains("ATLASSIAN_EMAIL"),
-        "{jira:?}"
-    );
     assert_eq!(git.status.code(), Some(1), "{git:?}");
     assert!(
         String::from_utf8_lossy(&git.stderr).contains("GIT_TOKEN"),

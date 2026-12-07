@@ -122,3 +122,69 @@ fn builds_a_git_package_locks_it_and_then_works_offline() {
     assert_eq!(again[0].artifact.hash, tools[0].artifact.hash);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// The package `atlassian` of `ahornblatt-tool-packages` (ADR-0141 stage 2), copied into
+/// `tests/fixtures/atlassian-package`, served by a local git server: the entry that replaces the
+/// built-in Jira and Confluence tools builds offline and offers the selected tools of the entry.
+#[test]
+#[ignore = "slow: builds tool code for WASM with cargo"]
+fn the_atlassian_package_builds_from_a_local_git_repository_into_the_selected_tools() {
+    let root = temp("atlassian");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/atlassian-package");
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    files.insert(
+        "atlassian/ahornblatt-tools.json".into(),
+        std::fs::read(source.join("ahornblatt-tools.json")).unwrap(),
+    );
+    for entry in std::fs::read_dir(source.join("src")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        files.insert(
+            format!("atlassian/src/{name}"),
+            std::fs::read(&path).unwrap(),
+        );
+    }
+    let repository = root.join("repo.git");
+    let commit = commit_files(&repository, "main", "one", &files).to_string();
+    let (server, port) = runtime.block_on(async {
+        let server = TestGitServer::start(&repository, None).await;
+        let port = server.port();
+        (server, port)
+    });
+    let spec = AgentSpec::from_json(
+        &json!({
+            "spec_version": 1, "name": "agent",
+            "model": { "provider": "ollama", "id": "m" },
+            "strategy": { "kind": "single_run" },
+            "tool_packages": [{
+                "git": format!("http://127.0.0.1:{port}/r.git"),
+                "path": "atlassian", "rev": &commit[..7],
+                "tools": ["jira_get_issue", "confluence_get_page"],
+                "config": { "base_url": "https://acme.atlassian.net" },
+                "network": {
+                    "jira_get_issue": { "allowed_hosts": ["acme.atlassian.net"], "methods": ["GET"], "headers": { "acme.atlassian.net": { "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}" } } },
+                    "confluence_get_page": { "allowed_hosts": ["acme.atlassian.net"], "methods": ["GET"], "headers": { "acme.atlassian.net": { "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}" } } }
+                }
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let tools = runtime
+        .block_on(resolve_tools_with(
+            &root.join("spec.json"),
+            &spec,
+            &root.join("cache"),
+            false,
+            &RegistryConfig::from_env(&MapEnv::default()),
+            &ToolBuilder::new(root.join("cache")),
+        ))
+        .unwrap();
+    let mut names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["confluence_get_page", "jira_get_issue"]);
+    assert!(tools[0].artifact.bytes.starts_with(b"\0asm"));
+    runtime.block_on(server.stop());
+    std::fs::remove_dir_all(&root).unwrap();
+}

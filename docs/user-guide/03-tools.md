@@ -422,6 +422,23 @@ ahornblatt fetches that commit (shallow when the server allows it), reads `ahorn
 the Rust toolchain is needed the first time (see [the build options](reference-cli.md)). Prebuilt
 `.wasm` files in the folder are ignored.
 
+**Configuration.** A package that needs settings (an API's base URL, a page size) declares a JSON
+schema under `"config"` in `ahornblatt-tools.json` and a spec fills it in the entry's `config`
+([reference](reference-spec.md#tool_packages)). When the package is resolved the config is checked
+against the schema (the supported keywords are `type`, `enum`, `required`, `properties`,
+`additionalProperties` and `items`; others are ignored) and a violation is an error with the
+pointer `/tool_packages/<i>/config/…`; a package without a schema takes no config, one with a schema
+checks the empty config too (a missing required setting is an error). The schema is part of the
+manifest, so the package signature covers it. Config holds no secrets. In the tool code, `config()` returns the config as a JSON value (`null` when the call carries none); the model never sees it. The host sends `{"args": …, "config": …}` to the module and the glue unwraps exactly that two-key object, so a tool of such a package must not take top-level arguments named only `args` and `config`.
+
+**Shared code.** An optional `src/shared.rs` holds items (functions, structs, constants) that every
+tool of the package can use, for example an API client's helpers. It is compiled into every tool
+together with the tool's body, passes the same source checks (no `mod`, `include!`, `extern`,
+`unsafe`, attributes), is part of the sources the signature and the lockfile's module hashes cover,
+and `ahornblatt-tools validate` checks it. A tool cannot be called `shared`. Packages with a
+`shared.rs` need an ahornblatt that knows it; every tool is rebuilt once when the guest template
+changes.
+
 The lockfile records the commit and the hash of every module under a key that is the entry as
 written: `git+<url>[//<path>]@<rev>`, `…@tag:<tag>` or `…@branch:<branch>`, for example
 `git+https://github.com/example/ahornblatt-tools.git//text-and-math@tag:v1.0.0`. A locked entry is
@@ -690,6 +707,7 @@ before ([`examples/03-network-tool.json`](examples/03-network-tool.json)):
 | `methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`; default all |
 | `headers` | Per allowed host: header name → value. `${NAME}` comes from the environment (so from a [credential source](12-credentials-from-openbao.md)), `${basic:USER:PASSWORD}` becomes `Basic base64(user:password)` |
 | `insecure_http` | Hosts (`host` for any port, `host:port`) that may be called with plain `http://`; each must be in `allowed_hosts`. Default: HTTPS only |
+| `auth` | Per allowed host: `{ "spiffe": … }`, the same fields as [`builtin_tools.fetch.auth`](reference-spec.md) (mTLS with the agent's SVID, or a JWT-SVID as `Authorization: Bearer`). The host attaches it, the tool never sees it and a module-set `Authorization` is replaced; the host must be in `allowed_hosts` and `https`, there is no `Authorization` header or `insecure_http` entry for it, and `self_tools.network` takes none. For a package the host must also be declared by the package. Without the SPIFFE Workload API socket (`SPIFFE_ENDPOINT_SOCKET`) the agent does not start (`tools.<name>.network.auth.<host>: …`) |
 | `max_response_bytes` | 1 to 67108864, default 1048576; a longer body is cut and marked `truncated` |
 | `request_timeout_ms` | 1 to 300000, default 30000 |
 
@@ -703,6 +721,10 @@ let response = HttpRequest::post("https://api.example.com/v2/boards")
 response.status; response.ok(); response.header("Content-Type"); response.body;
 response.json()?;                                   // the body as serde_json::Value
 ```
+
+`url_encode(&str) -> String` percent-encodes a query or path component (everything but
+`A-Z a-z 0-9 - . _ ~`, per UTF-8 byte), e.g. for a JQL or search query:
+`format!("https://api.example.com/search?q={}", url_encode(query))`.
 
 `send` returns `Err(text)` for every refusal, transport error and timeout, so `?` works; the tool
 never traps because of the network.
@@ -1016,23 +1038,36 @@ checkpoints and is still there after a `--resume`. IDs are whole numbers that ar
 
 ## Jira, Confluence and git
 
-Three more groups of built-in tools work with systems outside the machine. Each group needs its own
-section in `builtin_tools`; listing a tool without the section of its group is a spec error
-(`MissingBuiltinSection`). As with the other built-in tools, only the tools you list are offered.
+The git tools are built in; Jira and Confluence are a [tool package](#tool-packages-from-a-git-repository)
+(below). The git group needs its own section in `builtin_tools`; listing a tool without the section of its
+group is a spec error (`MissingBuiltinSection`). As with the other built-in tools, only the tools you list
+are offered.
 
 | Group | Tools | Section |
 |---|---|---|
-| Jira | `jira_search_issues { jql, max_results }`, `jira_get_issue { issue_key }`, `jira_create_issue { project_key, issue_type, summary, description }`, `jira_add_comment { issue_key, comment }`, `jira_transition_issue { issue_key, status_name }` | `"jira": { "base_url": "https://<site>.atlassian.net" }` |
-| Confluence | `confluence_search_pages { cql, limit }`, `confluence_get_page { page_id }`, `confluence_create_page { space_key, title, body, parent_id }`, `confluence_update_page { page_id, title, body }` | `"confluence": { "base_url": "https://<site>.atlassian.net" }` |
 | Git | `git_checkout { ref }`, `git_list_branches`, `git_create_branch { name }`, `git_commit { message }`, `git_push` | `"git": { "repo_url": "https://…", "directory": "repo", "push_policy": "new_branches", "use_token": true }` |
 
-**Jira and Confluence (Atlassian Cloud).** `base_url` must be `https://`; only scheme and host count,
-so a pasted `…/wiki` address works. The credentials come from the environment, read before the run
-starts: `ATLASSIAN_EMAIL` (the account's address) and `ATLASSIAN_API_TOKEN` (an API token). Every
-result is `HTTP <status>` and a line break followed by the body of the answer – also for errors, so
-the model sees what went wrong. Issue keys (`ABC-123`) and page IDs (digits) are checked before the
-request. Jira texts go out as Atlassian Document Format: one paragraph per line. Jira Server and
-Data Center are not covered.
+**Jira and Confluence (Atlassian Cloud) are the package `atlassian`.** Since ADR-0141 they are no longer
+built in (`builtin_tools.jira`, `builtin_tools.confluence` and the `jira_*`/`confluence_*` names in
+`builtin_tools.tools` are refused with a message that names the package). The package lives in
+[`agentsw0rk/ahornblatt-tool-packages`](https://github.com/agentsw0rk/ahornblatt-tool-packages) (folder
+`atlassian`, tags `atlassian-vX.Y.Z`) and has the same nine tools with the same names, arguments and
+results:
+
+| Tools | |
+|---|---|
+| Jira | `jira_search_issues { jql, max_results }`, `jira_get_issue { issue_key }`, `jira_create_issue { project_key, issue_type, summary, description }`, `jira_add_comment { issue_key, comment }`, `jira_transition_issue { issue_key, status_name }` |
+| Confluence | `confluence_search_pages { cql, limit }`, `confluence_get_page { page_id }`, `confluence_create_page { space_key, title, body, parent_id }`, `confluence_update_page { page_id, title, body }` |
+
+Use it with a `tool_packages` entry: `config.base_url` is your site (`https://<site>.atlassian.net`; only
+scheme and host count, so a pasted `…/wiki` address works), and every tool you take needs a grant under
+`network` whose header `${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}` lets the host build the Basic
+`Authorization` header; the module and the model never see the token. Set `ATLASSIAN_EMAIL` (the
+account's address) and `ATLASSIAN_API_TOKEN` (an API token) as variables or secrets; a missing one fails
+before the run, naming the header. Every result is `HTTP <status>` and a line break followed by the body
+of the answer – also for errors. Issue keys (`ABC-123`) and page IDs (digits) are checked before the
+request. Jira Server and Data Center are not covered. The complete entry is in the example below and in
+the package's README.
 
 **Git.** One fixed repository per spec: `repo_url` (`https://`, without user name and password),
 `directory` (below `root`, or the spec's directory without `root`; default `repo`). The tools are part
@@ -1086,22 +1121,28 @@ user, the git tools can use the agent's identity instead of `GIT_TOKEN` (ADR-011
   [`examples/test-git-server/`](../../examples/test-git-server/README.md) serves a repository over
   mTLS with a mapping file from SPIFFE IDs to users (it is for tests only).
 
-An agent that works on a ticket ([`examples/03-jira-git.json`](examples/03-jira-git.json)):
+An agent that works on a ticket, with the Jira tools from the package and the built-in git tools ([`examples/03-jira-git.json`](examples/03-jira-git.json)):
 
 ```json
 {
   "spec_version": 1,
   "name": "ticket_worker",
-  "model": { "provider": "ollama", "id": "qwen3.5:9b" },
+  "model": {
+    "provider": "ollama",
+    "id": "qwen3.5:9b"
+  },
   "system_prompt": "You work on Jira tickets. Read the ticket, check out the repository, make the change on a new branch, commit and push it, then comment on the ticket with the branch name. Answer in English.",
   "builtin_tools": {
     "tools": [
-      "jira_get_issue", "jira_add_comment",
-      "git_checkout", "git_list_branches", "git_create_branch", "git_commit", "git_push",
-      "read_file", "write_file"
+      "git_checkout",
+      "git_list_branches",
+      "git_create_branch",
+      "git_commit",
+      "git_push",
+      "read_file",
+      "write_file"
     ],
     "root": "work",
-    "jira": { "base_url": "https://example.atlassian.net" },
     "git": {
       "repo_url": "https://github.com/example/service.git",
       "directory": "service",
@@ -1109,7 +1150,51 @@ An agent that works on a ticket ([`examples/03-jira-git.json`](examples/03-jira-
       "use_token": true
     }
   },
-  "strategy": { "kind": "react" }
+  "tool_packages": [
+    {
+      "git": "https://github.com/agentsw0rk/ahornblatt-tool-packages.git",
+      "path": "atlassian",
+      "tag": "atlassian-v0.1.0",
+      "tools": [
+        "jira_get_issue",
+        "jira_add_comment"
+      ],
+      "config": {
+        "base_url": "https://example.atlassian.net"
+      },
+      "network": {
+        "jira_get_issue": {
+          "allowed_hosts": [
+            "example.atlassian.net"
+          ],
+          "methods": [
+            "GET"
+          ],
+          "headers": {
+            "example.atlassian.net": {
+              "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+            }
+          }
+        },
+        "jira_add_comment": {
+          "allowed_hosts": [
+            "example.atlassian.net"
+          ],
+          "methods": [
+            "POST"
+          ],
+          "headers": {
+            "example.atlassian.net": {
+              "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "strategy": {
+    "kind": "react"
+  }
 }
 ```
 
@@ -1118,11 +1203,8 @@ export ATLASSIAN_EMAIL=me@example.com ATLASSIAN_API_TOKEN=… GIT_TOKEN=…
 ahornblatt spec run docs/user-guide/examples/03-jira-git.json "Work on ticket ABC-42"
 ```
 
-Without a variable the run does not start:
-
-```text
-03-jira-git.json: the Jira tools need Atlassian Cloud credentials: ATLASSIAN_EMAIL is not set (ATLASSIAN_EMAIL is the account's e-mail address, ATLASSIAN_API_TOKEN an API token)
-```
+Without a variable the run does not start; the message names the header of the grant that uses it
+(`tool_packages.jira_get_issue.network.headers.example.atlassian.net.Authorization: missing environment variable ATLASSIAN_EMAIL`).
 
 These tools change third-party systems. Give the agent only the tools it needs, prefer
 `push_policy: new_branches`, and consider `--confirm-tools` (next section). Services made from such a
@@ -1268,7 +1350,7 @@ every new tool. How to do this safely and under control is shown in
 - `skills` lists skill folders (`dir`, or `git` with `rev`/`tag`/`branch`); the agent gets a skill list in its system prompt and the read-only tools `load_skill` and `read_skill_file`; git sources are locked in `ahornblatt.lock` (`tools lock`), generated images contain copies in `app/`.
 - `builtin_tools` provides file tools (only under `root`) and the user tools `say_to_user`/`ask_user`.
 - `think`, `fetch` (hosts from `builtin_tools.fetch`, HTTPS only, no private addresses unless listed), `store_value`/`retrieve_value`/`list_keys` (`kv.json` under `root`) and the todo tools (list per run, part of checkpoints) round off the built-in tools.
-- Jira, Confluence and git tools need their section in `builtin_tools` and credentials from the environment (`ATLASSIAN_EMAIL`, `ATLASSIAN_API_TOKEN`, `GIT_TOKEN`); a missing one stops the run before it starts.
+- Git tools need their section in `builtin_tools` and, with `use_token`, `GIT_TOKEN`; Jira and Confluence are the package `atlassian` (`tool_packages` entry with `config.base_url` and a grant per tool, credentials `ATLASSIAN_EMAIL`, `ATLASSIAN_API_TOKEN`); a missing credential stops the run before it starts.
 - `--confirm-tools a,b` asks before these tools run; the model receives a refusal as the result.
 
 Continue with [Chapter 4: Flows](04-flows.md).

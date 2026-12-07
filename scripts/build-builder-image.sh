@@ -8,6 +8,7 @@
 #   scripts/build-builder-image.sh cluster --image <ref> [--version 0.1.0] [--kubeconfig <file>]
 #                                          [--context <ctx>] [--registry-secret <name>]
 #                                          [--namespace ahornblatt-builds] [--keep] [--dry-run]
+#   scripts/build-builder-image.sh cluster --image <ref> --version <v> --context-dir <dir> [cluster options]
 #   scripts/build-builder-image.sh --help
 #
 # Modes:
@@ -22,6 +23,12 @@
 #            ahornblatt-builds, context git://github.com/agentsw0rk/ahornblatt.git#refs/tags/v<version>#<commit>,
 #            the registry credentials from a dockerconfigjson Secret mounted at /kaniko/.docker. Only
 #            the Job is created (and deleted afterwards unless --keep); nothing else is touched.
+#
+#   cluster --context-dir <dir>
+#            No GitHub at all: the build context is the directory <dir> (the public tree, e.g. from
+#            scripts/export-public.sh --to-dir), streamed as tar://stdin into a Kaniko pod (kubectl run
+#            --rm -i, namespace and Secret as above, same arguments and resources). --version is required;
+#            the tag check against GitHub is skipped. Used by scripts/studio-update.sh --with-builder.
 #
 # Common options:
 #   --image <ref>      Image to push, e.g. registry.example.com/ahornblatt-builder:0.1.0 (required; no URL scheme).
@@ -62,7 +69,7 @@ usage() { sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}/
 die() { echo "error: $*" >&2; exit 1; }
 note() { echo "==> $*" >&2; }
 
-MODE="" IMAGE="" VERSION="" PLATFORM="" PUBLIC_DIR=${AHORNBLATT_PUBLIC_DIR:-$HOME/ahornblatt-public}
+CONTEXT_DIR="" MODE="" IMAGE="" VERSION="" PLATFORM="" PUBLIC_DIR=${AHORNBLATT_PUBLIC_DIR:-$HOME/ahornblatt-public}
 KUBECONFIG_FILE="" KCONTEXT="" SECRET=$DEFAULT_SECRET NAMESPACE=$DEFAULT_NAMESPACE KEEP=0 DRY=0
 
 [ $# -gt 0 ] || { usage; exit 1; }
@@ -74,12 +81,12 @@ esac
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    --image|--version|--platform|--public-dir|--kubeconfig|--context|--registry-secret|--namespace)
+    --image|--version|--platform|--public-dir|--kubeconfig|--context|--registry-secret|--namespace|--context-dir)
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --image) IMAGE=$2 ;; --version) VERSION=$2 ;; --platform) PLATFORM=$2 ;;
         --public-dir) PUBLIC_DIR=$2 ;; --kubeconfig) KUBECONFIG_FILE=$2 ;; --context) KCONTEXT=$2 ;;
-        --registry-secret) SECRET=$2 ;; --namespace) NAMESPACE=$2 ;;
+        --registry-secret) SECRET=$2 ;; --namespace) NAMESPACE=$2 ;; --context-dir) CONTEXT_DIR=$2 ;;
       esac
       shift 2 ;;
     --keep) KEEP=1; shift ;;
@@ -127,6 +134,11 @@ resolve_tag() {
   printf '%s\n' "$refs" | awk '/\^\{\}$/{p=$1} {c=$1} END{print (p != "" ? p : c)}'
 }
 
+if [ -n "$CONTEXT_DIR" ]; then
+  [ "$MODE" = cluster ] || die "--context-dir works only in cluster mode"
+  [ -n "$VERSION" ] || die "--context-dir needs --version (there is no tag to read it from)"
+  { [ "$DRY" = 1 ] || [ -d "$CONTEXT_DIR" ]; } || die "--context-dir $CONTEXT_DIR is not a directory"
+fi
 if [ -z "$VERSION" ]; then
   if [ -f "$PUBLIC_DIR/Cargo.toml" ]; then
     VERSION=$(version_from_cargo < "$PUBLIC_DIR/Cargo.toml")
@@ -237,6 +249,9 @@ spec:
             - --dockerfile=docker/builder.Dockerfile
             - --build-arg=AHORNBLATT_VERSION=$VERSION
             - --destination=$IMAGE
+            - --image-download-retry=3
+            - --image-fs-extract-retry=3
+            - --push-retry=3
           resources:
             requests:
               cpu: "$CPU_REQUEST"
@@ -256,18 +271,37 @@ spec:
 EOF
 }
 
+# kubectl run arguments for --context-dir: the pod's single container reads the tar from stdin.
+context_run_args() { # $1 pod name
+  local overrides
+  overrides=$(cat <<EOF
+{"spec":{"restartPolicy":"Never","activeDeadlineSeconds":$DEADLINE,"containers":[{"name":"$1","image":"$KANIKO_IMAGE","stdin":true,"stdinOnce":true,"args":["--context=tar://stdin","--dockerfile=docker/builder.Dockerfile","--build-arg=AHORNBLATT_VERSION=$VERSION","--destination=$IMAGE","--image-download-retry=3","--image-fs-extract-retry=3","--push-retry=3"],"resources":{"requests":{"cpu":"$CPU_REQUEST","memory":"$MEM_REQUEST"},"limits":{"memory":"$MEM_LIMIT"}},"volumeMounts":[{"name":"registry","mountPath":"/kaniko/.docker"}]}],"volumes":[{"name":"registry","secret":{"secretName":"$SECRET","items":[{"key":".dockerconfigjson","path":"config.json"}]}}]}}
+EOF
+)
+  CONTEXT_RUN=("${KUBECTL[@]}" run "$1" -n "$NAMESPACE" --rm -i --quiet --restart=Never "--image=$KANIKO_IMAGE" "--overrides=$overrides")
+}
+
 run_cluster() {
   local job commit
   job="ahornblatt-builder-$(printf '%s' "$VERSION" | tr '.+' '--' | tr 'A-Z' 'a-z')-$(date +%Y%m%d%H%M%S)"
-  if [ "$DRY" = 1 ]; then
+  if [ -n "$CONTEXT_DIR" ]; then
+    context_run_args "$job"
+    if [ "$DRY" = 1 ]; then
+      note "dry run: nothing is applied; context $CONTEXT_DIR is streamed as tar://stdin"
+      printf 'tar -C %q -czf - . | ' "$CONTEXT_DIR"; printf '%q ' "${CONTEXT_RUN[@]}"; echo
+      return 0
+    fi
+  elif [ "$DRY" = 1 ]; then
     commit="<commit of $TAG, resolved with git ls-remote>"
     note "dry run: nothing is applied; the tag $TAG is not checked"
     manifest "$job" "$commit"
     return 0
   fi
   command -v kubectl >/dev/null 2>&1 || die "kubectl not found"
-  commit=$(resolve_tag "$TAG")
-  note "tag $TAG is commit $commit"
+  if [ -z "$CONTEXT_DIR" ]; then
+    commit=$(resolve_tag "$TAG")
+    note "tag $TAG is commit $commit"
+  fi
   kc get secret "$SECRET" -n "$NAMESPACE" >/dev/null 2>&1 || {
     cat >&2 <<EOF
 error: Secret '$SECRET' not found in namespace '$NAMESPACE' (or the cluster is unreachable).
@@ -280,6 +314,12 @@ EOF
     exit 1
   }
   note "resources: memory request $MEM_REQUEST, limit $MEM_LIMIT, cpu request $CPU_REQUEST, deadline ${DEADLINE}s (the studio's Job sets none; a Rust build of this image needs them)"
+  if [ -n "$CONTEXT_DIR" ]; then
+    note "streaming $CONTEXT_DIR into a Kaniko pod; this takes a long time"
+    tar -C "$CONTEXT_DIR" -czf - . | "${CONTEXT_RUN[@]}" || die "the build pod failed (see the log above)"
+    note "build succeeded: $IMAGE"
+    return 0
+  fi
   JOB_NAME=$job   # global: the EXIT trap runs after this function has returned
   manifest "$job" "$commit" | kc apply -f - >&2
 

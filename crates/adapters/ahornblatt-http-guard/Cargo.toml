@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+ahornblatt-spiffe.workspace = true
 ahornblatt-tools.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true

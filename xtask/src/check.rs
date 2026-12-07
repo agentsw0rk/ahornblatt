@@ -235,6 +235,22 @@ pub fn affected(base: &str) -> Result<(PathBuf, Vec<Step>), String> {
     Ok((root, plan))
 }
 
+/// Fails when untracked, not ignored files lie under the source paths
+/// (`rules::untracked_source_violations`); runs before any cargo step.
+pub fn require_tracked_sources(root: &Path) -> Result<(), String> {
+    let listing = git(root, &["ls-files", "--others", "--exclude-standard"])?;
+    let untracked: Vec<String> = listing.lines().map(str::to_owned).collect();
+    let violations = crate::rules::untracked_source_violations(&untracked);
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Untracked source files:\n  - {}",
+            violations.join("\n  - ")
+        ))
+    }
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let output = std::process::Command::new("git")
         .args(args)

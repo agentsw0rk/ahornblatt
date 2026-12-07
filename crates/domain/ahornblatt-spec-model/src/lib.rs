@@ -160,6 +160,12 @@ pub struct ToolPackageSpec {
     /// declares; a tool that declares network access but has no grant here is refused.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub network: BTreeMap<String, NetworkGrantSpec>,
+    /// Configuration of the package (ADR-0141): a JSON object that the package's manifest
+    /// describes with a schema. Every tool of the entry gets it next to its arguments; the model
+    /// never sees it. URLs in it must have a host that a grant of this entry allows. No secrets
+    /// belong here: they stay in the grant's headers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<serde_json::Value>,
 }
 
 /// A source of skills (ADR-0103): exactly one of `dir` (a local directory relative to the spec)
@@ -261,7 +267,7 @@ pub struct McpServerSpec {
 }
 
 /// How a client authenticates towards a remote agent or MCP server (ADR-0109).
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AuthSpec {
     /// SPIFFE workload identity of this agent.
@@ -269,7 +275,7 @@ pub struct AuthSpec {
 }
 
 /// SPIFFE authentication: mutual TLS with the X.509-SVID (default) or a JWT-SVID as bearer.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpiffeAuthSpec {
     /// `mtls` (default) or `jwt` (for targets behind a TLS-terminating ingress).
@@ -337,19 +343,13 @@ impl McpServerSpec {
 #[serde(deny_unknown_fields)]
 pub struct BuiltinToolsSpec {
     /// Names of the tools: `read_file`, `list_directory`, `write_file`, `edit_file`,
-    /// `search_files`, `say_to_user`, `ask_user`, `think`, `fetch`, `store_value`/`retrieve_value`/`list_keys`, `add_task`/`complete_task`/`remove_task`/`list_tasks`, the `jira_*`, `confluence_*`, `git_*` and `run_command`
+    /// `search_files`, `say_to_user`, `ask_user`, `think`, `fetch`, `store_value`/`retrieve_value`/`list_keys`, `add_task`/`complete_task`/`remove_task`/`list_tasks`, the `git_*` and `run_command`
     /// tools (each group needs its section).
     pub tools: Vec<String>,
     /// Directory relative to the spec under which file tools and the git directory work and
     /// where `kv.json` lives; required for file tools and the key-value tools.
     #[serde(default)]
     pub root: Option<String>,
-    /// Atlassian Cloud site of the `jira_*` tools (ADR-0104).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub jira: Option<AtlassianSpec>,
-    /// Atlassian Cloud site of the `confluence_*` tools (ADR-0104).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confluence: Option<AtlassianSpec>,
     /// The one repository of the `git_*` tools (ADR-0104).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<GitSpec>,
@@ -431,14 +431,6 @@ pub struct FetchSpec {
     pub headers: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-/// An Atlassian Cloud site; credentials come from `ATLASSIAN_EMAIL` and `ATLASSIAN_API_TOKEN`.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AtlassianSpec {
-    /// `https://<site>.atlassian.net`; a path such as `/wiki` is ignored.
-    pub base_url: String,
-}
-
 /// Which branches `git_push` may push.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -507,23 +499,6 @@ pub const BUILTIN_FILE_TOOLS: &[&str] = &[
 
 /// Built-in user tools.
 pub const BUILTIN_USER_TOOLS: &[&str] = &["say_to_user", "ask_user"];
-
-/// Built-in Jira tools; they need `builtin_tools.jira` (ADR-0104).
-pub const BUILTIN_JIRA_TOOLS: &[&str] = &[
-    "jira_search_issues",
-    "jira_get_issue",
-    "jira_create_issue",
-    "jira_add_comment",
-    "jira_transition_issue",
-];
-
-/// Built-in Confluence tools; they need `builtin_tools.confluence` (ADR-0104).
-pub const BUILTIN_CONFLUENCE_TOOLS: &[&str] = &[
-    "confluence_search_pages",
-    "confluence_get_page",
-    "confluence_create_page",
-    "confluence_update_page",
-];
 
 /// Built-in git tools; they need `builtin_tools.git` (ADR-0104).
 pub const BUILTIN_GIT_TOOLS: &[&str] = &[
@@ -1216,6 +1191,9 @@ impl AgentSpec {
     }
 }
 
+/// What replaces the built-in Jira and Confluence tools (ADR-0141); error messages quote it.
+pub const MOVED_TO_PACKAGE: &str = "removed in ADR-0141: use a `tool_packages` entry of the package `atlassian` from github.com/agentsw0rk/ahornblatt-tool-packages (path `atlassian`, `config.base_url`, a grant per tool)";
+
 /// Escapes `token` as a segment of a JSON pointer (RFC 6901).
 pub fn escape_pointer_token(token: &str) -> String {
     token.replace('~', "~0").replace('/', "~1")
@@ -1249,10 +1227,14 @@ fn format_error(error: serde_path_to_error::Error<serde_json::Error>) -> SpecErr
             .split_once(", expected ")
             .map(|(_, allowed)| allowed.trim_start_matches("one of ").replace(" or ", ", "))
             .unwrap_or_default();
-        (
-            with_field(pointer, &field),
-            format!("unknown field (allowed: {allowed})"),
-        )
+        let pointer = with_field(pointer, &field);
+        let message = match pointer.as_str() {
+            "/builtin_tools/jira" | "/builtin_tools/confluence" => {
+                format!("the built-in {field} tools were {MOVED_TO_PACKAGE}")
+            }
+            _ => format!("unknown field (allowed: {allowed})"),
+        };
+        (pointer, message)
     } else if let Some(rest) = message.strip_prefix("missing field ") {
         let field = quoted(rest).unwrap_or_default();
         (

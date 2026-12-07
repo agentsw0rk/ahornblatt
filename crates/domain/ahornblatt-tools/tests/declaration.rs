@@ -90,6 +90,27 @@ mod narrowing {
     }
 
     #[test]
+    fn auth_stays_for_declared_hosts_and_goes_with_removed_ones() {
+        let declared = declaration(json!({ "hosts": ["a.example"] }));
+        let spiffe = json!({ "spiffe": { "trust_domain": "agentswork.de" } });
+        let given = grant(json!({ "allowed_hosts": ["a.example", "evil.org"],
+            "auth": { "a.example": spiffe, "evil.org": spiffe } }));
+        let narrowed = declared.narrow(&given);
+        assert_eq!(
+            narrowed.grant.auth.keys().collect::<Vec<_>>(),
+            ["a.example"]
+        );
+        assert!(
+            narrowed
+                .notes
+                .iter()
+                .any(|n| n.contains("auth for 'evil.org'")),
+            "{:?}",
+            narrowed.notes
+        );
+    }
+
+    #[test]
     fn methods_and_plain_http_are_limited_to_the_declaration() {
         let declared = declaration(json!({ "hosts": ["h.example"], "methods": ["GET"],
             "insecure_http": ["h.example:8080"] }));

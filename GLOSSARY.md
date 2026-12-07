@@ -44,6 +44,6 @@ _Avoid_: tool registry (that is the runtime collection), tool list
 
 **Built-in tool group**:
 A family of tools that ship with ahornblatt and are switched on together in `builtin_tools`, such as
-the file tools, the key-value store or the Jira tools.
+the file tools, the key-value store or the git tools.
 _Avoid_: builtin module, tool pack (a tool package is something else)
 

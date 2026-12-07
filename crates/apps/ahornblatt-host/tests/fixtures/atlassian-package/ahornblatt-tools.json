@@ -1,0 +1,399 @@
+{
+  "name": "atlassian",
+  "version": "0.1.0",
+  "description": "Jira and Confluence Cloud tools: search, read, create and update issues and pages",
+  "license": "Apache-2.0",
+  "authors": [
+    "ahornblatt contributors"
+  ],
+  "source": "https://github.com/agentsw0rk/ahornblatt-tool-packages",
+  "abi": 2,
+  "config": {
+    "type": "object",
+    "properties": {
+      "base_url": {
+        "type": "string",
+        "description": "The Atlassian Cloud site, e.g. https://acme.atlassian.net"
+      }
+    },
+    "required": [
+      "base_url"
+    ],
+    "additionalProperties": false
+  },
+  "tools": [
+    {
+      "name": "jira_search_issues",
+      "description": "Search Jira issues with JQL. Returns key, summary, status and assignee per issue.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "jql": {
+            "type": "string",
+            "description": "JQL query, e.g. project = ABC AND status = 'In Progress'"
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Maximum number of issues (1-50)"
+          }
+        },
+        "required": [
+          "jql",
+          "max_results"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    },
+    {
+      "name": "jira_get_issue",
+      "description": "Get a Jira issue with all its fields",
+      "args": {
+        "type": "object",
+        "properties": {
+          "issue_key": {
+            "type": "string",
+            "description": "Issue key, e.g. ABC-123"
+          }
+        },
+        "required": [
+          "issue_key"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    },
+    {
+      "name": "jira_create_issue",
+      "description": "Create a Jira issue",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project_key": {
+            "type": "string",
+            "description": "Project key, e.g. ABC"
+          },
+          "issue_type": {
+            "type": "string",
+            "description": "Issue type name, e.g. Task, Bug, Story"
+          },
+          "summary": {
+            "type": "string",
+            "description": "One-line summary"
+          },
+          "description": {
+            "type": "string",
+            "description": "Plain text; line breaks start new paragraphs"
+          }
+        },
+        "required": [
+          "project_key",
+          "issue_type",
+          "summary",
+          "description"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "POST"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    },
+    {
+      "name": "jira_add_comment",
+      "description": "Add a comment to a Jira issue",
+      "args": {
+        "type": "object",
+        "properties": {
+          "issue_key": {
+            "type": "string",
+            "description": "Issue key, e.g. ABC-123"
+          },
+          "comment": {
+            "type": "string",
+            "description": "Plain text; line breaks start new paragraphs"
+          }
+        },
+        "required": [
+          "issue_key",
+          "comment"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "POST"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    },
+    {
+      "name": "jira_transition_issue",
+      "description": "Move a Jira issue to another status",
+      "args": {
+        "type": "object",
+        "properties": {
+          "issue_key": {
+            "type": "string",
+            "description": "Issue key, e.g. ABC-123"
+          },
+          "status_name": {
+            "type": "string",
+            "description": "Target status name, e.g. Done"
+          }
+        },
+        "required": [
+          "issue_key",
+          "status_name"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    },
+    {
+      "name": "confluence_search_pages",
+      "description": "Search Confluence content with CQL. Returns id, title and excerpt per result.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "cql": {
+            "type": "string",
+            "description": "CQL query, e.g. type = page AND text ~ \"onboarding\""
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Maximum number of results (1-50)"
+          }
+        },
+        "required": [
+          "cql",
+          "limit"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    },
+    {
+      "name": "confluence_get_page",
+      "description": "Get a Confluence page with its content in storage format",
+      "args": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "description": "Page ID"
+          }
+        },
+        "required": [
+          "page_id"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    },
+    {
+      "name": "confluence_create_page",
+      "description": "Create a Confluence page",
+      "args": {
+        "type": "object",
+        "properties": {
+          "space_key": {
+            "type": "string",
+            "description": "Space key, e.g. TEAM"
+          },
+          "title": {
+            "type": "string",
+            "description": "Page title"
+          },
+          "body": {
+            "type": "string",
+            "description": "Page content in Confluence storage format (XHTML, e.g. <p>Text</p>)"
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "ID of the parent page, empty for a top-level page"
+          }
+        },
+        "required": [
+          "space_key",
+          "title",
+          "body",
+          "parent_id"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    },
+    {
+      "name": "confluence_update_page",
+      "description": "Replace title and content of a Confluence page",
+      "args": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "description": "Page ID"
+          },
+          "title": {
+            "type": "string",
+            "description": "Page title"
+          },
+          "body": {
+            "type": "string",
+            "description": "Page content in Confluence storage format (XHTML, e.g. <p>Text</p>)"
+          }
+        },
+        "required": [
+          "page_id",
+          "title",
+          "body"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "*.atlassian.net"
+        ],
+        "credentials": [
+          "ATLASSIAN_EMAIL",
+          "ATLASSIAN_API_TOKEN"
+        ],
+        "methods": [
+          "GET",
+          "PUT"
+        ],
+        "headers": {
+          "*.atlassian.net": {
+            "Authorization": "${basic:ATLASSIAN_EMAIL:ATLASSIAN_API_TOKEN}"
+          }
+        }
+      }
+    }
+  ]
+}

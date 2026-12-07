@@ -72,6 +72,8 @@ Google archived Kaniko in June 2025; maintained forks continue it – Chainguard
 
 - Base image cache (2026-12-05, opt-in `[harness] kaniko_cache`, size `kaniko_cache_size`, default 20Gi): the build Job mounts a PersistentVolumeClaim `ahornblatt-kaniko-cache` (ReadWriteOnce, created by the studio with the namespace and the Secrets) at `/cache`; an init container, the Kaniko warmer of the same version (`<kaniko image>-warmer`), fetches the Dockerfile's `FROM` images into it, Kaniko runs with `--cache-dir=/cache`. The layer cache (`--cache=true`) is not used: it pushes cache layers to the registry and the RUN steps change with every crate anyway. `--snapshot-mode=redo` and `--use-new-run` stay off until measured.
 
+- Retries (2026-12-06): the Kaniko container always gets `--image-download-retry=3 --image-fs-extract-retry=3 --push-retry=3` (exponential backoff from 1 s; `--image-fs-extract-retry` downloads and verifies the base images in the local store before extracting and retries the download), because pulls of the builder image (> 1 GB) over a weak link broke with `stream error … PROTOCOL_ERROR` or a DNS miss. The warmer init container has no retry flag in Kaniko's documentation and is left alone.
+
 ## Open points
 - Builds persisted (2026-11-22). Reattaching to a Kaniko Job that was running when the studio stopped (and to a rollout) is a later step: such a run is only marked `interrupted`.
 - Deploying the built image from the studio (`agent deploy --harness`) – the next step after this.

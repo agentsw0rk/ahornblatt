@@ -180,3 +180,32 @@ fn a_code_piece_cannot_call_the_helper() {
     let error = prepared().build_code(&piece).unwrap_err();
     assert!(matches!(error, BuildError::Compile { .. }), "{error}");
 }
+
+#[test]
+fn a_tool_guest_crate_has_the_url_encode_helper() {
+    let guest =
+        ahornblatt_toolbuild::guest_crate(&tool("encoding", "Ok(url_encode(\"a b\"))")).unwrap();
+    assert!(
+        guest
+            .source
+            .contains("pub fn url_encode(text: &str) -> String")
+    );
+}
+
+#[test]
+#[ignore = "slow: builds tool code for WASM with cargo"]
+fn url_encode_percent_encodes_a_query_component() {
+    let artifact = prepared()
+        .build(&tool(
+            "encoding",
+            "Ok(url_encode(args[\"q\"].as_str().unwrap()))",
+        ))
+        .unwrap();
+    let encoded = SandboxRuntime::new()
+        .unwrap()
+        .instantiate(&artifact, descriptor("encoding"))
+        .unwrap();
+    let answer =
+        block_on(encoded.call_json(json!({ "q": "project = \"Ä\" AND a&b~-._" }))).unwrap();
+    assert_eq!(answer, "project%20%3D%20%22%C3%84%22%20AND%20a%26b~-._");
+}
