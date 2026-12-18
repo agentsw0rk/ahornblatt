@@ -7,16 +7,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ahornblatt_host::identity::{DeviceEndpoints, DeviceLogin, OAuthTokens, peek_claims};
+use ahornblatt_host::identity::{
+    CACHE_FILE, DEFAULT_AUTHORITY, DeviceLogin, LoginSettings, OAuthTokens, default_config_dir,
+    person_claims,
+};
 use serde_json::{Value, json};
 
 use crate::cli::{LoginArgs, LogoutArgs};
 use crate::output::{Io, outln, report};
 
-/// Entra ID's authority when neither `--authority` nor `AHORNBLATT_LOGIN_AUTHORITY` names one.
-pub const DEFAULT_AUTHORITY: &str = "https://login.microsoftonline.com";
-/// The file of the cached tokens, in the config directory.
-pub const CACHE_FILE: &str = "login.json";
 /// An access token with less left than this is refreshed before it is handed out.
 const REFRESH_BEFORE_SECS: u64 = 60;
 
@@ -26,48 +25,11 @@ fn config_dir(flag: Option<PathBuf>) -> Result<PathBuf, String> {
     if let Some(dir) = flag {
         return Ok(dir);
     }
-    let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-    if let Some(dir) = var("AHORNBLATT_CONFIG_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-    if let Some(dir) = var("XDG_CONFIG_HOME") {
-        return Ok(PathBuf::from(dir).join("ahornblatt"));
-    }
-    var("HOME")
-        .map(|home| PathBuf::from(home).join(".config").join("ahornblatt"))
+    default_config_dir()
         .ok_or_else(|| "no config directory: set --config-dir or AHORNBLATT_CONFIG_DIR".to_owned())
 }
 
-/// What a login is made against; stored with the tokens, so later calls need no flags.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Settings {
-    authority: String,
-    tenant: String,
-    client_id: String,
-    scope: String,
-}
-
-impl Settings {
-    fn device_login(&self) -> Result<DeviceLogin, String> {
-        DeviceLogin::new(
-            DeviceEndpoints::entra(&self.authority, &self.tenant),
-            &self.client_id,
-            &request_scope(&self.scope),
-        )
-    }
-}
-
-/// The API scope plus `offline_access`, so that a refresh token comes back.
-fn request_scope(scope: &str) -> String {
-    if scope
-        .split_whitespace()
-        .any(|part| part == "offline_access")
-    {
-        scope.to_owned()
-    } else {
-        format!("{scope} offline_access")
-    }
-}
+type Settings = LoginSettings;
 
 /// The cache file's content.
 struct Cache {
@@ -311,19 +273,18 @@ fn login(io: &Io, args: LoginArgs) -> Result<(), String> {
 /// `Name <upn> (oid …)` from the unverified claims, for display only; `oid …` when the token names
 /// nobody (Entra Local).
 fn who(token: &str) -> String {
-    let Some(claims) = peek_claims(token) else {
+    let Some(claims) = person_claims(token) else {
         return "(the access token is not a JWT)".to_owned();
     };
-    let text = |name: &str| claims[name].as_str().map(str::to_owned);
-    let upn = text("upn").or_else(|| text("preferred_username"));
+    let upn = claims.upn;
     let mut parts = Vec::new();
-    if let Some(name) = text("name") {
+    if let Some(name) = claims.name {
         parts.push(name);
     }
     if let Some(upn) = upn {
         parts.push(format!("<{upn}>"));
     }
-    match (text("oid"), parts.is_empty()) {
+    match (claims.oid, parts.is_empty()) {
         (Some(oid), true) => return format!("oid {oid}"),
         (Some(oid), false) => parts.push(format!("(oid {oid})")),
         (None, _) => {}

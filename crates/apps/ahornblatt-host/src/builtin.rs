@@ -15,81 +15,35 @@ use crate::config::{Env, GitEnvConfig, ProcessEnv};
 #[cfg(feature = "git")]
 pub use ahornblatt_tools_git::{GitConfig, GitTools};
 
-/// `(host pattern, [(header name, value)])`: the resolved `builtin_tools.fetch.headers`.
-pub(crate) type FetchHeaders = Vec<(String, Vec<(String, String)>)>;
-
 /// The configuration the built-in tools read from the environment.
 pub(crate) struct Settings<'a> {
     pub git_env: &'a GitEnvConfig,
     /// Where the command tool takes the values of `command.env` from.
     pub command_env: &'a dyn Env,
-    /// Workload identity of the hosts of `fetch.auth` (ADR-0110), in the order of the spec.
-    pub fetch_auth: Vec<(String, Arc<ahornblatt_spiffe::ClientAuth>)>,
-    /// Headers of `fetch.headers` with their placeholders resolved: `(host pattern, [(name, value)])`.
-    pub fetch_headers: FetchHeaders,
     /// Workload identity of the git repository (`git.auth`).
     pub git_auth: Option<Arc<ahornblatt_spiffe::ClientAuth>>,
 }
 
-/// The client authentications that `builtin_tools.fetch.auth` and `builtin_tools.git.auth`
-/// name; they need the Workload API (async), so provisioning resolves them before building
-/// the tools. Errors name `builtin_tools.<tool>.auth.<host>`.
-pub(crate) async fn resolve_auth(
+/// The client authentication that `builtin_tools.git.auth` names; it needs the Workload API
+/// (async), so provisioning resolves it before building the tools. Errors name
+/// `builtin_tools.git.auth.<host>`.
+pub(crate) async fn resolve_git_auth(
     builtin: &BuiltinToolsSpec,
     env: &dyn Env,
-) -> Result<
-    (
-        Vec<(String, Arc<ahornblatt_spiffe::ClientAuth>)>,
-        Option<Arc<ahornblatt_spiffe::ClientAuth>>,
-    ),
-    String,
-> {
-    let mut fetch = Vec::new();
-    if let Some(section) = &builtin.fetch {
-        for (host, auth) in &section.auth {
-            let what = format!("builtin_tools.fetch.auth.{host}");
-            fetch.push((
-                host.clone(),
-                crate::spiffe::client_auth(env, &what, auth).await?,
-            ));
-        }
-    }
-    let mut git = None;
-    if let Some(section) = &builtin.git {
-        let repo_host = ahornblatt_spec::origin_host(&section.repo_url).unwrap_or_default();
-        if let Some((host, auth)) = section
-            .auth
-            .iter()
-            .find(|(pattern, _)| ahornblatt_spec::host_matches(pattern, &repo_host))
-        {
-            let what = format!("builtin_tools.git.auth.{host}");
-            git = Some(crate::spiffe::client_auth(env, &what, auth).await?);
-        }
-    }
-    Ok((fetch, git))
-}
-
-/// `builtin_tools.fetch.headers` with every `${NAME}` resolved from `env` (a missing variable is an
-/// error naming the entry and the variable; a value never appears in an error).
-pub(crate) fn resolve_fetch_headers(
-    builtin: &BuiltinToolsSpec,
-    env: &dyn Env,
-) -> Result<FetchHeaders, String> {
-    let Some(section) = &builtin.fetch else {
-        return Ok(Vec::new());
+) -> Result<Option<Arc<ahornblatt_spiffe::ClientAuth>>, String> {
+    let Some(section) = &builtin.git else {
+        return Ok(None);
     };
-    let mut resolved = Vec::new();
-    for (pattern, headers) in &section.headers {
-        let mut entries = Vec::new();
-        for (name, value) in headers {
-            let value = crate::env::expand_header_with(value, env)
-                .map_err(|error| format!("builtin_tools.fetch.headers.{pattern}.{name}: {error}"))?
-                .value;
-            entries.push((name.clone(), value));
-        }
-        resolved.push((pattern.clone(), entries));
-    }
-    Ok(resolved)
+    let repo_host = ahornblatt_spec::origin_host(&section.repo_url).unwrap_or_default();
+    let Some((host, auth)) = section
+        .auth
+        .iter()
+        .find(|(pattern, _)| ahornblatt_spec::host_matches(pattern, &repo_host))
+    else {
+        return Ok(None);
+    };
+    let what = format!("builtin_tools.git.auth.{host}");
+    Ok(Some(crate::spiffe::client_auth(env, &what, auth).await?))
 }
 
 /// Which of the built-in tools to build.
@@ -124,8 +78,6 @@ pub(crate) fn kv_tools(
         &Settings {
             git_env: &GitEnvConfig::default(),
             command_env: &ProcessEnv,
-            fetch_auth: Vec::new(),
-            fetch_headers: Vec::new(),
             git_auth: None,
         },
         Part::KvOnly,
@@ -157,11 +109,6 @@ fn build(
                 }
             }
             BuiltinGroup::Think => tools.push(ahornblatt_builtin_tools::think_tool()),
-            BuiltinGroup::Fetch => tools.push(fetch_tool(
-                builtin,
-                &settings.fetch_auth,
-                &settings.fetch_headers,
-            )?),
             BuiltinGroup::Command => {
                 tools.push(command_tool(builtin, base_dir, settings.command_env)?);
             }
@@ -198,44 +145,9 @@ fn build(
 }
 
 /// The error of a spec that uses a group of tools whose feature is not compiled in.
-#[cfg(not(all(feature = "git", feature = "fetch", feature = "command")))]
+#[cfg(not(all(feature = "git", feature = "command")))]
 fn missing_feature(what: &str, feature: &str) -> String {
     format!("this build has no {what} (feature `{feature}`)")
-}
-
-#[cfg(feature = "fetch")]
-fn fetch_tool(
-    builtin: &BuiltinToolsSpec,
-    auth: &[(String, Arc<ahornblatt_spiffe::ClientAuth>)],
-    headers: &[(String, Vec<(String, String)>)],
-) -> Result<Arc<dyn DynTool>, String> {
-    let section = builtin
-        .fetch
-        .as_ref()
-        .ok_or("the fetch tool needs a `fetch` section in `builtin_tools`")?;
-    Ok(ahornblatt_tools_web::fetch_tool(
-        ahornblatt_tools_web::FetchConfig {
-            allowed_hosts: section.allowed_hosts.clone(),
-            allow_http: section.allow_http,
-            auth: auth.to_vec(),
-            headers: headers
-                .iter()
-                .map(|(pattern, headers)| ahornblatt_tools_web::HostHeaders {
-                    pattern: pattern.clone(),
-                    headers: headers.clone(),
-                })
-                .collect(),
-        },
-    ))
-}
-
-#[cfg(not(feature = "fetch"))]
-fn fetch_tool(
-    _: &BuiltinToolsSpec,
-    _: &[(String, Arc<ahornblatt_spiffe::ClientAuth>)],
-    _: &[(String, Vec<(String, String)>)],
-) -> Result<Arc<dyn DynTool>, String> {
-    Err(missing_feature("fetch tool", "fetch"))
 }
 
 #[cfg(feature = "command")]
@@ -382,7 +294,6 @@ mod dispatch {
                 "tools": info.tools,
                 "root": ".",
                 "git": { "repo_url": "https://example.com/r.git" },
-                "fetch": { "allowed_hosts": ["example.com"] },
                 "command": { "allowed": ["ls"] }
             }))
             .unwrap();
@@ -392,8 +303,6 @@ mod dispatch {
                 let settings = Settings {
                     git_env: &GitEnvConfig::default(),
                     command_env: &ProcessEnv,
-                    fetch_auth: Vec::new(),
-                    fetch_headers: Vec::new(),
                     git_auth: None,
                 };
                 agent_tools(&builtin, Path::new("."), Arc::new(Silent), &settings)
@@ -414,10 +323,7 @@ mod dispatch {
 
 /// A build without a feature reports the tools of its group as an error before the run. These
 /// tests only exist (and run) in such builds, e.g. `--no-default-features --features builtin`.
-#[cfg(all(
-    test,
-    not(all(feature = "git", feature = "fetch", feature = "command"))
-))]
+#[cfg(all(test, not(all(feature = "git", feature = "command"))))]
 mod missing_features {
     use super::*;
 
@@ -457,15 +363,6 @@ mod missing_features {
         assert_eq!(
             error("run_command"),
             "this build has no command tool (feature `command`)"
-        );
-    }
-
-    #[cfg(not(feature = "fetch"))]
-    #[test]
-    fn fetch_tool_needs_the_fetch_feature() {
-        assert_eq!(
-            error("fetch"),
-            "this build has no fetch tool (feature `fetch`)"
         );
     }
 }

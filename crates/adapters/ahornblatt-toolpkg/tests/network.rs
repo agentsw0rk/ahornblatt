@@ -212,6 +212,33 @@ mod signed_and_locked {
     }
 }
 
+mod lock_changes {
+    use ahornblatt_toolpkg::{LockedPackage, Lockfile, network_changes};
+
+    #[test]
+    fn a_package_that_starts_taking_hosts_from_the_grant_shows_in_the_lock_diff() {
+        let with = |text: &str| {
+            let mut lock = Lockfile::default();
+            let network = [("fetch".to_owned(), serde_json::from_str(text).unwrap())].into();
+            let package = LockedPackage {
+                digest: "sha256:00".into(),
+                modules: Default::default(),
+                network,
+            };
+            lock.packages.insert("reg/p:1".into(), package);
+            lock
+        };
+        let lines = network_changes(
+            &with(r#"{ "hosts": ["a.example"] }"#),
+            &with(r#"{ "hosts_from_grant": true }"#),
+        );
+        assert_eq!(
+            lines,
+            ["reg/p:1: tool fetch: network: - a.example; hosts_from_grant: + true"]
+        );
+    }
+}
+
 mod grants {
     use ahornblatt_spec::{AgentSpec, AgentSpecExt};
     use ahornblatt_toolpkg::testing::{PONG_MODULE, TestPackage, TestRegistry};
@@ -267,6 +294,37 @@ mod grants {
             "{error}"
         );
         assert!(error.contains("grants none"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn hosts_from_grant_takes_the_granted_hosts_as_they_are() {
+        let tools = resolve(
+            json!({ "hosts_from_grant": true }),
+            json!({ "fetch": { "allowed_hosts": ["a.example.com", "*.b.example.com"] } }),
+        )
+        .await
+        .unwrap();
+        let grant = tools[0].network.as_ref().unwrap();
+        assert_eq!(grant.allowed_hosts, ["a.example.com", "*.b.example.com"]);
+        assert!(tools[0].warnings.is_empty(), "{:?}", tools[0].warnings);
+    }
+
+    #[tokio::test]
+    async fn hosts_from_grant_without_a_grant_asks_for_hosts() {
+        let error = resolve(json!({ "hosts_from_grant": true }), Value::Null)
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("hosts from the spec's grant") && error.contains("allowed_hosts"),
+            "{error}"
+        );
+        let error = resolve(
+            json!({ "hosts_from_grant": true }),
+            json!({ "fetch": { "allowed_hosts": [] } }),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("lists no host"), "{error}");
     }
 
     #[tokio::test]

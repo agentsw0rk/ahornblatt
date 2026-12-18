@@ -176,6 +176,7 @@ Everything is configured through the environment:
 | `AHORNBLATT_ALLOW_ANONYMOUS` | `true` allows access without any token; otherwise the service refuses to start without a token or users file | – |
 | `AHORNBLATT_DATA_DIR` | Directory against which the spec's paths (`knowledge`, memory `store`, `builtin_tools.root`, tool cache) are resolved | working directory |
 | `AHORNBLATT_CONVERSATIONS_DIR` | Directory (relative to `AHORNBLATT_DATA_DIR`) in which the conversations (`conversation_id`) are kept, one file each, so they survive a restart; as `spec serve --conversations-dir` | in memory |
+| `AHORNBLATT_RUNS_DIR` | Directory (relative to `AHORNBLATT_DATA_DIR`) for the checkpoints of A2A tasks: with it a task of an agent with `approval.tools` waits in `INPUT_REQUIRED` for a decision and survives a restart (ADR-0149); as `spec serve --runs-dir` | not checkpointed |
 | `AHORNBLATT_CONVERSATIONS_DB` | Database URL for the conversations (`sqlite://chats.db`, `postgres://…`), as `spec serve --conversations-db`; the URL is never printed. Needs the facade feature `sql` (included with `--full-facade`); without it the service refuses to start. Setting both conversation variables is a start-up error | in memory |
 | `A2A_PORT` | A2A also on this port (it is always on the main port as well) | – |
 | `A2A_BASE_PATH` | Path prefix of the A2A routes on that port, e.g. `/agents`; the card is then at `/agents/.well-known/agent-card.json` | none |
@@ -235,7 +236,7 @@ docker build --network none agent          # or kaniko
   with `--locked`, from that cache, with no network, no toolchain and no git. The tool policy is
   applied when the image is built.
 - `app/egress.json`: every destination of the agent tree, as `ahornblatt spec egress --format json`
-  prints it (run and build phase, told apart by `phase`; `any_port` marks a `fetch` host inside the cluster without a fixed port; the OTLP endpoint is not in it). A
+  prints it (run and build phase, told apart by `phase`; `any_port` marks a granted host inside the cluster without a fixed port; the OTLP endpoint is not in it). A
   deployment derives its network rules from it, see
   [limiting egress](13-setting-up-a-cluster.md#limiting-what-an-agent-may-reach-egress).
 

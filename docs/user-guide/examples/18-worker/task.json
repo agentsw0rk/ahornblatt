@@ -1,0 +1,12 @@
+{
+  "spec": {
+    "spec_version": 1,
+    "name": "summarize",
+    "model": { "provider": "ollama", "id": "qwen3.5:9b" },
+    "system_prompt": "Summarize the text in two sentences.",
+    "strategy": { "kind": "single_run" }
+  },
+  "input": "ahornblatt runs agents from JSON specs.",
+  "context": { "messages": [], "files": [] },
+  "limits": { "max_cost": 0.10 }
+}

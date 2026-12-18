@@ -234,6 +234,39 @@ fn a_policy_file_loads_the_allowed_signers_relative_to_itself() {
 }
 
 #[test]
+fn studio_keys_are_added_to_a_workspace_policy_and_never_replace_its_own() {
+    let work = dir("inherit");
+    std::fs::create_dir_all(work.join("keys")).unwrap();
+    let own = SigningKey::generate();
+    let studio = SigningKey::generate();
+    std::fs::write(work.join("keys/own.pub"), own.public_key().to_pem()).unwrap();
+    let own_signer = TestSigner::new();
+    let studio_signer = TestSigner::new();
+    std::fs::write(work.join("signers"), own_signer.allowed_signers("*", None)).unwrap();
+    std::fs::write(
+        work.join("ahornblatt.toml"),
+        "[tool_packages]\nrequire_signatures = true\noci_keys = [\"keys/own.pub\"]\ngit_allowed_signers = \"signers\"\n",
+    )
+    .unwrap();
+    let config = ahornblatt_config::RegistryConfig {
+        inherited_oci_keys: vec![studio.public_key().to_pem()],
+        inherited_git_signers: vec![studio_signer.allowed_signers("*", None)],
+        ..Default::default()
+    };
+    let policy = ahornblatt_toolpkg::setup::load_policy(Some(&work.join("spec.json")), &config)
+        .unwrap()
+        .unwrap();
+    assert_eq!(policy.oci_keys().len(), 2);
+    assert!(policy.oci_keys().contains(&own.public_key()));
+    assert!(policy.oci_keys().contains(&studio.public_key()));
+    let mut fingerprints = policy.git_signers().unwrap().fingerprints();
+    fingerprints.sort();
+    let mut expected = vec![own_signer.fingerprint(), studio_signer.fingerprint()];
+    expected.sort();
+    assert_eq!(fingerprints, expected);
+}
+
+#[test]
 fn the_example_policy_of_the_user_guide_is_valid() {
     let text = include_str!("../../../../docs/user-guide/examples/03-policy/ahornblatt.toml");
     let rules = ToolPolicy::parse(text).unwrap();

@@ -78,7 +78,7 @@ crates/
 │   ├── ahornblatt-builtin-tools   # light built-in tools: files under a root, key-value, to-do, think, user I/O (ADR-0046, ADR-0098)
 │   ├── ahornblatt-tools-git       # git tools on libgit2 (ADR-0104, ADR-0108)
 │   ├── ahornblatt-http-guard      # the HTTP guard shared by fetch and the tool import `http_request` (ADR-0135)
-│   ├── ahornblatt-tools-web       # the fetch tool (ADR-0098, ADR-0108)
+│   ├── ahornblatt-tools-web       # page loading for knowledge URLs (ADR-0113)
 │   ├── ahornblatt-tools-command   # the run_command tool (ADR-0099)
 │   ├── ahornblatt-mcp             # MCP client and server (ADR-0036, ADR-0051, ADR-0056)
 │   ├── ahornblatt-a2a             # A2A client: remote agents as tools (ADR-0055)

@@ -49,6 +49,7 @@ fn parses_knowledge_with_defaults_and_lets_subgraphs_use_the_search_tool() {
             fallbacks: Vec::new(),
             temperature: None,
             think: None,
+            allowed: None,
         }
     );
     assert_eq!(knowledge.tool, "search_knowledge");

@@ -18,11 +18,14 @@ ahornblatt-toolbuild.workspace = true
 ahornblatt-tools.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+reqwest.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt", "time"] }
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
 
 [dev-dependencies]
 ahornblatt-test.workspace = true
+git2.workspace = true
+wiremock.workspace = true
 ahornblatt-git = { workspace = true, features = ["test-git-server"] }
 ahornblatt-toolpkg = { path = ".", features = ["test-registry"] }
 tokio = { workspace = true, features = ["net"] }

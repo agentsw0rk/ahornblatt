@@ -8,7 +8,8 @@
 //!   ranges are allowed on the ports of those names (and `deploy` warns which names are only
 //!   port-restricted); `--egress-strict` leaves them out, so they are blocked;
 //! - an external host name that resolves to the LoadBalancer address (or an external IP) of a
-//!   Service of the cluster (split DNS: the cluster's own ingress) is also allowed to that
+//!   Service of the cluster (split DNS: the cluster's own ingress, also as the cluster's DNS
+//!   ConfigMaps `coredns-custom`/`coredns` hold it) is also allowed to that
 //!   Service's pods, on the pod ports behind the destination port: the traffic never leaves the
 //!   cluster, because kube-proxy sends it straight to the pods;
 //! - destinations of the build phase are not needed at run time and not allowed.
@@ -104,6 +105,43 @@ struct Balanced {
     selector: serde_json::Map<String, Value>,
     /// The pod ports behind the destination port.
     port: u16,
+    /// The address was found only in the cluster's own DNS (split DNS), not by the local resolver.
+    by_cluster_dns: bool,
+}
+
+/// The addresses the cluster's own DNS holds for `host`: the `hosts` lines of the ConfigMaps
+/// `coredns-custom` (k3s' split DNS) and `coredns` (`NodeHosts`) in `kube-system`. Read-only.
+/// shortcut: only `<ip> <name>` lines (`hosts` blocks, `NodeHosts`), no `template`/`rewrite`; upgrade when a cluster needs them.
+async fn cluster_dns_addresses(cluster: &Cluster, host: &str) -> Vec<IpAddr> {
+    let host = host.trim_end_matches('.');
+    let mut found = Vec::new();
+    for name in ["coredns-custom", "coredns"] {
+        let Ok(Some(map)) = cluster
+            .get(&kinds::CONFIG_MAP, Some("kube-system"), name)
+            .await
+        else {
+            continue;
+        };
+        for value in map["data"]
+            .as_object()
+            .into_iter()
+            .flat_map(|data| data.values())
+        {
+            for line in value.as_str().unwrap_or_default().lines() {
+                let mut words = line
+                    .split('#')
+                    .next()
+                    .unwrap_or_default()
+                    .split_whitespace();
+                if let Some(ip) = words.next().and_then(|word| word.parse::<IpAddr>().ok())
+                    && words.any(|word| word.trim_end_matches('.').eq_ignore_ascii_case(host))
+                {
+                    found.push(ip);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The Services (with a selector) that own one of the addresses `host` resolves to.
@@ -115,7 +153,8 @@ async fn balanced_by(
     warnings: &mut Vec<String>,
 ) -> Vec<Balanced> {
     let addresses = resolver.resolve(host).await;
-    if addresses.is_empty() {
+    let in_cluster = cluster_dns_addresses(cluster, host).await;
+    if addresses.is_empty() && in_cluster.is_empty() {
         return Vec::new();
     }
     let Ok(services) = cluster.list(&kinds::SERVICE, None, None).await else {
@@ -148,7 +187,9 @@ async fn balanced_by(
         else {
             continue;
         };
-        if !owned.into_iter().any(|ip| addresses.contains(&ip)) {
+        let owned: Vec<IpAddr> = owned.collect();
+        let local = owned.iter().any(|ip| addresses.contains(ip));
+        if !local && !owned.iter().any(|ip| in_cluster.contains(ip)) {
             continue;
         }
         let pod_port = match target_port(cluster, namespace, service, port).await {
@@ -165,6 +206,7 @@ async fn balanced_by(
             service: service.to_owned(),
             selector: selector.clone(),
             port: pod_port,
+            by_cluster_dns: !local,
         });
     }
     found
@@ -479,8 +521,11 @@ pub async fn plan(
                 let balanced = balanced_by(cluster, resolver, host, port, &mut warnings).await;
                 for found in &balanced {
                     notes.push(format!(
-                        "egress: {host} resolves to the LoadBalancer of {}/{}; allowing its pods (port {})",
-                        found.namespace, found.service, found.port
+                        "egress: {host} resolves to the LoadBalancer of {}/{}{}; allowing its pods (port {})",
+                        found.namespace,
+                        found.service,
+                        if found.by_cluster_dns { " (by the cluster's DNS)" } else { "" },
+                        found.port
                     ));
                     let key = (
                         found.namespace.clone(),
@@ -577,7 +622,7 @@ pub async fn plan(
 pub enum TargetGroup {
     /// Model and embedding providers.
     Model,
-    /// MCP servers, built-in tools (fetch, git …), knowledge and stores.
+    /// MCP servers, built-in tools (git …), knowledge and stores.
     Tools,
     /// Other agents (A2A).
     Agents,
@@ -767,6 +812,61 @@ pub fn derive_in_workspace(
             otel: otel_endpoint.is_some(),
         },
     );
+    Ok(resolve_run_destinations(all, otel_endpoint, env, mapped))
+}
+
+/// The destinations of the envelopes a worker pod serves (ADR-0142 stage 3; for a pool the
+/// union), resolved like [`derive_in_workspace`]: a `harness:<name>` entry of `agent_tools`
+/// becomes the target's Service through `links` (without links it is an error).
+pub fn derive_worker(
+    members: &[(&str, &ahornblatt_spec::WorkerEnvelope)],
+    links: Option<&ahornblatt_agent_tree::HarnessLinks>,
+    config: &str,
+    otel_endpoint: Option<&str>,
+    env: &[(String, String)],
+    mapped: &BTreeMap<String, String>,
+) -> Result<(Vec<Destination>, Vec<String>), String> {
+    let mut resolved = Vec::new();
+    for (name, envelope) in members {
+        let mut envelope = (*envelope).clone();
+        for entry in &mut envelope.agent_tools {
+            let Some(target) = ahornblatt_spec::parse_harness_reference(entry) else {
+                continue;
+            };
+            let target = target.map_err(|message| format!("{name}: agent_tools: {message}"))?;
+            let links = links.ok_or_else(|| {
+                format!(
+                    "{name}: agent_tools: `harness:{target}` names a harness of a workspace and cannot be resolved outside one"
+                )
+            })?;
+            let url = links
+                .resolve(target)
+                .map_err(|message| format!("{name}: agent_tools: {message}"))?
+                .url;
+            *entry = url;
+        }
+        resolved.push(((*name).to_owned(), envelope));
+    }
+    let pairs: Vec<(&str, &ahornblatt_spec::WorkerEnvelope)> = resolved
+        .iter()
+        .map(|(name, envelope)| (name.as_str(), envelope))
+        .collect();
+    let all = ahornblatt_egress::derive_envelopes(
+        &pairs,
+        &ahornblatt_egress::Options {
+            credentials_toml: Some(config),
+            otel: otel_endpoint.is_some(),
+        },
+    );
+    Ok(resolve_run_destinations(all, otel_endpoint, env, mapped))
+}
+
+fn resolve_run_destinations(
+    all: Vec<Destination>,
+    otel_endpoint: Option<&str>,
+    env: &[(String, String)],
+    mapped: &BTreeMap<String, String>,
+) -> (Vec<Destination>, Vec<String>) {
     let lookup = |name: &str| {
         if name == ahornblatt_egress::OTLP_ENDPOINT
             && let Some(endpoint) = otel_endpoint
@@ -792,7 +892,7 @@ pub fn derive_in_workspace(
         .into_iter()
         .filter(|destination| destination.phase == Phase::Run)
         .collect();
-    Ok((resolved, warnings))
+    (resolved, warnings)
 }
 
 #[cfg(test)]

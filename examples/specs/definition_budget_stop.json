@@ -1,0 +1,36 @@
+{
+  "spec_version": 1,
+  "name": "definition_budget_stop",
+  "model": { "provider": "ollama", "id": "llama3.2" },
+  "system_prompt": "Answer in one short paragraph.",
+  "definition": {
+    "id": "developer",
+    "version": "1.0.0",
+    "role": "Software developer.",
+    "goal": "Deliver small, review-ready changes.",
+    "backstory": "You work in a checked-out git repository.",
+    "working_principles": ["Read the code first."],
+    "autonomy": {
+      "independent_decisions": ["Names inside the named files."],
+      "escalation_triggers": ["A check still fails after two attempts."],
+      "escalation_report": ["What blocks you, with file and line."]
+    },
+    "result": {
+      "required_fields": ["status", "summary"],
+      "allowed_statuses": ["completed", "blocked", "budget_exceeded"]
+    }
+  },
+  "types": {
+    "WorkOrder": {
+      "type": "object",
+      "properties": {
+        "goal": { "type": "string" },
+        "acceptance_criteria": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["goal", "acceptance_criteria"]
+    }
+  },
+  "input": "WorkOrder",
+  "limits": { "max_steps": 1, "max_tool_calls": 5, "max_tokens": 10000 },
+  "strategy": { "kind": "single_run" }
+}

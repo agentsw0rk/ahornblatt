@@ -1,0 +1,30 @@
+{
+  "spec_version": 1,
+  "name": "developer",
+  "model": { "provider": "ollama", "id": "qwen3-coder" },
+  "definition_file": "developer.agent.json",
+  "types": {
+    "WorkOrder": {
+      "type": "object",
+      "properties": {
+        "goal": { "type": "string" },
+        "inputs": { "type": "array", "items": { "type": "string" } },
+        "acceptance_criteria": { "type": "array", "items": { "type": "string" } },
+        "constraints": { "type": "array", "items": { "type": "string" } },
+        "deliverable": { "type": "string" }
+      },
+      "required": ["goal", "acceptance_criteria"]
+    }
+  },
+  "input": "WorkOrder",
+  "builtin_tools": {
+    "tools": [
+      "read_file", "list_directory", "search_files", "edit_file", "write_file",
+      "run_command", "add_task", "complete_task", "list_tasks"
+    ],
+    "root": "work",
+    "command": { "allowed": ["cargo", "git"], "timeout_secs": 600 }
+  },
+  "limits": { "max_steps": 200, "max_tool_calls": 120, "max_tokens": 400000 },
+  "strategy": { "kind": "single_run" }
+}

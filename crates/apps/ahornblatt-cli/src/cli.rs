@@ -5,6 +5,7 @@ use clap::{Parser, Subcommand};
 use crate::commands::harness::HarnessCommand;
 use crate::commands::spec::SpecCommand;
 use crate::commands::tools::ToolsCommand;
+use crate::commands::worker::WorkerCommand;
 
 #[derive(Parser)]
 #[command(name = "ahornblatt", version, about = "ahornblatt – agents from specs")]
@@ -27,6 +28,12 @@ pub enum Command {
         #[command(subcommand)]
         command: HarnessCommand,
     },
+    /// Worker agents: a service whose agent spec comes with every task and runs once in a fresh
+    /// session inside an envelope (ADR-0142).
+    Worker {
+        #[command(subcommand)]
+        command: WorkerCommand,
+    },
     /// Tool packages from OCI registries (ADR-0107).
     Tools {
         #[command(subcommand)]
@@ -44,6 +51,13 @@ pub enum Command {
     Credentials {
         #[command(subcommand)]
         command: CredentialsCommand,
+    },
+    /// The delegation probe (ADR-0144): a service that shows, call by call, whether a caller's
+    /// workload identity and the person's Txn-Token are valid. Installed by
+    /// `ahornblatt-k8-ops delegation-probe install`.
+    DelegationProbe {
+        #[command(subcommand)]
+        command: DelegationProbeCommand,
     },
     /// Delegation (ADR-0111): the identity service of a trust domain.
     Identity {
@@ -70,6 +84,27 @@ pub enum Command {
     Token {
         /// User who owns the token.
         user: String,
+    },
+}
+
+/// `ahornblatt delegation-probe …`.
+#[derive(Debug, Subcommand)]
+pub enum DelegationProbeCommand {
+    /// Serves the probe: `/whoami` over mTLS (the caller's SPIFFE ID and the `Txn-Token` are
+    /// checked: signature, `typ`, `iss`, `aud`, `exp`), `/health` without data, and a page with the
+    /// last calls and counter-check buttons on 127.0.0.1 only. Needs `SPIFFE_ENDPOINT_SOCKET` and
+    /// `AHORNBLATT_IDENTITY_URL` (`AHORNBLATT_IDENTITY_SPIFFE_ID` for the service's ID); never a token in
+    /// any output.
+    Serve {
+        /// mTLS port; default `AHORNBLATT_SPIFFE_PORT` or 8443.
+        #[arg(long)]
+        mtls_port: Option<u16>,
+        /// Port of `/health` (all addresses).
+        #[arg(long, default_value_t = 8080)]
+        health_port: u16,
+        /// Port of the page (127.0.0.1 only).
+        #[arg(long, default_value_t = 8081)]
+        page_port: u16,
     },
 }
 

@@ -188,3 +188,36 @@ fn moderation_adds_its_verdict_type() {
             .any(|node| node.id == "moderate")
     );
 }
+
+#[test]
+fn a_result_contract_sends_every_answer_through_report_result() {
+    use ahornblatt_spec_model::ResultSpec;
+    let result = ResultSpec {
+        required_fields: vec!["status".into(), "summary".into()],
+        allowed_statuses: vec!["completed".into(), "blocked".into()],
+    };
+    let expansion = try_expand(json!({ "kind": "verified" })).unwrap();
+
+    let graph = ahornblatt_strategies::report_result(expansion.graph, &result);
+
+    let report = graph.nodes.iter().find(|node| node.id == "report").unwrap();
+    assert_eq!(report.kind, "report_result");
+    assert_eq!(
+        report.params,
+        Some(json!({ "type": "AgentResult", "allowed_statuses": ["completed", "blocked"] }))
+    );
+    let into_finish: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.to == "finish")
+        .map(|edge| edge.from.as_str())
+        .collect();
+    assert_eq!(into_finish, ["report"]);
+    let into_report: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.to == "report")
+        .map(|edge| edge.from.as_str())
+        .collect();
+    assert_eq!(into_report, ["accept"]);
+}

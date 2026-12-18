@@ -89,15 +89,25 @@ pub enum Child {
     /// A reference `harness:<harness>` that is not resolved (the read had no
     /// [`ReadOptions::harness_links`]): a leaf like a remote agent, with no address yet.
     Harness { name: String, harness: String },
+    /// A call that ships a spec to a worker (`worker_spec`, ADR-0142 stage 5): an A2A agent at
+    /// `url` and the caller's spec file as written, which every call sends inline. `envelope`
+    /// is the pool member the entry names.
+    Worker {
+        name: String,
+        url: String,
+        spec: serde_json::Value,
+        envelope: Option<String>,
+    },
 }
 
 impl Child {
     /// The name in `agent_tools`.
     pub fn name(&self) -> &str {
         match self {
-            Self::Local { name, .. } | Self::Remote { name, .. } | Self::Harness { name, .. } => {
-                name
-            }
+            Self::Local { name, .. }
+            | Self::Remote { name, .. }
+            | Self::Harness { name, .. }
+            | Self::Worker { name, .. } => name,
         }
     }
 }
@@ -498,6 +508,24 @@ impl<'a> Reader<'a> {
                         node,
                     });
                 }
+                // A resolved entry (an image's document, an explicit URL): the worker is known,
+                // the spec file is read and shipped as it is.
+                (None, Some(url)) if tool.worker_spec.is_some() => {
+                    let relative = tool.worker_spec.as_deref().unwrap_or_default();
+                    match crate::worker_spec::load(file, relative) {
+                        Ok(loaded) => children.push(Child::Worker {
+                            name: name.clone(),
+                            url: url.clone(),
+                            spec: loaded.document,
+                            envelope: tool.envelope.clone(),
+                        }),
+                        Err(message) => self.errors.push(format!(
+                            "{}:/agent_tools/{}/worker_spec: {message}",
+                            file.display(),
+                            ahornblatt_spec::escape_pointer_token(name)
+                        )),
+                    }
+                }
                 (None, Some(url)) => children.push(Child::Remote {
                     name: name.clone(),
                     url: url.clone(),
@@ -562,12 +590,37 @@ impl<'a> Reader<'a> {
             name: name.to_owned(),
             harness: harness.to_owned(),
         };
+        if tool.worker_spec.is_some() {
+            return self.worker_child(node, file, name, tool, pointer, chain);
+        }
         let Some(links) = &self.options.harness_links else {
             return Some(unresolved);
         };
         if links.is_local() {
             return self.local_harness_child(node, file, name, tool, pointer, chain);
         }
+        self.cluster_harness_child(node, file, name, tool, pointer)
+    }
+
+    /// The entry `harness:<harness>` resolved to the target's address and identity; the entry of
+    /// the node's spec is updated, the child is the A2A agent (`Child::Remote`).
+    fn cluster_harness_child(
+        &mut self,
+        node: usize,
+        file: &Path,
+        name: &str,
+        tool: &ahornblatt_spec::AgentToolSpec,
+        pointer: &str,
+    ) -> Option<Child> {
+        let reference = tool.url.as_deref().unwrap_or_default();
+        let harness = ahornblatt_spec::parse_harness_reference(reference)
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let unresolved = Child::Harness {
+            name: name.to_owned(),
+            harness: harness.to_owned(),
+        };
+        let links = self.options.harness_links.clone()?;
         let base = pointer.strip_suffix("/url").unwrap_or(pointer);
         let linked = links
             .resolve(harness)
@@ -596,6 +649,108 @@ impl<'a> Reader<'a> {
                 Some(unresolved)
             }
         }
+    }
+
+    /// The entry `harness:<worker>` with `worker_spec` (ADR-0142 stage 5): the spec file is read
+    /// (below the node's folder, self-contained) and checked against the target's envelope.
+    /// Without links the entry stays a leaf; with local links the spec runs as a local sub-agent;
+    /// otherwise the entry is resolved like any harness reference and the child ships the spec.
+    fn worker_child(
+        &mut self,
+        node: usize,
+        file: &Path,
+        name: &str,
+        tool: &ahornblatt_spec::AgentToolSpec,
+        pointer: &str,
+        chain: &mut Vec<PathBuf>,
+    ) -> Option<Child> {
+        let reference = tool.url.as_deref().unwrap_or_default();
+        let harness = ahornblatt_spec::parse_harness_reference(reference)
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let unresolved = Child::Harness {
+            name: name.to_owned(),
+            harness: harness.to_owned(),
+        };
+        let base = pointer.strip_suffix("/url").unwrap_or(pointer).to_owned();
+        let relative = tool.worker_spec.as_deref().unwrap_or_default();
+        let loaded = match crate::worker_spec::load(file, relative) {
+            Ok(loaded) => loaded,
+            Err(message) => {
+                self.errors
+                    .push(format!("{}:{base}/worker_spec: {message}", file.display()));
+                return Some(unresolved);
+            }
+        };
+        let Some(links) = self.options.harness_links.clone() else {
+            return Some(unresolved);
+        };
+        let problems = crate::worker_spec::check(&links, tool, &loaded.document, &base);
+        if !problems.is_empty() {
+            for (at, message) in problems {
+                self.errors
+                    .push(format!("{}:{at}: {message}", file.display()));
+            }
+            return Some(unresolved);
+        }
+        if links.is_local() {
+            return self.local_worker_child(node, file, name, tool, &loaded.file, chain);
+        }
+        match self.cluster_harness_child(node, file, name, tool, pointer)? {
+            Child::Remote { url, .. } => Some(Child::Worker {
+                name: name.to_owned(),
+                url,
+                spec: loaded.document,
+                envelope: tool.envelope.clone(),
+            }),
+            other => Some(other),
+        }
+    }
+
+    /// A local run of a `worker_spec` entry: the spec file is a local sub-agent (the envelope was
+    /// checked; deployed, the same spec is sent to the worker).
+    fn local_worker_child(
+        &mut self,
+        node: usize,
+        file: &Path,
+        name: &str,
+        tool: &ahornblatt_spec::AgentToolSpec,
+        target: &Path,
+        chain: &mut Vec<PathBuf>,
+    ) -> Option<Child> {
+        let pointer = format!(
+            "/agent_tools/{}/worker_spec",
+            ahornblatt_spec::escape_pointer_token(name)
+        );
+        let index =
+            self.child_file(file, &pointer, target, &target.display().to_string(), chain)?;
+        self.notes.push(format!(
+            "{name}: {} runs locally as a sub-agent ({}); deployed it is sent to the worker {}",
+            tool.worker_spec.as_deref().unwrap_or_default(),
+            target.display(),
+            tool.url.as_deref().unwrap_or_default(),
+        ));
+        let from = file
+            .parent()
+            .and_then(|dir| dir.canonicalize().ok())
+            .unwrap_or_else(|| self.root_dir.clone());
+        let local = ahornblatt_spec::AgentToolSpec {
+            spec: Some(relative_path(&from, &self.nodes[index].identity)),
+            url: None,
+            auth: None,
+            headers: Default::default(),
+            worker_spec: None,
+            envelope: None,
+            ..tool.clone()
+        };
+        self.nodes[node]
+            .spec
+            .agent_tools
+            .insert(name.to_owned(), local);
+        Some(Child::Local {
+            name: name.to_owned(),
+            node: index,
+        })
     }
 
     /// A local run (ADR-0128 H13): the entry `harness:<name>` is read as if it were

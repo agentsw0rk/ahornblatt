@@ -25,6 +25,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// What `GET /api/identity/config` tells an agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteConfig {
+    /// `iss` of the Txn-Tokens: the identity service's public URL.
+    pub issuer: String,
     /// `iss` of people's access tokens (Entra).
     pub person_issuer: String,
 }
@@ -103,7 +105,11 @@ impl IdentityClient {
                 let person_issuer = body["person_issuer"]
                     .as_str()
                     .ok_or_else(|| unavailable("no person_issuer".into()))?;
+                let issuer = body["issuer"]
+                    .as_str()
+                    .ok_or_else(|| unavailable("no issuer".into()))?;
                 Ok(RemoteConfig {
+                    issuer: issuer.to_owned(),
                     person_issuer: person_issuer.to_owned(),
                 })
             })
@@ -128,6 +134,22 @@ impl IdentityClient {
         Ok(claims["iss"].as_str() == Some(issuer.as_str()))
     }
 
+    /// For a person-looking bearer (`sub` not a SPIFFE ID) of another issuer than the service's
+    /// `person_issuer`: `(its issuer, the expected one)`. The config is fetched once, so after a
+    /// change of the identity provider this names the stale issuer. Unverified claims, only for the message.
+    pub async fn foreign_issuer(&self, token: &str) -> Option<(String, String)> {
+        let claims = peek_claims(token)?;
+        if claims["sub"]
+            .as_str()
+            .is_none_or(|sub| sub.starts_with("spiffe://"))
+        {
+            return None;
+        }
+        let issuer = claims["iss"].as_str()?;
+        let expected = &self.config().await.ok()?.person_issuer;
+        (issuer != expected).then(|| (issuer.to_owned(), expected.clone()))
+    }
+
     /// Exchanges a person's access token for a Txn-Token at the entry of a request.
     pub async fn exchange(&self, access_token: &str) -> Result<TxnToken, IdentityError> {
         self.request(access_token, ACCESS_TOKEN_TYPE, None).await
@@ -149,6 +171,13 @@ impl IdentityClient {
     /// `exp`).
     pub async fn verify(&self, token: &str) -> Result<TxnClaims, IdentityError> {
         self.verifier.verify(token).await
+    }
+
+    /// Verifies a Txn-Token as [`verify`](Self::verify) does, at the time `now` and with `iss`
+    /// checked against the service's issuer (the delegation probe, ADR-0144).
+    pub async fn verify_strict(&self, token: &str, now: u64) -> Result<TxnClaims, IdentityError> {
+        let issuer = &self.config().await?.issuer;
+        self.verifier.verify_at(token, Some(issuer), now).await
     }
 
     async fn request(

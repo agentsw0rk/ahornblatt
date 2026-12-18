@@ -28,7 +28,7 @@ pub enum UrlLoad {
 /// Loads `url`. `known` are the validators of the indexed content (sent as a conditional
 /// request); `indexed` says that content for this URL exists in the index. A failure with
 /// indexed content keeps it and warns on stderr; without, it is an error naming URL and reason.
-#[cfg(feature = "fetch")]
+#[cfg(feature = "knowledge-urls")]
 pub async fn load_url(
     url: &str,
     known: Option<&UrlValidators>,
@@ -60,12 +60,12 @@ pub async fn load_url(
     Err(format!("knowledge URL {url}: {reason}"))
 }
 
-/// Without the feature `fetch` there is no HTTP client.
-#[cfg(not(feature = "fetch"))]
+/// Without the feature `knowledge-urls` there is no HTTP client.
+#[cfg(not(feature = "knowledge-urls"))]
 pub async fn load_url(
     _url: &str,
     _known: Option<&UrlValidators>,
     _indexed: bool,
 ) -> Result<UrlLoad, String> {
-    Err("this build has no HTTP client for knowledge URLs (feature `fetch`)".into())
+    Err("this build has no HTTP client for knowledge URLs (feature `knowledge-urls`)".into())
 }

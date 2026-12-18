@@ -10,7 +10,7 @@ One derivation for the CLI (`spec egress`, `spec generate --dockerfile`) and for
 - Build-phase entries (tool package registries, git sources of packages and skills) are listed with `phase: build`; they are not needed at run time.
 - The OTLP endpoint is only listed with `Options::otel`; OpenBao only from `Options::credentials_toml`.
 
-- A `fetch.allowed_hosts` entry inside the cluster (`target::is_cluster_host`: `<svc>.<ns>.svc[...]`, `*.<ns>.svc`) has `port: None` and `any_port: true` (the spec does not name a port; the Service decides, `target` prints `:*`); an external one keeps 443, and 80 with `allow_http`. Other kinds carry explicit ports or their scheme's default.
+- A granted host inside the cluster (`target::is_cluster_host`: `<svc>.<ns>.svc[...]`, `*.<ns>.svc`) has `port: None` and `any_port: true` (the spec does not name a port; the Service decides, `target` prints `:*`); an external one keeps 443, and the port of an `insecure_http` entry (else 80) as `http`. Other kinds carry explicit ports or their scheme's default.
 
 - Network grants (ADR-0135): every `tools[].network` / `self_tools.network` host is listed with `https`/443 (purpose `tool <name> (network)` / `self-made tools (network)`, pointer `…/allowed_hosts/<j>`), a cluster host with any port; each `insecure_http` entry as `http` with its port, else 80 (cluster host: any port), pointer `…/insecure_http/<j>`. `app/egress.json` and `agent deploy --egress` follow automatically.
 
@@ -30,3 +30,9 @@ No dependency on the host or on a provider adapter.
 - `cargo test -p ahornblatt-egress`; before the commit `cargo fmt --all` and `cargo xtask check --affected`; before a push `cargo xtask check --full`.
 - A new place in the spec that names a destination is a new case in `derive.rs` with a test in `tests/derive.rs` (and the example specs show it in `ahornblatt-cli/tests/egress.rs`).
 - Update this file when purpose, API, dependencies, or invariants change.
+
+ADR-0147 Q28 (F09.23): an MCP or A2A `url` with a `${VAR}` placeholder is a destination only the variable knows (`by_variable`, `from_env` = the first variable; `address` in `derive.rs`).
+
+ADR-0142 stage 3 (F09.14): `derive_envelopes(&[(name, &WorkerEnvelope)], &Options)` lists what a worker pod reaches – the default hosts of the model providers of `models`, `network.allowed_hosts` (https/443, patterns as written, a cluster host any port), URL entries of `agent_tools` (`harness:<name>` entries are the caller's to resolve), the sources of `tool_packages` and `package_catalogs` (run phase: the worker fetches them at start) and OpenBao / the trace collector from `Options`; for a pool the union, merged like `derive_tree` (pointers `<envelope>:/models/0`). Tests `tests/envelope.rs`.
+
+ADR-0142 stage 4 (F09.15): `derive_envelopes` also lists the module host of every catalog – the host of `module_url`, else for `https://github.com/…` catalogs `release-assets.githubusercontent.com` and `objects.githubusercontent.com` (release downloads there answer with a redirect), else the catalog host itself (already listed) – purpose `package module host`. Test `the_module_hosts_of_catalogs_are_destinations_too`.

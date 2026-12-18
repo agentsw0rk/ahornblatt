@@ -215,7 +215,13 @@ fi
 env_content() {
   echo "# Written by scripts/dev-container-setup.sh - overwritten on every run."
   echo "export PATH=\"\$HOME/.cargo/bin:${NODE_BIN_DIR:+$NODE_BIN_DIR:}\$PATH\""
-  echo 'export CARGO_TARGET_DIR="$HOME/ahornblatt-target"'
+  # A /work disk of its own takes the build output: the home disk may also hold a cluster, which
+  # a full disk takes down.
+  if mountpoint -q /work 2>/dev/null; then
+    echo 'export CARGO_TARGET_DIR="/work/ahornblatt-target"'
+  else
+    echo 'export CARGO_TARGET_DIR="$HOME/ahornblatt-target"'
+  fi
   echo 'export CARGO_INCREMENTAL=0'
   echo 'export CARGO_PROFILE_DEV_DEBUG=0'
   echo 'export CARGO_PROFILE_TEST_DEBUG=0'

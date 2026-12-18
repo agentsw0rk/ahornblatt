@@ -610,6 +610,20 @@ fn identity_serve_needs_a_workload_identity() {
     );
 }
 
+#[test]
+fn delegation_probe_serve_needs_the_identity_service() {
+    if std::env::var_os("AHORNBLATT_IDENTITY_URL").is_some() {
+        return;
+    }
+    let (code, output) = ahornblatt(&["delegation-probe", "serve"]);
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        output.stderr().contains("AHORNBLATT_IDENTITY_URL"),
+        "{}",
+        output.stderr()
+    );
+}
+
 /// Writes a spec without tools and a harness file under `harnesses/` that names it (ADR-0128).
 fn harness_workspace(dir: &ahornblatt_test::TestDir) -> String {
     std::fs::create_dir_all(dir.join("harnesses")).unwrap();
@@ -682,6 +696,98 @@ fn harness_pair(dir: &ahornblatt_test::TestDir, target: &str) -> String {
         .unwrap();
     }
     dir.join("caller.harness.json").display().to_string()
+}
+
+/// A workspace with the caller (an entry `digest`: `worker_spec` `digest.json`, written with the
+/// model `model`) and the worker harness `summarizer` (models `ollama:small*`).
+fn worker_caller(dir: &ahornblatt_test::TestDir, model: &str) -> String {
+    let spec = |name: &str, model: &str, tools: &str| {
+        format!(
+            r#"{{ "spec_version": 1, "name": "{name}", "model": {{ "provider": "ollama", "id": "{model}" }},
+                 "strategy": {{ "kind": "single_run" }}{tools} }}"#
+        )
+    };
+    std::fs::write(
+        dir.join("caller.json"),
+        spec(
+            "caller",
+            "m",
+            r#", "agent_tools": { "digest": { "url": "harness:summarizer",
+               "worker_spec": "digest.json", "description": "Summarises a text" } }"#,
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("digest.json"), spec("digest", model, "")).unwrap();
+    std::fs::write(
+        dir.join("caller.harness.json"),
+        r#"{ "version": 1, "name": "caller", "spec": "caller.json" }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("summarizer.harness.json"),
+        r#"{ "version": 1, "name": "summarizer", "mode": "worker",
+             "worker": { "models": ["ollama:small*"] } }"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("ahornblatt.toml"), "").unwrap();
+    dir.join("caller.harness.json").display().to_string()
+}
+
+#[test]
+fn spec_validate_in_a_workspace_checks_the_worker_spec_against_the_envelope() {
+    let dir = ahornblatt_test::TestDir::new("worker-spec-validate");
+    worker_caller(&dir, "small-1");
+    let spec = dir.join("caller.json");
+    let (code, output) = ahornblatt(&["spec", "validate", spec.to_str().unwrap()]);
+    assert_eq!(code, ExitCode::SUCCESS, "{}", output.stderr());
+
+    worker_caller(&dir, "huge-1");
+    let (code, output) = ahornblatt(&["spec", "validate", spec.to_str().unwrap()]);
+
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        output
+            .stderr()
+            .contains("caller.json:/agent_tools/digest/worker_spec/model"),
+        "{}",
+        output.stderr()
+    );
+}
+
+#[test]
+fn harness_generate_checks_the_worker_spec_and_ships_it_with_the_image() {
+    let dir = ahornblatt_test::TestDir::new("worker-spec-generate");
+    let harness = worker_caller(&dir, "huge-1");
+    let build = dir.join("build");
+    let args = [
+        "harness",
+        "generate",
+        &harness,
+        "--out-dir",
+        build.to_str().unwrap(),
+    ];
+
+    let (code, output) = ahornblatt(&args);
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        output
+            .stderr()
+            .contains("/agent_tools/digest/worker_spec/model"),
+        "{}",
+        output.stderr()
+    );
+
+    worker_caller(&dir, "small-1");
+    let (code, output) = ahornblatt(&args);
+    assert_eq!(code, ExitCode::SUCCESS, "{}", output.stderr());
+    let project = build.join("caller");
+    assert!(project.join("app/digest.json").is_file());
+    let generated: String = files_below(&project)
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .collect();
+    assert!(generated.contains("https://summarizer.summarizer.svc:8443"));
+    assert!(!generated.contains("harness:summarizer"));
 }
 
 #[test]
@@ -1020,4 +1126,141 @@ fn validate_accepts_network_grants_inside_the_tool_policy() {
     let (code, output) = ahornblatt(&["spec", "validate", &file]);
 
     assert_eq!(code, ExitCode::SUCCESS, "{}", output.stderr());
+}
+
+fn worker_file(dir: &ahornblatt_test::TestDir, path: &str, body: &str) -> String {
+    let file = dir.join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        format!(r#"{{ "version": 1, "mode": "worker", {body} }}"#),
+    )
+    .unwrap();
+    file.display().to_string()
+}
+
+#[test]
+fn harness_validate_accepts_a_worker_harness_and_says_what_it_serves() {
+    let dir = ahornblatt_test::TestDir::new("harness-validate-worker");
+    let file = worker_file(
+        &dir,
+        "research.harness.json",
+        r#""name": "research", "worker": { "models": ["ollama:*"],
+            "sandbox": { "runtime_class": "gvisor" } }"#,
+    );
+
+    let (code, output) = ahornblatt(&["harness", "validate", &file]);
+
+    assert_eq!(code, ExitCode::SUCCESS, "{}", output.stderr());
+    assert!(
+        output
+            .stdout()
+            .contains("worker harness 'research' is valid (serves research, sandbox class gvisor)"),
+        "{}",
+        output.stdout()
+    );
+}
+
+#[test]
+fn harness_validate_names_the_pointer_of_a_broken_envelope() {
+    let dir = ahornblatt_test::TestDir::new("harness-validate-broken");
+    let file = worker_file(
+        &dir,
+        "research.harness.json",
+        r#""name": "research", "worker": { "concurrency": 0 }"#,
+    );
+
+    let (code, output) = ahornblatt(&["harness", "validate", &file]);
+
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        output.stderr().contains("research.harness.json:/worker"),
+        "{}",
+        output.stderr()
+    );
+}
+
+#[test]
+fn harness_validate_refuses_a_pool_with_a_missing_member_and_warns_about_credentials() {
+    let dir = ahornblatt_test::TestDir::new("harness-validate-pool");
+    let pool = worker_file(
+        &dir,
+        "pool.harness.json",
+        r#""name": "pool", "pool": { "envelopes": ["a", "b"] }"#,
+    );
+    worker_file(
+        &dir,
+        "a.harness.json",
+        r#""name": "a", "worker": { "credentials": ["X"] }"#,
+    );
+
+    let (code, output) = ahornblatt(&["harness", "validate", &pool]);
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        output
+            .stderr()
+            .contains("pool.harness.json:/pool/envelopes/1"),
+        "{}",
+        output.stderr()
+    );
+
+    worker_file(
+        &dir,
+        "b.harness.json",
+        r#""name": "b", "worker": { "credentials": ["Y"] }"#,
+    );
+    let (code, output) = ahornblatt(&["harness", "validate", &pool]);
+    assert_eq!(code, ExitCode::SUCCESS, "{}", output.stderr());
+    assert!(output.stderr().contains("warning:"), "{}", output.stderr());
+    assert!(
+        output.stderr().contains("credentials"),
+        "{}",
+        output.stderr()
+    );
+    assert!(
+        output.stdout().contains("serves a, b"),
+        "{}",
+        output.stdout()
+    );
+}
+
+#[test]
+fn harness_validate_refuses_a_pool_with_different_sandbox_classes() {
+    let dir = ahornblatt_test::TestDir::new("harness-validate-classes");
+    let pool = worker_file(
+        &dir,
+        "pool.harness.json",
+        r#""name": "pool", "pool": { "envelopes": ["a", "b"] }"#,
+    );
+    worker_file(
+        &dir,
+        "a.harness.json",
+        r#""name": "a", "worker": { "sandbox": { "runtime_class": "gvisor" } }"#,
+    );
+    worker_file(&dir, "b.harness.json", r#""name": "b", "worker": {}"#);
+
+    let (code, output) = ahornblatt(&["harness", "validate", &pool]);
+
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(output.stderr().contains("gvisor"), "{}", output.stderr());
+}
+
+#[test]
+fn harness_generate_says_a_worker_needs_no_project() {
+    let dir = ahornblatt_test::TestDir::new("harness-generate-worker");
+    let file = worker_file(
+        &dir,
+        "research.harness.json",
+        r#""name": "research", "worker": {}"#,
+    );
+
+    let (code, output) = ahornblatt(&["harness", "generate", &file]);
+
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(
+        output.stderr().contains("needs no generated project"),
+        "{}",
+        output.stderr()
+    );
+    assert!(!std::path::Path::new("build/research").exists());
 }

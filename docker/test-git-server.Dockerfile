@@ -15,7 +15,7 @@
 # on 0.0.0.0:8443 over mTLS with the mapping /etc/test-git-server/mapping.json. /tmp must be
 # writable (an emptyDir with a read-only root file system). The Rust version is pinned; keep it
 # in step with docker/cli.Dockerfile.
-FROM rust:1.99-slim-bookworm AS build
+FROM docker.io/library/rust:1.99-slim-bookworm AS build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential cmake \
     && rm -rf /var/lib/apt/lists/*
@@ -23,7 +23,7 @@ WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p ahornblatt-git --features test-git-server --example serve_folder
 
-FROM debian:bookworm-slim AS runtime
+FROM docker.io/library/debian:bookworm-slim AS runtime
 COPY --from=build /src/target/release/examples/serve_folder /usr/local/bin/serve_folder
 RUN mkdir /seed \
     && echo "# test repository of the ahornblatt live check" > /seed/README.md \

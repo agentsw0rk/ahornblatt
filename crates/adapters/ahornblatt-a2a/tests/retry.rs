@@ -1,6 +1,5 @@
 //! Bounded retries of the A2A client (ADR-0133): only where the request most likely did not run.
 
-use std::net::TcpListener as StdListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -81,11 +80,12 @@ fn within_jitter(wait: Duration, nominal_ms: u64) -> bool {
 
 #[tokio::test]
 async fn a_refused_connection_is_retried_and_the_second_attempt_succeeds() {
-    // The endpoint of the card points to a port nobody listens on yet.
-    let port = {
-        let listener = StdListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    // The endpoint of the card points to a port nobody listens on yet. The socket stays bound
+    // (a bound socket that does not listen refuses connections), so no other test of this binary
+    // can get the port from `bind("127.0.0.1:0")` and answer the first attempt.
+    let reserved = tokio::net::TcpSocket::new_v4().unwrap();
+    reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = reserved.local_addr().unwrap().port();
     let card_server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/.well-known/agent-card.json"))
@@ -98,7 +98,7 @@ async fn a_refused_connection_is_retried_and_the_second_attempt_succeeds() {
     let late: Arc<Mutex<Option<MockServer>>> = Arc::default();
     let keep = Arc::clone(&late);
     *pause.on_first.lock().unwrap() = Some(Box::pin(async move {
-        let listener = StdListener::bind(("127.0.0.1", port)).unwrap();
+        let listener = reserved.listen(16).unwrap().into_std().unwrap();
         let server = MockServer::builder().listener(listener).start().await;
         Mock::given(method("POST"))
             .and(path("/rpc"))

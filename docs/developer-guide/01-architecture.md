@@ -129,9 +129,9 @@ dependencies and invariants. Read it before you work on a crate. Here is the sho
 | `ahornblatt-tools` | Tool contract (`Tool`, `DynTool`), `ToolDescriptor`, `ToolRegistry`, port `ToolRuntime`, format of tool packages. |
 | `ahornblatt-graph` | Graph model, node and condition catalog, `Graph<Ctx>` engine on `serde_json::Value`, typed builder. |
 | `ahornblatt-agents` | Agent runtime: `AgentContext`, node implementations, feature pipeline, events, checkpoints, storage ports. |
-| `ahornblatt-spec-model` | The data model of the spec DSL (`AgentSpec` and its parts), strict parsing without strategy expansion (`AgentSpec::parse`), JSON schema, read-only helpers (`providers`, `to_mermaid`, …). No validation (ADR-0108 stage 6). |
+| `ahornblatt-spec-model` | The data model of the spec DSL (`AgentSpec` and its parts), strict parsing without strategy expansion (`AgentSpec::parse`), JSON schema, read-only helpers (`providers`, `to_mermaid`, …), and the worker envelope `WorkerEnvelope` (ADR-0142). No validation (ADR-0108 stage 6). |
 | `ahornblatt-strategies` | The strategy templates: `expand(&StrategySpec)` builds the graph and types of `single_run`, `react`, `verified`, `chat`. Depends only on the model and the node catalog. |
-| `ahornblatt-spec` | Re-exports the model; `AgentSpecExt` (`from_json` = parse + expand, `validate`, `warnings`), JSON schema, semantic validation with JSON pointer errors (one rule module per concern in `src/validate/`, ADR-0108). |
+| `ahornblatt-spec` | Re-exports the model; `AgentSpecExt` (`from_json` = parse + expand, `validate`, `warnings`), JSON schema, semantic validation with JSON pointer errors (one rule module per concern in `src/validate/`, ADR-0108), and the admission check `admit(&WorkerEnvelope, &AgentSpec)` for worker agents (`src/worker/`, ADR-0142): every property of the `AgentSpec` schema needs a row in `worker/rules.rs`, a guard test fails otherwise, so **a new spec field always comes with an admission decision**. |
 | `ahornblatt-interpreter` | Runs a validated spec without compiling. |
 | `ahornblatt-generator` | Generates a Rust crate from a spec (`Cargo.toml`, `src/lib.rs`, built tools); there is no source map. |
 | `ahornblatt-builder-agent` | Generates a valid spec from a requirement in text form and repairs it. |
@@ -158,7 +158,7 @@ dependencies and invariants. Read it before you work on a crate. Here is the sho
 | `ahornblatt-builtin-tools` | Light built-in tools: files under a root, key-value, to-do, think, user input/output (no `git2`, no `reqwest`). |
 | `ahornblatt-tools-git` | Git tools for one repository on libgit2 (through `ahornblatt-git`). |
 | `ahornblatt-http-guard` | The shared HTTP guard (ADR-0135): host matching, address rules, resolve and pin, redirects per hop, headers per host; `GuardedToolHttp` implements the port `ToolHttp` of tool ABI v2. |
-| `ahornblatt-tools-web` | The `fetch` tool on the guard: allow-listed hosts, workload identity as a hop hook, HTML to text. |
+| `ahornblatt-tools-web` | The page loader of knowledge URLs (`fetch_page`, HTML to text, ADR-0113). The `fetch` tool is the tool package `fetch` since ADR-0141. |
 | `ahornblatt-tools-command` | The `run_command` tool: allowlist or shell mode, cleared environment, process-group kill on timeout (Unix only; ADR-0099). |
 | `ahornblatt-mcp` | MCP client and server: tools from MCP servers as ahornblatt tools. |
 | `ahornblatt-a2a` | A2A client: remote agents as sub-agents. |
@@ -184,7 +184,7 @@ dependencies and invariants. Read it before you work on a crate. Here is the sho
 | `ahornblatt-cli` | The `ahornblatt` program (`spec validate`, `run`, `chat`, `serve`, `generate`, …); its `tools` subcommand delegates to `ahornblatt-tools-app`. |
 | `ahornblatt-tools-app` | The `ahornblatt-tools` program (ADR-0118): `build`, `pack`, `push`, `pull`, `inspect`, `lock`, `keygen`, `validate` as a library plus a small binary (about 8 MB, a cold release build in under a minute). The package has this name because the domain crate `ahornblatt-tools` holds the other. Depends on `ahornblatt-config`, `-spec`, `-tools`, `-toolbuild`, `-toolpkg` and `-agent-tree` only. |
 | `ahornblatt-k8-ops-app` | The `ahornblatt-k8-ops` program (ADR-0120): `doctor`, `oidc install`, `openbao setup`, `agent add/list/remove/check/deploy/status/logs/undeploy`, `secret set/get/list/delete`, `trust-domain set/restore` over `ahornblatt-k8s`, `ahornblatt-openbao` and `ahornblatt-agent-tree` (the tree of `agent deploy --spec`). Depends on no other app crate; nothing depends on it. |
-| `ahornblatt-server` | The HTTP side: agents as an HTTP service and A2A server, the chat API with its observations, the start of generated services (ADR-0108, stage 4c); depends on the host. |
+| `ahornblatt-server` | The HTTP side: agents as an HTTP service and A2A server, the chat API with its observations, the start of generated services (ADR-0108, stage 4c), and the worker pipeline `worker::Worker` behind `ahornblatt worker serve` (feature `worker`, ADR-0142 stage 2: admit, task directory, slots, audit line); depends on the host. |
 
 On top of that there is `xtask/` with development tools (so far only `check-arch`).
 
@@ -271,6 +271,54 @@ and then calls two functions from `ahornblatt-spec` (methods of the extension tr
   (e.g. `single_run`, `react`) into an ordinary graph
   ([ADR-0041](../adr/0041-strategy-templates.md)). After that, nobody sees the strategy anymore,
   only the graph.
+- The optional `definition` section (agent identity, [ADR-0143](../adr/0143-agent-definitions.md),
+  stage 1) is `DefinitionSpec` in `ahornblatt-spec-model` (`src/definition.rs`, strict like the
+  rest); `definition_file` is resolved by the reader (`ahornblatt-agent-tree`,
+  `resolve_definition_file`, like `tool_files`) before parsing, so `from_json`, the generator and
+  `SPEC_JSON` only ever see the inline section. `validate/definition.rs` checks it at a fixed
+  place of the validation order (after `limits`); `warn_definition` is its one warning. Stage 2
+  (F13.18) renders it: `render_definition`/`render_system`/`render_task` in
+  `ahornblatt-spec-model` (`src/render.rs`, pure) build the text; the interpreter puts sections 1
+  and 2 into the system message at load time, the generator writes the same string as a literal
+  into `prompt()`; both give each run `AgentRun::with_definition_prompt(task, max_steps)`
+  (`ahornblatt-agents`), which pins section 3 as the second system message of a fresh run and
+  installs the status interceptor for section 4 (never stored; rebuilt from the counters and the
+  todo list in the agent storage, so it is right after a resume). `from_json` puts a `task`
+  (`get_field goal`) step in front of a strategy when a definition and a work order input are
+  given. The equivalence case `definition_developer.json` compares the prompts of both modes
+  (`MockLlmClient::echoing_prompt`). Stage 3 (F13.19) adds the result contract: `from_json` calls
+  `ahornblatt_strategies::report_result` for a strategy of a spec with `definition.result`, which
+  sends every edge into `finish` through a `report_result` node (catalog kind, implementation
+  `nodes::report_result` in `ahornblatt-agents`, template in the generator) and adds the type
+  `AgentResult` (`ResultSpec::agent_result_schema`) and the output. The node asks for the result
+  with the existing structured-answer retries and checks it with `result_contract::check_result`:
+  allowed status, `criteria_met` against the criteria count that `AgentRun::with_result_contract`
+  stored, `verification_calls` against the tool ledger (`ahornblatt.tool_ledger` in the agent
+  storage, appended by `ToolExecution` only when the run keeps one, so snapshots of other runs
+  do not change), `escalation` with `blocked`. Every check emits `result_checked`; a result that
+  stays invalid after two retries fails the node, so the run ends with `agent_failed`. The
+  runtime stop (stage 4, F13.20) lives in `AgentRun::run` (`stop_with_result`): when a run with
+  `with_result_contract` fails with `MaxStepsExceeded` or an exhausted budget, it builds the
+  `budget_exceeded` result (summary, progress from the tool ledger and the todo list, open todo
+  items as open issues) without a model call, emits `result_checked` with `source: runtime` and
+  completes; the output type is built from the JSON with serde, so interpreter (`Value`) and
+  generated code (`AgentResult`) share the code path. The equivalence case `definition_result.json` compares both modes.
+  Continuing (stage 5, F13.22): a run with a result contract keeps its original input in the
+  storage (`ahornblatt.input`); `report_result` stores the status of a valid result
+  (`ahornblatt.result_status`) and saves the context when it is `blocked`, so the last checkpoint
+  holds the history up to the report. `AgentRun::continued()` is the lifecycle of the continuation
+  (no recall, no second pin of the task, criteria and ledger of the checkpoint, status forgotten);
+  `continuation_input(original, decision)` builds the input of the graph (text → the decision, a
+  work order → its `goal` replaced). `InterpretedAgent::continue_with` and, for generated code,
+  `RunHandles.continue_with` (`continuation_input`, `resumed_state`; `continue_provisioned`)
+  restore the context and start the graph from `start`; the equivalence test
+  `generated_crates_behave_like_the_interpreter` also runs `definition_blocked.json` through a
+  blocked run and its continuation in both modes. The A2A mapping is described with the server.
+  Documentation (stage 6, F13.23): `docs_examples.rs` loads the examples of
+  `docs/user-guide/examples/15-definition/` and runs `upgrader.json` (blocked, then continued with a
+  decision) and `upgrader-budget.json` (`max_steps` 1, runtime-built `budget_exceeded`) against a
+  `MockLlmClient`; the user guide chapter 17 describes them. New examples of the definition
+  belong there, with a test of their behaviour, not only of their validity.
 - `spec.validate()` checks against the catalogs: IDs, namespaces, edges, types at the edges,
   tools, subgraphs. It returns **all** errors at once, each with a JSON pointer.
 

@@ -38,6 +38,13 @@ pub(crate) struct Accounting {
     tool_calls: Arc<Mutex<u64>>,
 }
 
+/// Handles on the counters of a run (see [`Accounting::shared`]).
+pub(crate) struct SharedCounters {
+    pub(crate) usage: Arc<Mutex<Option<Usage>>>,
+    pub(crate) tool_calls: Arc<Mutex<u64>>,
+    pub(crate) budget: Option<Budget>,
+}
+
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -95,6 +102,16 @@ impl Accounting {
     /// Sum of the costs; `None` without a price table or a known model.
     pub(crate) fn cost(&self) -> Option<f64> {
         *locked(&self.cost)
+    }
+
+    /// The shared counters and the limits, for a reader that must see later changes (the running
+    /// status of a definition prompt, ADR-0143).
+    pub(crate) fn shared(&self) -> SharedCounters {
+        SharedCounters {
+            usage: Arc::clone(&self.usage),
+            tool_calls: Arc::clone(&self.tool_calls),
+            budget: self.budget,
+        }
     }
 
     /// Executed tool calls so far.

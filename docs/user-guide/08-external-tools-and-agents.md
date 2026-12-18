@@ -201,6 +201,50 @@ MCP over HTTP: no connection to https://tickets-mcp.tools.svc:8443/mcp (refused 
 
 The first means the server answered with another identity than `id`: fix `id`. The second means nothing is listening or a NetworkPolicy keeps you out. Details: [chapter 9](09-operations.md#agents-calling-agents-with-spiffe), [chapter 13](13-setting-up-a-cluster.md#letting-agents-call-each-other) and the reference ([`auth.spiffe`](reference-spec.md#authspiffe-in-agent_toolsid-and-mcp_serversid)).
 
+`url` of a remote server (and of an A2A agent) may name an environment variable, `"url": "${STUDIO_URL}"` – also as a part of the address: the address of a service that only the place where the agent starts knows stays out of the spec. A missing variable stops the start with its name; the variable counts as one the spec names itself (credential sources may supply it), and `agent deploy --egress` leaves the address to it.
+
+### All tools of a server, fresh on every run: `"tools": "*"`
+
+`tools` is a list of names. Write `"tools": "*"` – or leave `tools` out – to offer every tool the server has:
+
+```json
+"mcp_servers": { "studio": { "url": "https://studio.example/mcp" } }
+```
+
+A served agent (`spec serve`, A2A, MCP, `/run`) asks such a server for its tools again at the start of every run, so a tool the server added since is there without redeploying the agent, and the server decides what the agent sees. Within one run the list stays as it was asked. Notes:
+
+- A list of names is checked once, at the start; a name the server does not offer stops the agent from starting. `"*"` cannot be inside a list.
+- The names of an `"*"` server are unknown before the run, so `validate` cannot see collisions with other tools, and `tools` of a subgraph cannot name them.
+- A server that does not answer at the start (not up yet, e.g. both restart together after a deploy) does not stop an agent whose entry says `"*"`: the agent starts without the tools of that server, says so once on stderr, and every run asks the server again, so the tools appear as soon as it is reachable, without a restart. Waiting for the server is bounded (30 s at the start, 5 s per run), so a server that stays down or silent does not hold the runs. This holds for `"*"` only, and not with `resources: true`: a list of names or the resource tools are required and stop the start. A missing `${VAR}` in `url` or `headers` is no outage and still stops it.
+- `spec run` and `chat` ask again for every run (in `chat`: every message), too. If the server does not answer for a run, the tools of the start stay.
+- Generated crates (`spec generate`) behave the same: the generated service (`--service`) and `run_provisioned` offer the model the tools listed for that run. Code that calls the plain entry points (`run`, `run_with_tools`) passes no tools of such a server.
+
+### Slow tools: `timeout`
+
+A call that waits for a person's approval or a long build needs more than the default ten minutes without data. Give the entry a `timeout` (`s`, `m` or `h`, at most `"2h"`); it works the same for `agent_tools` with a `url`:
+
+```json
+"mcp_servers": { "approvals": { "url": "https://studio.example/mcp", "tools": ["ask"], "timeout": "30m" } }
+```
+
+When a run is stopped, the calls it waits for end at once.
+
+### What an MCP server learns about the run (run context)
+
+Every `tools/call` carries the run's context in `params._meta` (ADR-0147), so a server can tie the call to a run and a conversation and, with OpenTelemetry, join the agent's trace:
+
+```json
+"_meta": {
+  "ahornblatt.io/run": "run-3f9a…",
+  "ahornblatt.io/context": "context-…",
+  "ahornblatt.io/task": "task-…",
+  "ahornblatt.io/turn": "t1",
+  "traceparent": "00-<trace id>-<span id>-01"
+}
+```
+
+`context` and `task` exist for a run started over A2A (`contextId`, `taskId`). Of the A2A `message.metadata` the caller sent, only the entries whose key starts with `ahornblatt.io/` (like `ahornblatt.io/turn`) are passed on as given; other keys stay in the run and never reach an MCP server; `run`, `context`, `task` and `traceparent` always win over a metadata entry of the same name. `traceparent` is there when the run is traced. Without any of it there is no `_meta`. Secrets never go into `_meta`: the Txn-Token stays a header, and every MCP server the agent calls sees the metadata, so send only what such a server may know.
+
 ### Typical errors
 
 ```text

@@ -115,6 +115,38 @@ fn the_ollama_host_is_read_with_its_scheme_and_checked() {
 }
 
 #[test]
+fn the_workspace_trace_default_is_read_and_checked() {
+    let dir = TestDir::new("harness-otel");
+    let harness = config_in(
+        &dir,
+        "[harness]\notel = true\notel_endpoint = \"http://collector.obs.svc:4318\"\n",
+    );
+    let config = ahornblatt_agent_tree::harness_config(&harness).unwrap();
+    assert!(config.otel);
+    assert_eq!(
+        config.otel_endpoint.as_deref(),
+        Some("http://collector.obs.svc:4318")
+    );
+
+    let none = TestDir::new("harness-otel-none");
+    let config = ahornblatt_agent_tree::harness_config(&config_in(&none, "[harness]\n")).unwrap();
+    assert!(!config.otel && config.otel_endpoint.is_none());
+
+    for (text, message) in [
+        ("otel = \"yes\"", "[harness] otel must be true or false"),
+        (
+            "otel_endpoint = \"collector:4318\"",
+            "[harness] otel_endpoint 'collector:4318'",
+        ),
+    ] {
+        let bad = TestDir::new("harness-otel-bad");
+        let harness = config_in(&bad, &format!("[harness]\n{text}\n"));
+        let error = ahornblatt_agent_tree::harness_config(&harness).unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[test]
 fn the_egress_settings_are_read_and_checked() {
     let dir = TestDir::new("harness-egress");
     let harness = config_in(

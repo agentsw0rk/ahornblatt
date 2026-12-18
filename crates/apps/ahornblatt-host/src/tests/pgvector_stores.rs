@@ -46,6 +46,7 @@ fn model() -> ModelSpec {
         fallbacks: Vec::new(),
         temperature: None,
         think: None,
+        allowed: None,
     }
 }
 

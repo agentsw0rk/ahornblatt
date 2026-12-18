@@ -129,6 +129,38 @@ fn appends_tool_definitions_from_their_own_files() {
 
 /// ADR-0080: errors with a location uniformly appear as `<file>:<pointer>: <message>`.
 #[test]
+fn the_schema_knows_the_definition_and_its_file() {
+    let schema = ahornblatt_host::spec_schema();
+
+    assert_eq!(
+        schema["properties"]["definition_file"]["type"],
+        json!("string")
+    );
+    assert!(schema["properties"]["definition"].is_object());
+    assert_eq!(
+        schema["$defs"]["DefinitionSpec"]["additionalProperties"],
+        json!(false)
+    );
+}
+
+#[test]
+fn a_spec_with_a_definition_file_loads_and_validates_through_the_loader() {
+    let dir = dir("definition-file");
+    std::fs::write(
+        dir.join("developer.agent.json"),
+        json!({ "id": "developer", "version": "1", "role": "r", "goal": "g" }).to_string(),
+    )
+    .unwrap();
+    let mut spec = spec_with_tools(json!([]));
+    spec["definition_file"] = json!("developer.agent.json");
+    std::fs::write(dir.join("calc.json"), spec.to_string()).unwrap();
+
+    let loaded = load_spec(&dir.join("calc.json")).unwrap();
+
+    assert_eq!(loaded.definition.unwrap().id, "developer");
+}
+
+#[test]
 fn reports_errors_with_a_pointer_as_file_colon_pointer() {
     let dir = ahornblatt_test::TestDir::new("located");
     let typo = dir.join("typo.json");

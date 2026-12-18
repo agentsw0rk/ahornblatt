@@ -151,7 +151,7 @@ async fn run_with_options(
             input,
             external,
             options.features.clone(),
-            options.handles(provisioned.prices()),
+            provisioned.run_handles(&options).await?,
         )
         .await
 }

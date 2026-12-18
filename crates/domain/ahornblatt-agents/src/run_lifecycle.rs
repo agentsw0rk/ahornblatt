@@ -6,18 +6,22 @@
 use std::sync::Arc;
 
 use ahornblatt_graph::{EngineError, NodeError};
-use ahornblatt_prompt::Attachment;
+use ahornblatt_prompt::{Attachment, Message};
 use ahornblatt_tools::KnowledgeContext;
 use futures_util::future::BoxFuture;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::AgentContext;
 use crate::checkpoints::CheckpointStore;
-use crate::events::{AgentEvent, OnBehalfOf, TraceParent};
+use crate::events::{AgentEvent, DefinitionInfo, OnBehalfOf, ResultSource, TraceParent};
 use crate::knowledge::inject_knowledge;
 use crate::memory::{ChatHistoryStore, FactMemory, recall_facts, remember_facts, text_of};
 use crate::observer::AgentObserver;
+use crate::result_contract::{
+    CRITERIA_KEY, RESULT_STATUS_KEY, RUN_INPUT_VALUE_KEY, TOOL_LEDGER_KEY,
+};
 
 /// Why a run failed; the run reported it as `agent_failed`.
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +58,9 @@ fn ambient_trace_parent() -> Option<TraceParent> {
 /// (ADR-0077).
 const RUN_INPUT_KEY: &str = "ahornblatt.run_input";
 
+/// Key of the task list of the todo tools in the agent storage (ADR-0098), read as plain JSON.
+const TODO_STATE_KEY: &str = "ahornblatt.todo";
+
 /// One agent run: the options of the lifecycle around a graph run (ADR-0116).
 pub struct AgentRun {
     input: Value,
@@ -66,9 +73,20 @@ pub struct AgentRun {
     attachments: Vec<Attachment>,
     checkpoints: Option<(Arc<dyn CheckpointStore>, String)>,
     resumed: bool,
+    continued: bool,
     caller: Option<String>,
     trace_parent: Option<TraceParent>,
     on_behalf_of: Option<OnBehalfOf>,
+    definition: Option<DefinitionPrompt>,
+    criteria: Option<usize>,
+    definition_info: Option<DefinitionInfo>,
+}
+
+/// The parts of a definition prompt (ADR-0143 D5) that the run owns: the task, pinned as a
+/// system message, and the step limit shown in the running status.
+struct DefinitionPrompt {
+    task: String,
+    max_steps: Option<usize>,
 }
 
 impl AgentRun {
@@ -85,10 +103,47 @@ impl AgentRun {
             attachments: Vec::new(),
             checkpoints: None,
             resumed: false,
+            continued: false,
             caller: None,
             trace_parent: None,
             on_behalf_of: None,
+            definition: None,
+            criteria: None,
+            definition_info: None,
         }
+    }
+
+    /// The run of an agent with a definition (ADR-0143 D5): `task` (section 3, rendered from
+    /// the input; empty for none) is pinned as a system message behind the system prompt, so
+    /// compression keeps it and a conversation store does not save it, and the running status
+    /// (section 4) is added to every request, also after a resume. `max_steps` is the step limit
+    /// of the graph. A resumed run keeps the task of its checkpoint.
+    pub fn with_definition_prompt(
+        mut self,
+        task: impl Into<String>,
+        max_steps: Option<usize>,
+    ) -> Self {
+        self.definition = Some(DefinitionPrompt {
+            task: task.into(),
+            max_steps,
+        });
+        self
+    }
+
+    /// The run of an agent with `definition.result` (ADR-0143 D6): a fresh run keeps the number
+    /// of acceptance criteria of its work order and an empty tool ledger in the agent storage,
+    /// which `report_result` checks the result against; a resumed run keeps those of its
+    /// checkpoint.
+    pub fn with_result_contract(mut self, criteria: usize) -> Self {
+        self.criteria = Some(criteria);
+        self
+    }
+
+    /// The agent definition the run follows (ADR-0143 D9); reported as `definition` in
+    /// `agent_starting`, so that logs and traces tell which definition and version ran.
+    pub fn with_definition_info(mut self, info: DefinitionInfo) -> Self {
+        self.definition_info = Some(info);
+        self
     }
 
     /// Automatic long-term memory (ADR-0069): with `recall` the relevant facts are added to the
@@ -138,6 +193,19 @@ impl AgentRun {
         self
     }
 
+    /// The run continues a run that ended `blocked` with a decision (ADR-0143 D8): the context
+    /// is restored from its last checkpoint and the graph starts again from `start` with the
+    /// input of [`AgentRun::new`] (the original input with the decision, see
+    /// `result_contract::continuation_input`). Like [`AgentRun::resumed`] it neither recalls,
+    /// pins the task again nor stores the criteria and the ledger anew – they are the ones of
+    /// the checkpoint, so limits, evidence and the todo list count on – and it forgets that the
+    /// run was blocked.
+    pub fn continued(mut self) -> Self {
+        self.resumed = true;
+        self.continued = true;
+        self
+    }
+
     /// The SPIFFE ID of the calling workload (ADR-0109); reported as `caller` in
     /// `agent_starting`. Never a token.
     pub fn with_caller(mut self, caller: Option<String>) -> Self {
@@ -176,7 +244,7 @@ impl AgentRun {
     /// `agent_failed`, carrying usage and cost.
     pub async fn run<O, G>(self, ctx: &mut AgentContext, graph: G) -> Result<O, RunError>
     where
-        O: Serialize + Send,
+        O: Serialize + DeserializeOwned + Send,
         G: for<'a> FnOnce(
                 &'a mut AgentContext,
                 &'a AgentObserver,
@@ -186,6 +254,20 @@ impl AgentRun {
         let fresh = !self.resumed;
         if let (true, Some(memory)) = (self.compressed, &self.memory) {
             ctx.set_fact_memory(Arc::clone(memory));
+        }
+        if let Some(definition) = &self.definition {
+            if fresh && !definition.task.is_empty() {
+                ctx.append(Message::system(definition.task.clone()));
+            }
+            ctx.show_status(definition.max_steps);
+        }
+        if let (true, Some(criteria)) = (fresh, self.criteria) {
+            let _ = ctx.store(CRITERIA_KEY, &criteria);
+            let _ = ctx.store(TOOL_LEDGER_KEY, &Vec::<Value>::new());
+            let _ = ctx.store(RUN_INPUT_VALUE_KEY, &self.input);
+        }
+        if self.continued {
+            ctx.remove(RESULT_STATUS_KEY);
         }
         // The history of the conversation follows the system prompt; what the run adds to it
         // (including recalled facts) is stored again.
@@ -205,6 +287,9 @@ impl AgentRun {
             caller: self.caller.clone(),
             trace_parent: self.trace_parent.clone().or_else(ambient_trace_parent),
             on_behalf_of: self.on_behalf_of.clone(),
+            definition: self.definition_info.clone(),
+            worker: ahornblatt_tools::current_run_context()
+                .and_then(|context| context.worker.clone()),
         });
         if fresh {
             if let (true, Some(memory)) = (self.recall, &self.memory) {
@@ -223,7 +308,13 @@ impl AgentRun {
             ctx.set_progress_saver(observer.progress_saver());
         }
         let result = graph(ctx, &observer).await.map_err(RunError::from);
-        let outcome = self.conclude(ctx, result, &input_text, system).await;
+        let failed = result.is_err();
+        let result = self.stop_with_result(ctx, result);
+        // A stopped run has no budget left to ask for facts to remember.
+        let stopped = failed && result.is_ok();
+        let outcome = self
+            .conclude(ctx, result, &input_text, system, stopped)
+            .await;
         match outcome {
             Ok((output, value)) => {
                 ctx.emit(AgentEvent::AgentCompleted {
@@ -244,6 +335,40 @@ impl AgentRun {
         }
     }
 
+    /// A runtime stop of a run with a result contract (ADR-0143 D7): when the graph failed
+    /// because the step limit or the budget is exhausted, the run ends with a `budget_exceeded`
+    /// result built from what the runtime counted – no model call, nothing claimed that the
+    /// model did not record – and reports it as `result_checked` with the source `runtime`.
+    /// Every other error, and every run without a contract, stays a failure.
+    fn stop_with_result<O: DeserializeOwned>(
+        &self,
+        ctx: &AgentContext,
+        result: Result<O, RunError>,
+    ) -> Result<O, RunError> {
+        let (Some(_), Err(RunError::Graph(error))) = (self.criteria, &result) else {
+            return result;
+        };
+        let reason = match error {
+            EngineError::MaxStepsExceeded { .. } => error.to_string(),
+            _ => match ctx.budget_exhausted() {
+                Some(reason) => reason,
+                None => return result,
+            },
+        };
+        let stopped = budget_exceeded_result(ctx, &reason);
+        match serde_json::from_value::<O>(stopped) {
+            Ok(output) => {
+                ctx.emit(AgentEvent::ResultChecked {
+                    status: Some(BUDGET_EXCEEDED.to_owned()),
+                    source: ResultSource::Runtime,
+                    problems: Vec::new(),
+                });
+                Ok(output)
+            }
+            Err(_) => result,
+        }
+    }
+
     /// What happens to a finished graph run before it is reported: the output as JSON, the
     /// facts to remember and the conversation to save. Any error here fails the run.
     async fn conclude<O: Serialize>(
@@ -252,10 +377,11 @@ impl AgentRun {
         result: Result<O, RunError>,
         input_text: &str,
         system: usize,
+        stopped: bool,
     ) -> Result<(O, Value), RunError> {
         let output = result?;
         let value = serde_json::to_value(&output).map_err(RunError::Output)?;
-        if let (true, Some(memory)) = (self.remember, &self.memory) {
+        if let (true, Some(memory)) = (self.remember && !stopped, &self.memory) {
             // A checkpoint run remembers the input kept in the storage, also after a resume.
             let input = match &self.checkpoints {
                 Some(_) => ctx.load::<String>(RUN_INPUT_KEY).ok().flatten(),
@@ -274,6 +400,55 @@ impl AgentRun {
         }
         Ok((output, value))
     }
+}
+
+/// The status of a result the runtime built after a stop (ADR-0143 D7).
+const BUDGET_EXCEEDED: &str = "budget_exceeded";
+
+/// The `AgentResult` of a runtime stop: the status, the reason, and the progress the runtime
+/// knows – successful tool calls from the ledger and the items of the todo list in the agent
+/// storage. The open items are the open issues; every other field of the type is empty (also
+/// `escalation`, so a spec that requires it still gets a result that fits its struct).
+fn budget_exceeded_result(ctx: &AgentContext, reason: &str) -> Value {
+    let succeeded = ctx
+        .load::<Vec<Value>>(TOOL_LEDGER_KEY)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .iter()
+        .filter(|entry| entry["ok"] == Value::Bool(true))
+        .count();
+    let mut progress = vec![format!(
+        "{succeeded} tool call{} ended without error",
+        if succeeded == 1 { "" } else { "s" }
+    )];
+    let mut open = Vec::new();
+    let todo = ctx.load::<Value>(TODO_STATE_KEY).ok().flatten();
+    for task in todo
+        .as_ref()
+        .and_then(|list| list["tasks"].as_array())
+        .into_iter()
+        .flatten()
+    {
+        let title = task["title"].as_str().unwrap_or_default().to_owned();
+        if task["completed"] == Value::Bool(true) {
+            progress.push(format!("completed: {title}"));
+        } else {
+            progress.push(format!("open: {title}"));
+            open.push(title);
+        }
+    }
+    serde_json::json!({
+        "status": BUDGET_EXCEEDED,
+        "summary": format!("Stopped by the runtime: {reason}"),
+        "changes": [],
+        "verification": [],
+        "verification_calls": [],
+        "criteria_met": [],
+        "open_issues": open,
+        "escalation": "",
+        "progress": progress,
+    })
 }
 
 #[cfg(test)]
@@ -400,6 +575,12 @@ mod tests {
 
     /// Output whose conversion to JSON fails.
     struct Unserializable;
+
+    impl<'de> serde::Deserialize<'de> for Unserializable {
+        fn deserialize<D: serde::Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+            Ok(Unserializable)
+        }
+    }
 
     impl Serialize for Unserializable {
         fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
@@ -537,6 +718,31 @@ mod tests {
     }
 
     #[test]
+    fn the_definition_is_reported_in_agent_starting_only_when_there_is_one() {
+        let starting = |definition: Option<DefinitionInfo>| {
+            let recorder = Arc::new(Recorder::default());
+            let mut ctx = context(&recorder);
+            let mut run = AgentRun::new(json!("hi"));
+            if let Some(definition) = definition {
+                run = run.with_definition_info(definition);
+            }
+            block_on(run.run(&mut ctx, |_, _| Box::pin(async { Ok(json!("done")) }))).unwrap();
+            let events = recorder.0.lock().unwrap();
+            serde_json::to_value(&events[0]).unwrap()
+        };
+        let definition = DefinitionInfo {
+            id: "developer".into(),
+            version: "1.2.0".into(),
+            sha256: "abc".into(),
+        };
+        assert_eq!(
+            starting(Some(definition))["definition"],
+            json!({ "id": "developer", "version": "1.2.0", "sha256": "abc" })
+        );
+        assert!(starting(None).get("definition").is_none());
+    }
+
+    #[test]
     fn agent_starting_without_a_caller_still_parses() {
         let event: AgentEvent =
             serde_json::from_value(json!({ "event": "agent_starting", "input": "hi" })).unwrap();
@@ -546,7 +752,9 @@ mod tests {
                 input: json!("hi"),
                 caller: None,
                 trace_parent: None,
-                on_behalf_of: None
+                on_behalf_of: None,
+                definition: None,
+                worker: None
             }
         );
     }

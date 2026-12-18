@@ -1,0 +1,106 @@
+{
+  "spec_version": 1,
+  "name": "docs_fixer",
+  "model": {
+    "provider": "ollama",
+    "id": "qwen3.5:9b"
+  },
+  "system_prompt": "You fix documentation in the repository example/service on GitHub. Read the files you need, create a branch from main, commit all changes of the fix in one commit and open a pull request that explains it. Answer in English.",
+  "tool_packages": [
+    {
+      "git": "https://github.com/agentsw0rk/ahornblatt-tool-packages.git",
+      "path": "github",
+      "tag": "github-v0.1.0",
+      "tools": [
+        "github_list_directory",
+        "github_read_file",
+        "github_create_branch",
+        "github_commit_files",
+        "github_create_pull_request"
+      ],
+      "network": {
+        "github_list_directory": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "GET"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        },
+        "github_read_file": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "GET"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        },
+        "github_create_branch": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "GET",
+            "POST"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        },
+        "github_commit_files": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "GET",
+            "POST",
+            "PATCH"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        },
+        "github_create_pull_request": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "POST"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "strategy": {
+    "kind": "react"
+  }
+}

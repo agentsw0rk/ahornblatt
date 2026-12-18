@@ -143,5 +143,13 @@
 | [0139](0139-rename-to-ahornblatt.md) | Rename the project to ahornblatt – no transition, programs, crates, variables, cluster objects and repositories renamed, release 0.2.0 | Accepted |
 | [0140](0140-light-mode.md) | Light mode for ahornblatt studio – assistant-centred view for business users, history with undo, approval cards, phased | Accepted |
 | [0141](0141-builtin-tools-as-tool-packages.md) | Built-in tools as tool packages in a separate repository – Jira/Confluence, fetch and a new github package, config and shared code for packages | Accepted |
+| [0142](0142-worker-agents.md) | Worker agents – specs per task in a fresh session, an envelope that bounds them, optional shared pool and sandbox class, per-task signed tool packages | Accepted |
+| [0143](0143-agent-definitions.md) | Agent definitions – role, goal, working context, autonomy rules as a spec section, a checked result contract, `budget_exceeded` from the runtime, escalation by `blocked` | Accepted |
+| [0144](0144-delegation-probe-and-runs-as-the-signed-in-person.md) | Delegation probe and runs as the signed-in person – a service without a model that verifies the caller's SVID and the Txn-Token, `identity` in the harness, the studio as an entry agent | Accepted |
+| [0145](0145-errors-and-logs-in-the-lgtm-stack.md) | Errors and logs in the LGTM stack – one JSON error line per studio API error with route and request id, upstream 5xx as 424, Alloy for pod logs, a workspace OTLP default, a read-only Grafana token for the assistant | Accepted |
+| [0146](0146-trial-one-module-for-trying-an-agent.md) | Trial – one module for trying an agent in the studio or in the cluster: one entry, two place adapters, events plus one result, one 180 s limit; `run_test`, `test_deployed` and the test-call route as thin callers | Accepted |
+| [0147](0147-the-studio-assistant-as-an-agent.md) | The studio assistant as an agent – the studio becomes UI and MCP tool server without model calls, the assistant a workspace of its own over A2A; approvals, secrets and cards stay in the studio by turn id; built after F14.56 | Accepted |
+| [0148](0148-schedules-in-the-harness-and-the-studio.md) | Schedules in the harness file and in ahornblatt studio: a node on the workspace canvas, with and without a grant, light mode by chat and card | Accepted |
+| [0149](0149-tool-approvals-over-a2a.md) | Per-tool approvals for served agents – `approval.tools` in the spec, a run that waits in its checkpoint, `INPUT_REQUIRED` over A2A with a decision in a data part | Accepted |
 
 New ADRs: next free number, same format (Status, Context, Decision, Consequences). Superseded ADRs are not deleted but set to `Superseded by ADR-XXXX`.

@@ -7,8 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod approval;
 mod builtin_groups;
 mod code;
+mod cron;
+mod definition;
 mod for_each;
 mod git;
 mod harness;
@@ -16,26 +19,45 @@ mod mermaid;
 mod namespace;
 mod network;
 mod oci;
+mod render;
+mod sha256;
 mod variables;
+mod version;
+mod worker;
 
 pub use ahornblatt_graph::{FINISH, START};
+pub use approval::{ApprovalSpec, approval_listed, approval_matches};
 pub use builtin_groups::{BUILTIN_GROUPS, BuiltinGroup, BuiltinGroupInfo};
 pub use code::{
     CODE_KIND, CodeNodeParams, CodePiece, CodePieceKind, ON_CODE_KIND, OnCodeParams, TransformSpec,
+};
+pub use definition::{
+    ACCEPTANCE_CRITERIA_FIELD, AGENT_RESULT_TYPE, AutonomySpec, DefinitionSpec, RESULT_FIELDS,
+    RESULT_STATUSES, ResultSpec, SUPPORTED_DEFINITION_VERSION,
 };
 pub use for_each::{ForEachBody, ForEachOnError, ForEachParams, MAX_PARALLEL_LIMIT};
 pub use git::{GitRef, GitSource, GitSourceProblem};
 pub use harness::{
     AgentToolTarget, ClusterIdentity, DEFAULT_MTLS_PORT, DEFAULT_OTEL_ENDPOINT,
-    HARNESS_REFERENCE_PREFIX, Harness, Ingress, Observability, Resources,
-    SUPPORTED_HARNESS_VERSION, check_cluster_cidr, check_dns_namespace, check_dns_selector,
-    check_name_prefix, check_ollama_host, check_otel_endpoint, is_host_name, is_quantity,
+    HARNESS_REFERENCE_PREFIX, Harness, HarnessMode, HarnessSchedule, Ingress, Observability,
+    PoolReport, Resources, SUPPORTED_HARNESS_VERSION, WorkerPool, check_cluster_cidr,
+    check_dns_namespace, check_dns_selector, check_name_prefix, check_ollama_host,
+    check_otel_endpoint, check_pool, is_grant_id, is_host_name, is_quantity,
     parse_harness_reference,
 };
 pub use namespace::{ToolCollision, ToolEntry, ToolNamespace, ToolOrigin};
 pub use network::NetworkGrantSpec;
 pub use oci::{OciReference, is_sha256_digest};
+pub use render::{
+    RenderedPrompt, acceptance_criteria_count, render_definition, render_system, render_task,
+};
 pub use variables::placeholder_names;
+pub use version::{Version, VersionRange};
+pub use worker::{
+    DEFAULT_MAX_SPEC_BYTES, EnvelopeProblem, PackageCache, PackageCatalog, WorkerAllow,
+    WorkerEnvelope, WorkerLimits, WorkerNetwork, WorkerSandbox, glob_matches, group_name,
+    json_sha256, quantity_bytes, split_model_pattern,
+};
 
 /// Complete description of an agent as a JSON document.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -50,6 +72,10 @@ pub struct AgentSpec {
     /// Optional system prompt.
     #[serde(default)]
     pub system_prompt: Option<String>,
+    /// The reusable identity of the agent: role, goal, working principles, autonomy and result
+    /// contract (ADR-0143). Parsed and validated; not yet used at run time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<DefinitionSpec>,
     /// Named types as JSON schemas; edges are checked nominally (ADR-0022).
     #[serde(default)]
     pub types: BTreeMap<String, serde_json::Value>,
@@ -91,6 +117,9 @@ pub struct AgentSpec {
     /// Limits per run: steps, tool calls, tokens, cost (ADR-0078).
     #[serde(default)]
     pub limits: Option<LimitsSpec>,
+    /// Tools that need an approval (ADR-0149).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<ApprovalSpec>,
     /// Lets the agent build its own tools during the run (ADR-0075).
     #[serde(default)]
     pub self_tools: Option<SelfToolsSpec>,
@@ -250,7 +279,15 @@ pub struct McpServerSpec {
     /// Headers for `url`, e.g. `Authorization`; `${VAR}` is replaced from the environment.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
-    /// Tools of the server that the agent uses; only these are offered.
+    /// Tools of the server that the agent uses; only these are offered. A list of names, or
+    /// `"*"` (also when `tools` is left out) for all tools of the server, listed again on every
+    /// run (ADR-0147 Q27); [`McpServerSpec::all_tools`] tells which. Inside, `"*"` stands alone.
+    #[serde(
+        default = "all_tools_marker",
+        deserialize_with = "tools_from_json",
+        serialize_with = "tools_to_json"
+    )]
+    #[schemars(schema_with = "tools_schema")]
     pub tools: Vec<String>,
     /// Offers the server's resources as the tools `<server>_list_resources` and
     /// `<server>_read_resource`.
@@ -264,6 +301,10 @@ pub struct McpServerSpec {
     /// of a stdio server (ADR-0110). The child gets the identity of the agent itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub workload_api: bool,
+    /// Read timeout of a call without data, e.g. `"90s"`, `"30m"`, at most `"2h"` (ADR-0147);
+    /// default 10 minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<String>,
 }
 
 /// How a client authenticates towards a remote agent or MCP server (ADR-0109).
@@ -319,7 +360,100 @@ pub enum SpiffeMode {
     Jwt,
 }
 
+/// The longest `timeout` of an MCP server or a remote agent (ADR-0147).
+pub const MAX_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
+
+/// Reads a `timeout` such as `"90s"`, `"30m"` or `"2h"`: a positive whole number and a unit
+/// `s`, `m` or `h`, at most [`MAX_TIMEOUT`]. The error names what is wrong.
+pub fn parse_timeout(text: &str) -> Result<std::time::Duration, String> {
+    let unit = text.chars().last().and_then(|unit| match unit {
+        's' => Some(1),
+        'm' => Some(60),
+        'h' => Some(3600),
+        _ => None,
+    });
+    let number = text.get(..text.len().saturating_sub(1)).unwrap_or_default();
+    let (Some(unit), true) = (unit, number.bytes().all(|byte| byte.is_ascii_digit())) else {
+        return Err(format!(
+            "'{text}' is not a duration like \"90s\", \"30m\" or \"2h\""
+        ));
+    };
+    let seconds = number.parse::<u64>().unwrap_or(0).saturating_mul(unit);
+    if seconds == 0 {
+        return Err(format!("'{text}' must be longer than zero"));
+    }
+    let timeout = std::time::Duration::from_secs(seconds);
+    if timeout > MAX_TIMEOUT {
+        return Err(format!("'{text}' is longer than the maximum of \"2h\""));
+    }
+    Ok(timeout)
+}
+
+/// The entry of [`McpServerSpec::tools`] that stands for all tools of the server.
+pub const ALL_TOOLS: &str = "*";
+
+fn all_tools_marker() -> Vec<String> {
+    vec![ALL_TOOLS.to_owned()]
+}
+
+fn tools_from_json<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Tools {
+        Names(Vec<String>),
+        All(String),
+    }
+    match Tools::deserialize(deserializer).map_err(|_| {
+        serde::de::Error::custom("expected a list of tool names or \"*\" (all tools)")
+    })? {
+        Tools::All(text) if text == ALL_TOOLS => Ok(all_tools_marker()),
+        Tools::All(text) => Err(serde::de::Error::custom(format!(
+            "'{text}': write a list of tool names or \"*\" (all tools)"
+        ))),
+        Tools::Names(names) if names.iter().any(|name| name == ALL_TOOLS) => {
+            Err(serde::de::Error::custom(
+                "\"*\" means all tools: write \"tools\": \"*\", not inside a list",
+            ))
+        }
+        Tools::Names(names) => Ok(names),
+    }
+}
+
+fn tools_to_json<S: serde::Serializer>(tools: &[String], serializer: S) -> Result<S::Ok, S::Error> {
+    match tools {
+        [only] if only == ALL_TOOLS => serializer.serialize_str(ALL_TOOLS),
+        names => serde::Serialize::serialize(names, serializer),
+    }
+}
+
+fn tools_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "anyOf": [
+            { "type": "array", "items": { "type": "string" } },
+            { "const": "*" }
+        ],
+        "default": "*",
+        "description": "Tools of the server that the agent uses: a list of names, or \"*\" (the default) for all tools of the server, listed again on every run."
+    })
+}
+
 impl McpServerSpec {
+    /// `true` when the server's tools are all of them (`"*"` or no `tools`): the agent lists
+    /// them on every run instead of once at the start (ADR-0147 Q27).
+    pub fn all_tools(&self) -> bool {
+        self.tools == [ALL_TOOLS]
+    }
+
+    /// The read timeout of the server's calls; `None` without `timeout` (or an invalid one,
+    /// which validation refuses).
+    pub fn timeout_duration(&self) -> Option<std::time::Duration> {
+        self.timeout
+            .as_deref()
+            .and_then(|text| parse_timeout(text).ok())
+    }
+
     /// The transport of a remote server: the chosen one, by default Streamable HTTP.
     pub fn http_transport(&self) -> McpHttpTransport {
         self.transport.unwrap_or_default()
@@ -343,7 +477,7 @@ impl McpServerSpec {
 #[serde(deny_unknown_fields)]
 pub struct BuiltinToolsSpec {
     /// Names of the tools: `read_file`, `list_directory`, `write_file`, `edit_file`,
-    /// `search_files`, `say_to_user`, `ask_user`, `think`, `fetch`, `store_value`/`retrieve_value`/`list_keys`, `add_task`/`complete_task`/`remove_task`/`list_tasks`, the `git_*` and `run_command`
+    /// `search_files`, `say_to_user`, `ask_user`, `think`, `store_value`/`retrieve_value`/`list_keys`, `add_task`/`complete_task`/`remove_task`/`list_tasks`, the `git_*` and `run_command`
     /// tools (each group needs its section).
     pub tools: Vec<String>,
     /// Directory relative to the spec under which file tools and the git directory work and
@@ -353,9 +487,6 @@ pub struct BuiltinToolsSpec {
     /// The one repository of the `git_*` tools (ADR-0104).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<GitSpec>,
-    /// The hosts the `fetch` tool may call (ADR-0098).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fetch: Option<FetchSpec>,
     /// The programs of the `run_command` tool and its limits (ADR-0099).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<CommandSpec>,
@@ -406,31 +537,6 @@ impl CommandSpec {
     }
 }
 
-/// The hosts of the `fetch` tool (ADR-0098).
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FetchSpec {
-    /// Hosts that may be called: an exact host name or IP address, or `*.domain` for all its
-    /// subdomains. Private, loopback and link-local addresses are refused unless the host is
-    /// listed exactly.
-    pub allowed_hosts: Vec<String>,
-    /// Also allow plain `http://` (default `false`: HTTPS only).
-    #[serde(default)]
-    pub allow_http: bool,
-    /// Workload identity per host (ADR-0110): the key is an entry of `allowed_hosts`, the value
-    /// has the form of `auth` of an MCP server. Requests to such a host use mTLS or a JWT-SVID
-    /// and need `https://`; other hosts get no identity.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub auth: BTreeMap<String, AuthSpec>,
-    /// Headers the host adds to requests to a host: the key is an entry of `allowed_hosts`, the
-    /// value maps header names to values, which may contain `${NAME}` placeholders resolved from
-    /// the environment at start (so a token comes from a credential source). The model never sees
-    /// them; a header of the same name from the model is replaced. They are not sent on a
-    /// redirect to another host. A host with `auth` cannot also set `Authorization` here.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub headers: BTreeMap<String, BTreeMap<String, String>>,
-}
-
 /// Which branches `git_push` may push.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -465,7 +571,7 @@ pub struct GitSpec {
 }
 
 /// Whether `host` (lower case) is matched by `pattern`: exactly, or `*.domain` for subdomains
-/// (the rule of `builtin_tools.fetch.allowed_hosts`, ADR-0098).
+/// (the rule of `allowed_hosts`, ADR-0098, ADR-0135).
 pub fn host_matches(pattern: &str, host: &str) -> bool {
     let (pattern, host) = (
         pattern.trim().to_ascii_lowercase(),
@@ -509,9 +615,6 @@ pub const BUILTIN_GIT_TOOLS: &[&str] = &[
     "git_push",
 ];
 
-/// Built-in tool `fetch`; it needs `builtin_tools.fetch` (ADR-0098).
-pub const BUILTIN_FETCH_TOOLS: &[&str] = &["fetch"];
-
 /// Built-in tool `run_command`; it needs `builtin_tools.command` and a root (ADR-0099).
 pub const BUILTIN_COMMAND_TOOLS: &[&str] = &["run_command"];
 
@@ -545,6 +648,25 @@ pub struct AgentToolSpec {
     /// Workload identity towards `url` (ADR-0109); not together with an `Authorization` header.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<AuthSpec>,
+    /// Read timeout of a call without data, e.g. `"90s"`, `"30m"`, at most `"2h"` (ADR-0147);
+    /// default 10 minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<String>,
+    /// With a worker `url`: spec file sent as the task (ADR-0142).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_spec: Option<String>,
+    /// Pool member for `worker_spec`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<String>,
+}
+
+impl AgentToolSpec {
+    /// The read timeout of the remote agent's calls; see [`McpServerSpec::timeout_duration`].
+    pub fn timeout_duration(&self) -> Option<std::time::Duration> {
+        self.timeout
+            .as_deref()
+            .and_then(|text| parse_timeout(text).ok())
+    }
 }
 
 /// Names of the built-in skill tools (ADR-0103); offered when the spec has `skills`.
@@ -970,6 +1092,32 @@ pub struct ModelSpec {
     /// `OLLAMA_THINK` (ADR-0097).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub think: Option<bool>,
+    /// Models a caller may pick per message instead of this one, as `provider/id` (ADR-0147 Q26):
+    /// the A2A metadata `ahornblatt.io/model` names one; others are refused. Only on the main model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<Vec<String>>,
+}
+
+impl ModelSpec {
+    /// The main model and the entries of `allowed` as `provider/id`; entries that are not
+    /// `provider/id` are left out (the validation reports them).
+    pub fn pickable(&self) -> Vec<String> {
+        let own = format!("{}/{}", self.provider, self.id);
+        let mut all = vec![own];
+        for entry in self.allowed.iter().flatten() {
+            if split_model(entry).is_some() && !all.contains(entry) {
+                all.push(entry.clone());
+            }
+        }
+        all
+    }
+}
+
+/// `provider/id` as (provider, id); both parts must be non-empty.
+pub fn split_model(entry: &str) -> Option<(&str, &str)> {
+    entry
+        .split_once('/')
+        .filter(|(provider, id)| !provider.is_empty() && !id.is_empty())
 }
 
 /// A fallback model (ADR-0088); it has no fallback models of its own.
@@ -1103,12 +1251,20 @@ impl AgentSpec {
         // Fallback models also need a client (ADR-0088).
         let providers: BTreeSet<&str> = models
             .flat_map(|model| {
-                std::iter::once(model.provider.as_str()).chain(
-                    model
-                        .fallbacks
-                        .iter()
-                        .map(|fallback| fallback.provider.as_str()),
-                )
+                std::iter::once(model.provider.as_str())
+                    .chain(
+                        model
+                            .fallbacks
+                            .iter()
+                            .map(|fallback| fallback.provider.as_str()),
+                    )
+                    .chain(
+                        model
+                            .allowed
+                            .iter()
+                            .flatten()
+                            .filter_map(|entry| Some(split_model(entry)?.0)),
+                    )
             })
             .chain(switched)
             .chain(deciding)
@@ -1116,13 +1272,22 @@ impl AgentSpec {
         providers.into_iter().collect()
     }
 
-    /// The tools that need an approval before every call (ADR-0061, ADR-0119): the tool that
+    /// The tools (names or `*` patterns, see [`approval_matches`]) that need an approval before
+    /// every call (ADR-0061, ADR-0119, ADR-0149): the list of `approval.tools`, the tool that
     /// creates tools when `self_tools.confirm` is set, and `run_command` in shell mode with
     /// `approve_each_call` (ADR-0099). The interpreter and generated code gate the same ones.
     pub fn approval_tools(&self) -> Vec<String> {
-        let mut tools = Vec::new();
+        let mut tools: Vec<String> = Vec::new();
+        let mut add = |tool: &str| {
+            if !tools.iter().any(|known| known == tool) {
+                tools.push(tool.to_owned());
+            }
+        };
+        for tool in self.approval.iter().flat_map(|approval| &approval.tools) {
+            add(tool);
+        }
         if let Some(self_tools) = self.self_tools.as_ref().filter(|tools| tools.confirm) {
-            tools.push(self_tools.tool.clone());
+            add(&self_tools.tool);
         }
         if self
             .builtin_tools
@@ -1130,7 +1295,7 @@ impl AgentSpec {
             .and_then(|builtin| builtin.command.as_ref())
             .is_some_and(CommandSpec::needs_approval)
         {
-            tools.push("run_command".to_owned());
+            add("run_command");
         }
         tools
     }
@@ -1194,6 +1359,18 @@ impl AgentSpec {
 /// What replaces the built-in Jira and Confluence tools (ADR-0141); error messages quote it.
 pub const MOVED_TO_PACKAGE: &str = "removed in ADR-0141: use a `tool_packages` entry of the package `atlassian` from github.com/agentsw0rk/ahornblatt-tool-packages (path `atlassian`, `config.base_url`, a grant per tool)";
 
+/// What replaces the built-in `fetch` tool (ADR-0141 stage 4); error messages quote it.
+pub const FETCH_MOVED_TO_PACKAGE: &str = "removed in ADR-0141: use a `tool_packages` entry of the package `fetch` from agentsw0rk/ahornblatt-tool-packages (path `fetch`, a network grant with `allowed_hosts`; `headers`, `auth` and `insecure_http` (was `allow_http`) are part of the grant)";
+
+/// The text that says where a removed built-in tool or section went, for its name.
+pub fn moved_to_package(name: &str) -> &'static str {
+    if name == "fetch" {
+        FETCH_MOVED_TO_PACKAGE
+    } else {
+        MOVED_TO_PACKAGE
+    }
+}
+
 /// Escapes `token` as a segment of a JSON pointer (RFC 6901).
 pub fn escape_pointer_token(token: &str) -> String {
     token.replace('~', "~0").replace('/', "~1")
@@ -1229,8 +1406,11 @@ fn format_error(error: serde_path_to_error::Error<serde_json::Error>) -> SpecErr
             .unwrap_or_default();
         let pointer = with_field(pointer, &field);
         let message = match pointer.as_str() {
-            "/builtin_tools/jira" | "/builtin_tools/confluence" => {
-                format!("the built-in {field} tools were {MOVED_TO_PACKAGE}")
+            "/builtin_tools/jira" | "/builtin_tools/confluence" | "/builtin_tools/fetch" => {
+                format!(
+                    "the built-in {field} tools were {}",
+                    moved_to_package(&field)
+                )
             }
             _ => format!("unknown field (allowed: {allowed})"),
         };
@@ -1271,7 +1451,16 @@ fn with_field(pointer: String, field: &str) -> String {
 /// Provider of the `set_model` and `llm_moderate` nodes in `graph`, with pointer under `base`.
 /// Provider of a model together with its fallback models, with their pointers under `base`.
 fn model_uses<'a>(model: &'a ModelSpec, base: &str) -> Vec<(String, &'a str)> {
+    let allowed = model
+        .allowed
+        .iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            Some((format!("{base}/allowed/{index}"), split_model(entry)?.0))
+        });
     std::iter::once((format!("{base}/provider"), model.provider.as_str()))
+        .chain(allowed)
         .chain(model.fallbacks.iter().enumerate().map(|(index, fallback)| {
             (
                 format!("{base}/fallbacks/{index}/provider"),

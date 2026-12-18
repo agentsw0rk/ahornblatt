@@ -998,3 +998,192 @@ async fn admins_list_every_grant_without_tokens_and_revoke_one() {
         .await;
     assert_eq!(bad.code, 1);
 }
+
+/// A harness for the agent `reviewer` with its spec next to it.
+fn harness_file(dir: &TestDir, fields: Value) -> (String, String) {
+    std::fs::write(
+        dir.join("reviewer.json"),
+        json!({"spec_version": 1, "name": "reviewer",
+            "model": {"provider": "ollama", "id": "m"},
+            "strategy": {"kind": "single_run"}})
+        .to_string(),
+    )
+    .unwrap();
+    let mut harness =
+        json!({"version": 1, "name": "reviewer", "spec": "reviewer.json", "image": IMAGE});
+    harness
+        .as_object_mut()
+        .unwrap()
+        .extend(fields.as_object().unwrap().clone());
+    let file = dir.join("reviewer.harness.json");
+    std::fs::write(&file, harness.to_string()).unwrap();
+    (
+        file.display().to_string(),
+        dir.join("reviewer.json").display().to_string(),
+    )
+}
+
+#[tokio::test]
+async fn a_harness_with_identity_deploys_like_the_flag_and_refuses_the_flag_next_to_it() {
+    let env = prepared().await;
+    install(&env, &[]).await;
+    env.run(&["agent", "add", "reviewer"], "").await;
+    let dir = TestDir::new("identity-harness");
+    let (harness, spec) = harness_file(&dir, json!({"identity": true, "egress": true}));
+    let env_arg = "OLLAMA_HOST=http://10.1.2.3:11434";
+
+    let run = env
+        .run(
+            &[
+                "agent",
+                "deploy",
+                "--harness",
+                &harness,
+                "--spec",
+                &spec,
+                "--env",
+                env_arg,
+            ],
+            "",
+        )
+        .await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.out.contains("delegation: on, identity service"),
+        "{}",
+        run.out
+    );
+    let deployment = env
+        .fake
+        .object("/apis/apps/v1/namespaces/reviewer/deployments/reviewer")
+        .unwrap();
+    assert_eq!(
+        env_of(&deployment, "AHORNBLATT_IDENTITY_URL").as_deref(),
+        Some("https://ahornblatt-identity.identity.svc:8443")
+    );
+    assert_eq!(
+        env_of(&deployment, "AHORNBLATT_IDENTITY_SPIFFE_ID").as_deref(),
+        Some(ID)
+    );
+    let policy = env
+        .fake
+        .object("/apis/networking.k8s.io/v1/namespaces/reviewer/networkpolicies/ahornblatt-egress")
+        .unwrap();
+    assert!(
+        policy["spec"]["egress"].to_string().contains("identity"),
+        "{policy}"
+    );
+
+    let twice = env
+        .run(
+            &[
+                "agent",
+                "deploy",
+                "--harness",
+                &harness,
+                "--spec",
+                &spec,
+                "--identity",
+                "--env",
+                env_arg,
+            ],
+            "",
+        )
+        .await;
+    assert_ne!(twice.code, 0);
+    assert!(
+        twice
+            .err
+            .contains("--identity: the harness file sets `identity` already"),
+        "{}",
+        twice.err
+    );
+}
+
+#[tokio::test]
+async fn a_harness_with_identity_needs_the_identity_service() {
+    let env = prepared().await;
+    env.run(&["agent", "add", "reviewer"], "").await;
+    let dir = TestDir::new("identity-harness-missing");
+    let (harness, spec) = harness_file(&dir, json!({"identity": true}));
+    let run = env
+        .run(
+            &["agent", "deploy", "--harness", &harness, "--spec", &spec],
+            "",
+        )
+        .await;
+    assert_ne!(run.code, 0);
+    assert!(run.err.contains("identity install"), "{}", run.err);
+}
+
+#[tokio::test]
+async fn allow_studio_writes_the_studios_spiffe_id_with_the_purpose_studio_run_and_deny_removes_it()
+{
+    let env = prepared().await;
+    install(&env, &[]).await;
+    const STUDIO: &str = "spiffe://agentswork.de/ns/ahornblatt-studio/sa/ahornblatt-studio";
+    let run = env.run(&["identity", "allow", "--studio"], "").await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.out.contains(STUDIO) && run.out.contains("purposes: studio-run): created"),
+        "{}",
+        run.out
+    );
+    assert_eq!(
+        policy_in_cluster(&env)["callers"][STUDIO],
+        json!({"purposes": ["studio-run"]})
+    );
+    let again = env.run(&["identity", "allow", "--studio"], "").await;
+    assert!(again.out.contains(": unchanged"), "{}", again.out);
+
+    let status = env.run(&["identity", "status"], "").await;
+    assert!(
+        status
+            .out
+            .contains(&format!("{STUDIO}  purposes: studio-run  the studio")),
+        "{}",
+        status.out
+    );
+
+    let other = env
+        .run(
+            &[
+                "identity",
+                "allow",
+                "--studio",
+                "--studio-namespace",
+                "other",
+            ],
+            "",
+        )
+        .await;
+    assert_eq!(other.code, 0, "{}", other.all());
+    assert!(
+        policy_in_cluster(&env)["callers"]
+            .get("spiffe://agentswork.de/ns/other/sa/ahornblatt-studio")
+            .is_some()
+    );
+
+    let deny = env.run(&["identity", "deny", "--studio"], "").await;
+    assert_eq!(deny.code, 0, "{}", deny.all());
+    assert!(deny.out.contains("removed"), "{}", deny.out);
+    assert!(policy_in_cluster(&env)["callers"].get(STUDIO).is_none());
+}
+
+#[test]
+fn studio_excludes_an_agent_a_trigger_and_purposes() {
+    use clap::Parser;
+    for args in [
+        &["identity", "allow", "--studio", "coordinator"][..],
+        &["identity", "allow", "--studio", "--trigger", "morning"][..],
+        &["identity", "allow", "--studio", "--purpose", "x"][..],
+        &["identity", "deny", "--studio", "coordinator"][..],
+    ] {
+        let mut argv = vec!["ahornblatt-k8-ops"];
+        argv.extend(args);
+        assert!(
+            ahornblatt_k8_ops_app::Cli::try_parse_from(argv).is_err(),
+            "{args:?}"
+        );
+    }
+}

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use ahornblatt_agents::FrameSink;
 use ahornblatt_agents::events::{Feature, Interceptor};
+use ahornblatt_interpreter::RunExtras;
 use ahornblatt_interpreter::{InterpretedAgent, Interpreter};
 use ahornblatt_spec::AgentSpec;
 use ahornblatt_toolbuild::ToolBuilder;
@@ -50,6 +51,7 @@ pub struct AgentLoader {
     mcp_tools_observer: Option<McpToolsObserver>,
     skipped_tool_report: Option<SkippedToolReport>,
     notice: Option<Notice>,
+    extra_package_tools: Vec<ahornblatt_tools::ResolvedTool>,
 }
 
 /// Where the loader says what it did on its own (the `harness:` references that run locally).
@@ -76,7 +78,17 @@ impl AgentLoader {
             mcp_tools_observer: None,
             skipped_tool_report: None,
             notice: None,
+            extra_package_tools: Vec::new(),
         }
+    }
+
+    /// Package tools that were resolved and verified by the caller (per-task packages of a
+    /// worker, ADR-0142 stage 4) join the tools of the loaded root agent next to those its own
+    /// `tool_packages` resolve to. They are not looked up in the lockfile; the caller answers
+    /// for their verification. Sub-agents do not get them.
+    pub fn with_extra_package_tools(mut self, tools: Vec<ahornblatt_tools::ResolvedTool>) -> Self {
+        self.extra_package_tools = tools;
+        self
     }
 
     /// Hands the lines the loader reports (a `harness:<name>` reference that runs locally as a
@@ -223,6 +235,22 @@ impl AgentLoader {
         loader.build_node(&run, 0, sink).await
     }
 
+    /// Loads a spec that exists only in memory (a worker task, ADR-0142): the root is `spec`,
+    /// nothing is read from a file for it; `base_dir` is the directory its paths refer to (a worker
+    /// gives the task's temporary directory). The credential sources of a spec file do not apply:
+    /// the loader reads the variables through the environment it was given.
+    pub async fn load_in_memory(
+        &self,
+        spec: AgentSpec,
+        base_dir: &Path,
+        sink: Option<FrameSink>,
+    ) -> Result<Loaded, String> {
+        let run = self
+            .prepare_tree(crate::agent_tree::read_spec(spec, base_dir), true)
+            .await?;
+        self.build_node(&run, 0, sink).await
+    }
+
     /// The environment of this loader with the credential sources of the spec `file`
     /// ([`crate::credentials::env_for`]); made once, then shared. Entry points that read
     /// variables themselves (the service token) use it too.
@@ -275,22 +303,22 @@ impl AgentLoader {
             let file = node.file();
             let fail = |error: &dyn std::fmt::Display| format!("{}: {error}", file.display());
             let resolution = node.resolution().expect("the tree is resolved");
+            let mut package_tools = resolution.package_tools.clone();
+            if index == 0 {
+                package_tools.extend(self.extra_package_tools.iter().cloned());
+            }
             let spec = node.spec().clone();
             // Tool packages and git skills are resolved already (ADR-0107, ADR-0103), code built.
             let has_code = !spec.code_pieces().is_empty();
-            let tool_runtime =
-                if spec.tools.is_empty() && !has_code && resolution.package_tools.is_empty() {
-                    None
-                } else {
-                    let sandbox = crate::tool_network::runtime_for(
-                        &resolution.spec,
-                        &resolution.package_tools,
-                        &*self.env,
-                    )
-                    .await
-                    .map_err(|error| fail(&error))?;
-                    Some(Arc::new(sandbox))
-                };
+            let tool_runtime = if spec.tools.is_empty() && !has_code && package_tools.is_empty() {
+                None
+            } else {
+                let sandbox =
+                    crate::tool_network::runtime_for(&resolution.spec, &package_tools, &*self.env)
+                        .await
+                        .map_err(|error| fail(&error))?;
+                Some(Arc::new(sandbox))
+            };
             let base_dir = node.base_dir();
             // Everything an agent run needs from outside the graph (ADR-0114). The tools
             // directory belongs to the loaded agent, not to its sub-agents.
@@ -310,7 +338,7 @@ impl AgentLoader {
             let provisioned = ProvisionedAgent::new(&resolution.spec, base_dir, options)
                 .await
                 .map_err(|error| fail(&error))?
-                .with_package_tools(resolution.package_tools.clone());
+                .with_package_tools(package_tools);
             let mut interpreter = Interpreter::new(provisioned.executor());
             if let Some(sink) = sink {
                 interpreter = interpreter.with_frame_sink(sink);
@@ -394,7 +422,9 @@ impl AgentLoader {
             Child::Harness { name, harness } => Err(format!(
                 "sub-agent '{name}': `harness:{harness}` cannot be resolved outside a workspace"
             )),
-            Child::Remote { name, url } => {
+            Child::Remote { name, url } | Child::Worker { name, url, .. } => {
+                let url = &crate::env::expand_with(url, &*self.env)
+                    .map_err(|error| format!("sub-agent '{name}': url: {error}"))?;
                 let headers = parent.agent_tools[name]
                     .headers
                     .iter()
@@ -418,14 +448,24 @@ impl AgentLoader {
                 let client = ahornblatt_a2a::A2aClient::connect_with_auth(
                     url,
                     &headers,
-                    ahornblatt_a2a::DEFAULT_READ_TIMEOUT,
+                    tool.timeout_duration()
+                        .unwrap_or(ahornblatt_a2a::DEFAULT_READ_TIMEOUT),
                     auth,
                 )
                 .await
                 .map_err(|error| format!("sub-agent '{name}': {error}"))?;
-                Ok(SubAgent::fixed(
-                    Arc::new(client).tool(name, description(name).as_deref()),
-                ))
+                let client = Arc::new(client);
+                // A worker call ships the caller's spec in every task (ADR-0142 stage 5).
+                let tool = match child {
+                    Child::Worker { spec, envelope, .. } => client.worker_tool(
+                        name,
+                        description(name).as_deref(),
+                        spec.clone(),
+                        envelope.clone(),
+                    ),
+                    _ => client.tool(name, description(name).as_deref()),
+                };
+                Ok(SubAgent::fixed(tool))
             }
         }
     }
@@ -516,7 +556,8 @@ impl SubAgentSupplier for TreeSupplier {
 }
 
 /// A loaded sub-agent as a tool: for a calling run with a user it runs with that user's memory,
-/// key-value store and facts (ADR-0114); without a user as it is.
+/// key-value store and facts (ADR-0114); without a user with the tools looked up per call
+/// (`"*"` MCP servers and the tools directory).
 fn local_sub_agent(
     name: &str,
     description: String,
@@ -525,16 +566,32 @@ fn local_sub_agent(
 ) -> SubAgent {
     let tool_name = name.to_owned();
     SubAgent::new(name, move |user| {
-        let Some(run) = user.and_then(|user| provisioned.run(Some(user)).ok()) else {
-            return Arc::clone(&agent).into_tool(&tool_name, &description);
-        };
-        let run = Arc::new(run);
+        if let Some(run) = user.and_then(|user| provisioned.run(Some(user)).ok()) {
+            let run = Arc::new(run);
+            return Arc::clone(&agent).into_tool_with(
+                &tool_name,
+                &description,
+                Arc::new(move || {
+                    let run = Arc::clone(&run);
+                    Box::pin(async move { run.extras().await })
+                }),
+            );
+        }
+        let provisioned = Arc::clone(&provisioned);
         Arc::clone(&agent).into_tool_with(
             &tool_name,
             &description,
             Arc::new(move || {
-                let run = Arc::clone(&run);
-                Box::pin(async move { run.extras().await })
+                let run = provisioned.run(None).ok();
+                Box::pin(async move {
+                    RunExtras {
+                        tools: match run {
+                            Some(run) => run.run_time_tools().await,
+                            None => Vec::new(),
+                        },
+                        ..RunExtras::default()
+                    }
+                })
             }),
         )
     })

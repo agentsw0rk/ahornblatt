@@ -13,6 +13,12 @@ pub fn run(io: &Io, file: &Path) -> ExitCode {
             for warning in tree.warnings() {
                 errln!(io, "{warning}");
             }
+            // `worker_spec` entries against the envelopes of the workspace (ADR-0142 stage 5).
+            match ahornblatt_host::agent_tree::check_worker_specs_in_workspace(file, &tree) {
+                Ok(problems) if problems.is_empty() => {}
+                Ok(problems) => return report(io, Err(problems.join("\n"))),
+                Err(error) => return report(io, Err(error)),
+            }
             // The network bound of the tool policy (ADR-0135), like the loader applies it.
             let config = ahornblatt_host::config::RegistryConfig::from_env(
                 &ahornblatt_host::config::ProcessEnv,

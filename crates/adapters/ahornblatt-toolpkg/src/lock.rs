@@ -172,6 +172,9 @@ pub fn network_changes(old: &Lockfile, new: &Lockfile) -> Vec<String> {
                 parts.push(format!("{label}: {}", diff.join(", ")));
             }
         }
+        if was.hosts_from_grant != is.hosts_from_grant {
+            parts.push(format!("hosts_from_grant: + {}", is.hosts_from_grant));
+        }
         if !parts.is_empty() {
             lines.push(format!("{}: tool {}: {}", key.0, key.1, parts.join("; ")));
         }

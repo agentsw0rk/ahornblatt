@@ -342,6 +342,10 @@ fn manifest(
     if uses_plan(spec) {
         manifest.push_str(&dependency("domain", "ahornblatt-planner"));
     }
+    // The task section of a definition prompt is rendered from the input of each run.
+    if spec.definition.is_some() {
+        manifest.push_str(&dependency("domain", "ahornblatt-spec-model"));
+    }
     if !spec.types.is_empty() {
         manifest.push_str("schemars = \"1\"\n");
         manifest.push_str("serde = { version = \"1\", features = [\"derive\"] }\n");
@@ -375,9 +379,13 @@ fn manifest(
     if postgres_knowledge || postgres_memory {
         facade.push("pgvector");
     }
+    // The tools of an `"*"` server have no names in the spec, so they are not "external" ones;
+    // the facade needs `mcp` for them all the same.
     if needs_external(spec) {
         facade.extend(["mcp", "builtin"]);
         facade.extend(builtin_features(spec));
+    } else if !spec.mcp_servers.is_empty() {
+        facade.push("mcp");
     }
     if !spec.agent_tools.is_empty() {
         facade.extend(["sandbox", "a2a"]);
@@ -506,8 +514,19 @@ pub fn generate_lib_configured(
         .line(model_expr(&spec.model));
 
     let mut prompt = format!("Prompt::builder({:?})", spec.name);
-    if let Some(system) = &spec.system_prompt {
-        prompt.push_str(&format!(".system({system:?})"));
+    match (&spec.definition, &spec.system_prompt) {
+        // The same text as the interpreter's: rules and definition first, then the spec's own
+        // system prompt as additional instructions (ADR-0143 D5).
+        (Some(definition), system) => {
+            let mut text = ahornblatt_spec::render_system(definition, spec.limits.as_ref());
+            if let Some(system) = system {
+                text.push_str("\n\n# Additional instructions\n");
+                text.push_str(system);
+            }
+            prompt.push_str(&format!(".system({text:?})"));
+        }
+        (None, Some(system)) => prompt.push_str(&format!(".system({system:?})")),
+        (None, None) => {}
     }
     prompt.push_str(".build()");
     scope
@@ -674,7 +693,7 @@ fn run_app_fns(
     spec: &AgentSpec,
     memory: &MemoryUse,
     output: &str,
-) -> [ahornblatt_codegen::Function; 6] {
+) -> Vec<ahornblatt_codegen::Function> {
     let input = types::type_ref(&spec.input);
     let error = "Box<dyn std::error::Error + Send + Sync>";
     let provisioned = "ahornblatt::provisioning::ProvisionedAgent";
@@ -733,7 +752,7 @@ fn run_app_fns(
         call.push("provisioned.tool_runtime()?".into());
     }
     call.push("options.features.clone()".into());
-    call.push("options.handles(provisioned.prices())".into());
+    call.push("provisioned.run_handles(&options).await?".into());
     run_with_options.line(format!("run_handled({}).await", call.join(", ")));
 
     let mut run_provisioned = ahornblatt_codegen::Function::new("run_provisioned");
@@ -807,14 +826,48 @@ fn run_app_fns(
         .ret(output)
         .line("let provisioned = provision(base_dir, provision_options).await?;")
         .line("run_provisioned(&provisioned, input, options).await");
-    [
+    let mut functions = vec![
         provision,
         run_with_options,
         run_provisioned,
         resume_provisioned,
-        run_app,
-        run_app_with,
-    ]
+    ];
+    if has_result_contract(spec) {
+        // A run that ended `blocked` continues with a decision (ADR-0143 D8, F13.22).
+        let mut continue_provisioned = ahornblatt_codegen::Function::new("continue_provisioned");
+        continue_provisioned
+            .doc(
+                "Continues the run `run_id` that ended `blocked` with `decision`: its last \
+                 checkpoint in `store` is restored and the graph starts again with the decision \
+                 as the next request; limits count on (feature `app`, ADR-0143).",
+            )
+            .attr("cfg(feature = \"app\")")
+            .vis("pub")
+            .set_async(true)
+            .arg("provisioned", format!("&{provisioned}"))
+            .arg(
+                "store",
+                "Arc<dyn ahornblatt_agents::checkpoints::CheckpointStore>",
+            )
+            .arg("run_id", "&str")
+            .arg("decision", "&str")
+            .arg("options", "ahornblatt::app::RunOptions")
+            .ret(output)
+            .line(
+                "run_with_options(provisioned, None, options.continuing(store, run_id, decision)).await",
+            );
+        functions.push(continue_provisioned);
+    }
+    functions.push(run_app);
+    functions.push(run_app_with);
+    functions
+}
+
+/// Does the spec end with a checked `AgentResult` (`definition.result`)?
+fn has_result_contract(spec: &AgentSpec) -> bool {
+    spec.definition
+        .as_ref()
+        .is_some_and(|definition| definition.result.is_some())
 }
 
 /// Does the generated crate need tools from outside? Also for knowledge as context only: the
@@ -864,7 +917,7 @@ fn builtin_features(spec: &AgentSpec) -> Vec<&'static str> {
 }
 
 /// The facade features in the order they are written into the generated `Cargo.toml`.
-const FEATURE_ORDER: &[&str] = &["git", "fetch", "command"];
+const FEATURE_ORDER: &[&str] = &["git", "command"];
 
 /// The facade feature that a group of built-in tools needs; `None` for the groups that every
 /// build has. The table of groups lives in the domain, features do not (ADR-0016, ADR-0117).
@@ -872,7 +925,6 @@ fn group_feature(group: ahornblatt_spec::BuiltinGroup) -> Option<&'static str> {
     use ahornblatt_spec::BuiltinGroup as G;
     match group {
         G::Git => Some("git"),
-        G::Fetch => Some("fetch"),
         G::Command => Some("command"),
         G::User | G::Think | G::Todo | G::Kv | G::File => None,
     }
@@ -954,6 +1006,14 @@ fn run_body(spec: &AgentSpec, memory: &MemoryUse, external: bool, decider: bool)
     let limits = budget_expr(spec);
     let approval = format!("&{:?}", spec.approval_tools());
     let mut lines = vec!["let state = handles.resume_state().await?;".to_owned()];
+    if has_result_contract(spec) {
+        // A continuation starts the graph again with the original input and the decision
+        // (ADR-0143 D8); a plain run or a resume keeps the input it was given.
+        lines.push(
+            "let input = match handles.continuation_input(state.as_ref())? { Some(input) => Some(input), None => input };"
+                .into(),
+        );
+    }
     if let Some(knowledge) = spec.knowledge.as_ref().filter(|knowledge| knowledge.inject) {
         // Before `tools(external)` consumes the tools (ADR-0113); looked up by the name of the
         // search tool with the interpreter's error text (ADR-0116).
@@ -982,7 +1042,37 @@ fn run_body(spec: &AgentSpec, memory: &MemoryUse, external: bool, decider: bool)
                 .into(),
         );
     }
+    if has_result_contract(spec) {
+        lines.push("let state = handles.resumed_state(state);".into());
+    }
     lines.push("let run = handles.start(input.as_ref(), state.as_ref())?;".into());
+    if spec.definition.is_some() {
+        // Pins the task and shows the running status, as the interpreter's lifecycle does; a
+        // resume keeps the task of its checkpoint (ADR-0143 D5).
+        let max_steps = spec.limits.as_ref().and_then(|limits| limits.max_steps);
+        lines.push(format!(
+            "let run = run.with_definition_prompt(match input.as_ref() {{ Some(input) => ahornblatt_spec_model::render_task(&serde_json::to_value(input)?), None => String::new() }}, {max_steps:?});"
+        ));
+        // The digest is computed here: the generated code carries the definition it was made from.
+        if let Some(definition) = &spec.definition {
+            lines.push(format!(
+                "let run = run.with_definition_info(ahornblatt_agents::events::DefinitionInfo {{ id: {:?}.into(), version: {:?}.into(), sha256: {:?}.into() }});",
+                definition.id,
+                definition.version,
+                definition.sha256()
+            ));
+        }
+        if spec
+            .definition
+            .as_ref()
+            .is_some_and(|definition| definition.result.is_some())
+        {
+            lines.push(
+                "let run = run.with_result_contract(match input.as_ref() { Some(input) => ahornblatt_spec_model::acceptance_criteria_count(&serde_json::to_value(input)?), None => 0 });"
+                    .into(),
+            );
+        }
+    }
     if memory.any() {
         lines.push(format!(
             "let run = match &memory {{ Some(memory) => run.with_memory(Arc::clone(memory), {}, {}), None => run }};",
@@ -1540,14 +1630,7 @@ mod tests {
             .map(|info| info.group)
             .filter(|group| group_feature(*group).is_some())
             .collect();
-        assert_eq!(
-            with_feature,
-            [
-                BuiltinGroup::Fetch,
-                BuiltinGroup::Command,
-                BuiltinGroup::Git
-            ]
-        );
+        assert_eq!(with_feature, [BuiltinGroup::Command, BuiltinGroup::Git]);
         for group in with_feature {
             assert!(FEATURE_ORDER.contains(&group_feature(group).unwrap()));
         }

@@ -1,0 +1,742 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    ahornblatt.io/owner: "ahornblatt-k8-ops#studio"
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+    pod-security.kubernetes.io/enforce: restricted
+  name: ahornblatt-studio
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio
+  namespace: ahornblatt-studio
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: ahornblatt-studio
+  podSelector:
+    matchLabels:
+      ahornblatt.io/component: studio
+      app.kubernetes.io/name: ahornblatt-studio
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  - serviceaccounts
+  - configmaps
+  - services
+  verbs:
+  - get
+  - list
+  - create
+  - patch
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  - ingresses
+  verbs:
+  - get
+  - list
+  - create
+  - patch
+  - delete
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - get
+  - list
+  - create
+  - patch
+  - delete
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  - cronjobs
+  verbs:
+  - get
+  - list
+  - create
+  - patch
+  - delete
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  - nodes
+  - events
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - ""
+  resources:
+  - pods/log
+  verbs:
+  - get
+- apiGroups:
+  - spire.spiffe.io
+  resources:
+  - clusterspiffeids
+  verbs:
+  - get
+  - list
+  - create
+  - patch
+  - delete
+- apiGroups:
+  - ""
+  resources:
+  - services/proxy
+  verbs:
+  - get
+  - create
+  - update
+  - delete
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  - daemonsets
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - storage.k8s.io
+  resources:
+  - csidrivers
+  verbs:
+  - get
+- apiGroups:
+  - apiextensions.k8s.io
+  resources:
+  - customresourcedefinitions
+  verbs:
+  - get
+- apiGroups:
+  - ""
+  resources:
+  - persistentvolumeclaims
+  - secrets
+  verbs:
+  - get
+  - list
+  - create
+  - patch
+- apiGroups:
+  - metrics.k8s.io
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - ""
+  resources:
+  - pods/portforward
+  verbs:
+  - get
+  - create
+- apiGroups:
+  - node.k8s.io
+  resources:
+  - runtimeclasses
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ahornblatt-studio
+subjects:
+- kind: ServiceAccount
+  name: ahornblatt-studio
+  namespace: ahornblatt-studio
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio-leases
+  namespace: ahornblatt-studio
+rules:
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio-leases
+  namespace: ahornblatt-studio
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ahornblatt-studio-leases
+subjects:
+- kind: ServiceAccount
+  name: ahornblatt-studio
+  namespace: ahornblatt-studio
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio-data
+  namespace: ahornblatt-studio
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: "10Gi"
+  storageClassName: local-path
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio-secrets
+  namespace: ahornblatt-studio
+type: Opaque
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio
+  namespace: ahornblatt-studio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      ahornblatt.io/component: studio
+      app.kubernetes.io/name: ahornblatt-studio
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        ahornblatt.io/component: studio
+        app.kubernetes.io/name: ahornblatt-studio
+    spec:
+      automountServiceAccountToken: true
+      containers:
+      - args:
+        - serve
+        command:
+        - ahornblatt-studio
+        env:
+        - name: AHORNBLATT_STUDIO_CLUSTER
+          value: "true"
+        - name: HOME
+          value: "/data/home"
+        - name: CARGO_HOME
+          value: "/data/cache/cargo"
+        - name: CARGO_TARGET_DIR
+          value: "/data/cache/target"
+        - name: TMPDIR
+          value: "/tmp"
+        - name: SPIFFE_ENDPOINT_SOCKET
+          value: "unix:///spiffe-workload-api/agent.sock"
+        - name: SPIFFE_FETCH_TIMEOUT
+          value: "2m"
+        - name: AHORNBLATT_STUDIO_A2A_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: a2a-token
+              name: ahornblatt-studio-secrets
+              optional: true
+        - name: AHORNBLATT_STUDIO_ASSISTANT_SPIFFE_ID
+          value: "spiffe://agentswork.de/ns/ahornblatt-studio/sa/ahornblatt-assistant"
+        - name: AHORNBLATT_STUDIO_ASSISTANT_URL
+          value: "https://ahornblatt-assistant.ahornblatt-studio.svc:8443"
+        image: "registry.example.com/team/ahornblatt-studio:0.1.2"
+        livenessProbe:
+          failureThreshold: 6
+          httpGet:
+            path: "/health"
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 3
+        name: studio
+        ports:
+        - containerPort: 8090
+          name: http
+        - containerPort: 8443
+          name: mtls
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: "/health"
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        resources:
+          limits:
+            memory: "8Gi"
+          requests:
+            cpu: "500m"
+            memory: "1Gi"
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        startupProbe:
+          failureThreshold: 60
+          httpGet:
+            path: "/health"
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        volumeMounts:
+        - mountPath: "/data"
+          name: data
+        - mountPath: "/tmp"
+          name: tmp
+        - mountPath: "/spiffe-workload-api"
+          name: spiffe-workload-api
+          readOnly: true
+        - mountPath: "/etc/ahornblatt-studio/secrets"
+          name: secrets
+          readOnly: true
+      securityContext:
+        fsGroup: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: ahornblatt-studio
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: ahornblatt-studio-data
+      - emptyDir: {}
+        name: tmp
+      - csi:
+          driver: csi.spiffe.io
+          readOnly: true
+        name: spiffe-workload-api
+      - name: secrets
+        secret:
+          optional: true
+          secretName: ahornblatt-studio-secrets
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio
+  namespace: ahornblatt-studio
+spec:
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  - name: mtls
+    port: 8443
+    targetPort: mtls
+  selector:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/name: ahornblatt-studio
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio-ingress
+  namespace: ahornblatt-studio
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: cloudflared
+    - podSelector:
+        matchLabels:
+          ahornblatt.io/component: studio
+          app.kubernetes.io/name: ahornblatt-studio
+    ports:
+    - port: 8090
+      protocol: TCP
+  - from:
+    - podSelector:
+        matchLabels:
+          ahornblatt.io/agent: ahornblatt-assistant
+    ports:
+    - port: 8443
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      ahornblatt.io/component: studio
+      app.kubernetes.io/name: ahornblatt-studio
+  policyTypes:
+  - Ingress
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-assistant
+  namespace: ahornblatt-studio
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-assistant
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: ahornblatt-studio
+  podSelector:
+    matchLabels:
+      ahornblatt.io/agent: ahornblatt-assistant
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-assistant-secrets
+  namespace: ahornblatt-studio
+type: Opaque
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+  name: ahornblatt-config
+  namespace: ahornblatt-studio
+data:
+  ahornblatt.toml: "# the model keys come from the environment (Secret ahornblatt-assistant-secrets)\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+  name: ahornblatt-callers
+  namespace: ahornblatt-studio
+data:
+  callers.json: "{\n  \"spiffe://agentswork.de/ns/ahornblatt-studio/sa/ahornblatt-studio\": \"studio\"\n}\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+  name: ahornblatt-users
+  namespace: ahornblatt-studio
+data:
+  users.json: "{}\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    ahornblatt.io/agent: ahornblatt-assistant
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt
+  name: ahornblatt-assistant
+  namespace: ahornblatt-studio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      ahornblatt.io/agent: ahornblatt-assistant
+      app.kubernetes.io/name: ahornblatt
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        ahornblatt.io/config-hash: e357dd6c9bf0fd82
+      labels:
+        ahornblatt.io/agent: ahornblatt-assistant
+        app.kubernetes.io/name: ahornblatt
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - env:
+        - name: SPIFFE_ENDPOINT_SOCKET
+          value: "unix:///spiffe-workload-api/agent.sock"
+        - name: SPIFFE_FETCH_TIMEOUT
+          value: "2m"
+        - name: AHORNBLATT_CREDENTIALS
+          value: "/etc/ahornblatt/ahornblatt.toml"
+        - name: AHORNBLATT_SPIFFE
+          value: "1"
+        - name: AHORNBLATT_SPIFFE_PORT
+          value: "8443"
+        - name: AHORNBLATT_SPIFFE_USERS
+          value: "/etc/ahornblatt/callers/callers.json"
+        - name: AHORNBLATT_USERS_FILE
+          value: "/etc/ahornblatt/users/users.json"
+        - name: AHORNBLATT_SPIFFE_PUBLIC_URL
+          value: "https://ahornblatt-assistant.ahornblatt-studio.svc:8443"
+        - name: SERVER_PORT
+          value: "8080"
+        - name: AHORNBLATT_EVENTS
+          value: "1"
+        - name: AHORNBLATT_STUDIO_URL
+          value: "https://ahornblatt-studio.ahornblatt-studio.svc:8443/mcp"
+        - name: AHORNBLATT_SERVER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: server-token
+              name: ahornblatt-assistant-secrets
+              optional: false
+        - name: OPENAI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: OPENAI_API_KEY
+              name: ahornblatt-assistant-secrets
+              optional: true
+        - name: ANTHROPIC_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: ANTHROPIC_API_KEY
+              name: ahornblatt-assistant-secrets
+              optional: true
+        - name: GEMINI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: GEMINI_API_KEY
+              name: ahornblatt-assistant-secrets
+              optional: true
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: OPENROUTER_API_KEY
+              name: ahornblatt-assistant-secrets
+              optional: true
+        - name: MISTRAL_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: MISTRAL_API_KEY
+              name: ahornblatt-assistant-secrets
+              optional: true
+        - name: GROQ_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: GROQ_API_KEY
+              name: ahornblatt-assistant-secrets
+              optional: true
+        image: "registry.example.com/team/ahornblatt-assistant:0.1.2"
+        livenessProbe:
+          failureThreshold: 6
+          httpGet:
+            path: "/health"
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 3
+        name: ahornblatt
+        ports:
+        - containerPort: 8080
+          name: http
+        - containerPort: 8443
+          name: mtls
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: "/health"
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        resources:
+          limits:
+            memory: "512Mi"
+          requests:
+            cpu: "50m"
+            memory: "512Mi"
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        startupProbe:
+          failureThreshold: 60
+          httpGet:
+            path: "/health"
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        volumeMounts:
+        - mountPath: "/etc/ahornblatt"
+          name: config
+          readOnly: true
+        - mountPath: "/spiffe-workload-api"
+          name: spiffe-workload-api
+          readOnly: true
+        - mountPath: "/data"
+          name: data
+        - mountPath: "/etc/ahornblatt/callers"
+          name: callers
+          readOnly: true
+        - mountPath: "/etc/ahornblatt/users"
+          name: users
+          readOnly: true
+        workingDir: "/data"
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: ahornblatt-assistant
+      terminationGracePeriodSeconds: 120
+      volumes:
+      - configMap:
+          name: ahornblatt-config
+        name: config
+      - csi:
+          driver: csi.spiffe.io
+          readOnly: true
+        name: spiffe-workload-api
+      - configMap:
+          name: ahornblatt-callers
+        name: callers
+      - configMap:
+          name: ahornblatt-users
+        name: users
+      - emptyDir: {}
+        name: data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    ahornblatt.io/agent: ahornblatt-assistant
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt
+  name: ahornblatt-assistant
+  namespace: ahornblatt-studio
+spec:
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+  - name: mtls
+    port: 8443
+    targetPort: mtls
+  selector:
+    ahornblatt.io/agent: ahornblatt-assistant
+    app.kubernetes.io/name: ahornblatt
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    ahornblatt.io/agent: ahornblatt-assistant
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+  name: ahornblatt-mtls-callers
+  namespace: ahornblatt-studio
+spec:
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          ahornblatt.io/component: studio
+          app.kubernetes.io/name: ahornblatt-studio
+    ports:
+    - port: 8443
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      ahornblatt.io/agent: ahornblatt-assistant
+  policyTypes:
+  - Ingress

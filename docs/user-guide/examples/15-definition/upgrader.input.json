@@ -1,0 +1,4 @@
+{
+  "goal": "Upgrade serde_json to the latest 1.x release.",
+  "acceptance_criteria": ["The project builds with the new version."]
+}

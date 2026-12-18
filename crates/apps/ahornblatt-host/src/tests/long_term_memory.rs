@@ -51,6 +51,7 @@ fn memory() -> LongTermMemorySpec {
             fallbacks: Vec::new(),
             temperature: None,
             think: None,
+            allowed: None,
         },
         remember_tool: "remember".into(),
         recall_tool: "recall".into(),
@@ -136,6 +137,7 @@ async fn refuses_a_memory_that_another_embedding_model_wrote() {
             fallbacks: Vec::new(),
             temperature: None,
             think: None,
+            allowed: None,
         },
         ..memory()
     };

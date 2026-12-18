@@ -20,6 +20,7 @@ mod delegation;
 mod network;
 mod package;
 mod policy;
+mod run_context;
 mod sources;
 mod trace_headers;
 
@@ -40,6 +41,10 @@ pub use package::{
 pub use policy::{
     DEFAULT_MAX_NETWORK_REQUEST_TIMEOUT_MS, DEFAULT_MAX_NETWORK_RESPONSE_BYTES, NetworkRequest,
     PolicyError, PolicyViolation, ToolPolicy,
+};
+pub use run_context::{
+    META_CONTEXT, META_RUN, META_TASK, RunContext, WorkerInfo, current_run_context, tool_call_meta,
+    with_run_context,
 };
 pub use sources::{
     TOOL_SOURCES_FILE, TOOL_SOURCES_FORMAT, ToolSourceCrate, ToolSourceEntry, ToolSourceKind,

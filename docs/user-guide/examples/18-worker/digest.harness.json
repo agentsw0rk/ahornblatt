@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "digest",
+  "mode": "worker",
+  "worker": {
+    "models": ["ollama:*"],
+    "builtin_tools": ["think"],
+    "limits": { "max_duration_s": 60 },
+    "concurrency": 4,
+    "queue": 8,
+    "sandbox": { "runtime_class": "gvisor" }
+  }
+}

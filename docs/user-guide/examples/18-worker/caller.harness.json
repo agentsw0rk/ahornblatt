@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "name": "editor",
+  "spec": "caller.json",
+  "image": "registry.example.com/team/editor:1.0",
+  "egress": true
+}

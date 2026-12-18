@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use ahornblatt_agents::events::{AgentEvent, Feature, TraceParent};
+use ahornblatt_agents::events::{AgentEvent, Feature, ResultSource, TraceParent};
 use opentelemetry::global::BoxedTracer;
 use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::{Span, Status, TraceContextExt, Tracer};
@@ -30,6 +30,9 @@ struct State {
     moderations: Vec<Context>,
     /// Open decisions (ADR-0100); their model request is nested in them.
     decisions: Vec<Context>,
+    /// Status of the last valid checked result of the run (ADR-0143 D9); set on the agent span at
+    /// its end when the run completes.
+    result_status: Option<String>,
 }
 
 impl State {
@@ -112,6 +115,8 @@ impl Feature for OtelFeature {
                 caller,
                 trace_parent,
                 on_behalf_of,
+                definition,
+                worker,
                 ..
             } => {
                 *state = State::default();
@@ -121,6 +126,30 @@ impl Feature for OtelFeature {
                 ];
                 if let Some(caller) = caller {
                     attributes.push(KeyValue::new("ahornblatt.caller", caller.clone()));
+                }
+                // The agent definition the run follows (ADR-0143 D9).
+                if let Some(definition) = definition {
+                    attributes.push(KeyValue::new(
+                        "ahornblatt.definition.id",
+                        definition.id.clone(),
+                    ));
+                    attributes.push(KeyValue::new(
+                        "ahornblatt.definition.version",
+                        definition.version.clone(),
+                    ));
+                    attributes.push(KeyValue::new(
+                        "ahornblatt.definition.sha256",
+                        definition.sha256.clone(),
+                    ));
+                }
+                // The worker task the run belongs to (ADR-0142).
+                if let Some(worker) = worker {
+                    attributes.push(KeyValue::new("worker.task_id", worker.task_id.clone()));
+                    attributes.push(KeyValue::new("worker.envelope", worker.envelope.clone()));
+                    attributes.push(KeyValue::new(
+                        "worker.spec_sha256",
+                        worker.spec_sha256.clone(),
+                    ));
                 }
                 // The person the run acts for (ADR-0111); never the token.
                 if let Some(person) = on_behalf_of {
@@ -175,6 +204,12 @@ impl Feature for OtelFeature {
                     end(cx, error);
                 }
                 if let Some(agent) = open.agent {
+                    if let (None, Some(status)) = (error, &open.result_status) {
+                        agent.span().set_attribute(KeyValue::new(
+                            "ahornblatt.result.status",
+                            status.clone(),
+                        ));
+                    }
                     if let Some(usage) = usage {
                         record_usage(&agent, usage);
                     }
@@ -435,6 +470,59 @@ impl Feature for OtelFeature {
                     attributes.push(KeyValue::new("error.message", error.clone()));
                 }
                 state.parent().span().add_event(name, attributes);
+            }
+            // The result contract was checked (ADR-0143 D6): a span event with the status, who
+            // produced the result and the number of problems.
+            AgentEvent::ResultChecked {
+                status,
+                source,
+                problems,
+            } => {
+                let mut attributes = vec![
+                    KeyValue::new(
+                        "ahornblatt.result.source",
+                        match source {
+                            ResultSource::Model => "model",
+                            ResultSource::Runtime => "runtime",
+                        },
+                    ),
+                    KeyValue::new("ahornblatt.result.problems", problems.len() as i64),
+                ];
+                if let Some(status) = status {
+                    attributes.push(KeyValue::new("ahornblatt.result.status", status.clone()));
+                    if problems.is_empty() {
+                        state.result_status = Some(status.clone());
+                    }
+                }
+                state
+                    .parent()
+                    .span()
+                    .add_event("result_checked", attributes);
+            }
+            AgentEvent::ToolApprovalPending { calls } => {
+                state.parent().span().add_event(
+                    "tool_approval_pending",
+                    vec![KeyValue::new(
+                        "ahornblatt.approval.tools",
+                        calls
+                            .iter()
+                            .map(|call| call.tool.as_str())
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    )],
+                );
+            }
+            AgentEvent::ToolApprovalDecided {
+                id, tool, approved, ..
+            } => {
+                state.parent().span().add_event(
+                    "tool_approval_decided",
+                    vec![
+                        KeyValue::new("gen_ai.tool.call.id", id.clone()),
+                        KeyValue::new("gen_ai.tool.name", tool.clone()),
+                        KeyValue::new("ahornblatt.approval.approved", *approved),
+                    ],
+                );
             }
             AgentEvent::SkillLoaded { name } => {
                 state.parent().span().add_event(

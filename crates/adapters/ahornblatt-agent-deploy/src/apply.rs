@@ -10,7 +10,7 @@
 //! - a NetworkPolicy whose spec was edited by hand is put back although its hash annotation still
 //!   matches;
 //! - what the objects leave out but an earlier deploy made is deleted: the ConfigMap
-//!   `ahornblatt-agent` (no tree), the Ingress (no host) and the NetworkPolicy `ahornblatt-egress`
+//!   `ahornblatt-agent` (no tree), the ConfigMap `ahornblatt-worker` (no worker harness), the Ingress (no host) and the NetworkPolicy `ahornblatt-egress`
 //!   (no egress policy), each reported as `Deleted` only if it existed.
 
 use ahornblatt_k8s::{Cluster, Kind, Outcome, kinds};
@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use crate::agent_files::AGENT_MAP;
 use crate::egress::EGRESS_POLICY;
+use crate::worker::WORKER_MAP;
 
 /// What applying one object did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +147,7 @@ pub async fn apply(
     };
     for (kind_name, kind, name) in [
         ("ConfigMap", kinds::CONFIG_MAP, AGENT_MAP),
+        ("ConfigMap", kinds::CONFIG_MAP, WORKER_MAP),
         ("Ingress", kinds::INGRESS, agent),
         ("NetworkPolicy", kinds::NETWORK_POLICY, EGRESS_POLICY),
     ] {

@@ -590,6 +590,10 @@ stricter sandbox `limits` per tool; `push` adds every pushed version to the **to
 registry, and `ahornblatt-tools new` scaffolds a package folder with tests and a CI workflow – all in
 [chapter 15](15-the-tool-catalog.md).
 
+### Releasing a package for workers: `tools release`
+
+Workers (chapter 18) take a package from a signed git tag and a prebuilt module instead of building. `ahornblatt-tools release <dir> --path <folder>` builds the package like `pack` and writes the module as `release/assets/<package>-<module>.wasm` plus `release/tag-message.txt`, which carries one line `ahornblatt-module: <folder>/<module>.wasm sha256:<hex>` per module. Publish the assets as release assets, then create the annotated tag `<package>-v<version>` with that message and an SSH signature. `ahornblatt-tools release --workflow` prints a CI workflow for the package repository that does this.
+
 ### Trust: the tool policy and signatures
 
 A tool package is third-party code. The sandbox limits what it can do, and a **tool policy** limits
@@ -707,7 +711,7 @@ before ([`examples/03-network-tool.json`](examples/03-network-tool.json)):
 | `methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`; default all |
 | `headers` | Per allowed host: header name → value. `${NAME}` comes from the environment (so from a [credential source](12-credentials-from-openbao.md)), `${basic:USER:PASSWORD}` becomes `Basic base64(user:password)` |
 | `insecure_http` | Hosts (`host` for any port, `host:port`) that may be called with plain `http://`; each must be in `allowed_hosts`. Default: HTTPS only |
-| `auth` | Per allowed host: `{ "spiffe": … }`, the same fields as [`builtin_tools.fetch.auth`](reference-spec.md) (mTLS with the agent's SVID, or a JWT-SVID as `Authorization: Bearer`). The host attaches it, the tool never sees it and a module-set `Authorization` is replaced; the host must be in `allowed_hosts` and `https`, there is no `Authorization` header or `insecure_http` entry for it, and `self_tools.network` takes none. For a package the host must also be declared by the package. Without the SPIFFE Workload API socket (`SPIFFE_ENDPOINT_SOCKET`) the agent does not start (`tools.<name>.network.auth.<host>: …`) |
+| `auth` | Per allowed host: `{ "spiffe": … }`, the same fields as [`auth.spiffe`](reference-spec.md#authspiffe-in-agent_toolsid-and-mcp_serversid) (mTLS with the agent's SVID, or a JWT-SVID as `Authorization: Bearer`). The host attaches it, the tool never sees it and a module-set `Authorization` is replaced; the host must be in `allowed_hosts` and `https`, there is no `Authorization` header or `insecure_http` entry for it, and `self_tools.network` takes none. For a package the host must also be declared by the package. Without the SPIFFE Workload API socket (`SPIFFE_ENDPOINT_SOCKET`) the agent does not start (`tools.<name>.network.auth.<host>: …`) |
 | `max_response_bytes` | 1 to 67108864, default 1048576; a longer body is cut and marked `truncated` |
 | `request_timeout_ms` | 1 to 300000, default 30000 |
 
@@ -729,7 +733,7 @@ response.json()?;                                   // the body as serde_json::V
 `send` returns `Err(text)` for every refusal, transport error and timeout, so `?` works; the tool
 never traps because of the network.
 
-**What the host enforces** (the same rules as for `fetch`):
+**What the host enforces:**
 
 - the host must be in `allowed_hosts`; the name is resolved first and the connection goes to the
   address that was checked; **private, loopback and link-local addresses are refused unless the
@@ -773,10 +777,6 @@ A module that calls the network without a grant is refused when it is loaded.
 **Generated crates and images** need the feature `tool-network` of the facade (the generator
 switches it on); `spec egress` and `app/egress.json` list the granted hosts (`https` 443, plain
 http with the port of the `insecure_http` entry or 80).
-
-**Changed behaviour for `fetch`:** it now uses the same guard, so a redirect from `https://` to
-`http://` is refused even with `allow_http`, and the `Authorization`/`Cookie` headers a caller
-sets are not carried to another host by a redirect.
 
 ## Skills: instructions the agent loads on demand: `skills`
 
@@ -943,7 +943,6 @@ More built-in tools help agents that work through several steps. They are listed
 | Tool | Arguments | Effect |
 |---|---|---|
 | `think` | `thought` | gives the model room to reason between tool calls; answers `ok`, changes nothing |
-| `fetch` | `url`, optional `method`, `headers`, `body` | HTTP request; needs `builtin_tools.fetch` |
 | `store_value` | `key`, `value` | store a text value in the key-value store (overwrites) |
 | `retrieve_value` | `key` | read a value (`Key not found: <key>` if there is none) |
 | `list_keys` | – | list all keys (`No keys stored` if empty) |
@@ -952,80 +951,35 @@ More built-in tools help agents that work through several steps. They are listed
 | `remove_task` | `id` | remove a task |
 | `list_tasks` | – | list the tasks as `#1 [x] <title>` (`No tasks` if empty) |
 
-**`fetch`** is safe by default because the spec has to name the hosts:
+**`fetch`** is not a built-in tool any more (ADR-0141 stage 4): it is the tool package `fetch` of
+`agentsw0rk/ahornblatt-tool-packages`, with the same name, arguments (`url`, optional `method`,
+`headers`, `body`) and answer (status line, `content-type`, `content-length`, body as text, HTML reduced to
+its text). You select it with a `tool_packages` entry ([chapter 15](15-the-tool-catalog.md) and the
+example above); the hosts come from the spec's network grant, not from the package:
 
 ```json
-"fetch": { "allowed_hosts": ["example.com", "*.wikipedia.org"], "allow_http": false }
+"tool_packages": [{
+  "git": "https://github.com/agentsw0rk/ahornblatt-tool-packages.git", "path": "fetch", "tag": "fetch-v0.1.0",
+  "network": { "fetch": {
+    "allowed_hosts": ["example.com", "*.wikipedia.org"],
+    "headers": { "example.com": { "Authorization": "Bearer ${DOCS_TOKEN}" } }
+  } }
+}]
 ```
 
-- A host is allowed if it is listed exactly or matches `*.domain` (all subdomains, not the domain
-  itself). Everything else is refused with a message that names the host.
-- Only `https://` works, unless `allow_http` is `true`.
-- Redirects are followed (at most five), but every target is checked against the list again.
-- The host name is resolved first and the connection goes to the checked address. If it resolves
-  to a private, loopback or link-local address (for example `127.0.0.1`, `10.x.x.x`,
-  `169.254.169.254`), the request is refused – unless that very host is listed exactly (`"localhost"`,
-  `"10.0.0.5"`). This keeps an agent from reaching into your cluster.
-- The request times out after 30 seconds. The answer is the status line (`HTTP 200 OK`), the headers
-  `content-type` and `content-length`, and the body as text, cut off after 1 MiB. HTML is reduced
-  to its text (scripts, styles and tags removed).
-- `spec validate` reports a missing section (`MissingBuiltinSection`), an empty list
-  (`EmptyAllowedHosts`) and entries that are not hosts (`InvalidAllowedHost`).
-
-### `fetch` with a token: `fetch.headers`
-
-A service that wants a token (Miro's REST API, say) gets it from the spec, not from the model:
-
-```json
-"fetch": {
-  "allowed_hosts": ["api.miro.com"],
-  "headers": { "api.miro.com": { "Authorization": "Bearer ${MIRO_TOKEN}" } }
-}
-```
-
-- Every key of `headers` must be an entry of `allowed_hosts`; the headers go to requests to hosts
-  that match it (exact or `*.domain`), and **only** to those – not to another host after a redirect.
-- `${NAME}` is read from the environment when the agent starts, so the token can come from OpenBao
-  ([chapter 12](12-credentials-from-openbao.md): `MIRO_TOKEN = "openbao:kv/agents/bot/miro#value"`);
-  a missing variable stops the start with `missing environment variable MIRO_TOKEN`.
-- The model never sees the header: it is not in the tool description, the result, events, logs or
-  traces. If the model sends a header of the same name, the spec's wins and the result says
-  `note: header Authorization set by the spec`.
-- `spec validate` reports a key that is not in `allowed_hosts` (`HeadersHostNotAllowed`), an invalid header name
-  (`InvalidHeaderName`) and an `Authorization` header for a host that also has `auth` below
-  (`AuthorizationHeaderWithAuth`).
-
-### `fetch` with SPIFFE: `fetch.auth`
-
-Inside a cluster that runs SPIRE, internal services can check *which agent* calls them instead of
-a shared token. Give such a host an identity (ADR-0110):
-
-```json
-"fetch": {
-  "allowed_hosts": ["reviewer.agents.svc", "*.tools.svc", "example.com"],
-  "auth": {
-    "reviewer.agents.svc": { "spiffe": { "id": "spiffe://agentswork.de/ns/agents/sa/reviewer" } },
-    "*.tools.svc": { "spiffe": { "mode": "jwt", "audience": "tools" } }
-  }
-}
-```
-
-- Every key of `auth` must be an entry of `allowed_hosts` (written the same way, patterns such as
-  `*.tools.svc` included); the value has the form of [`auth.spiffe`](reference-spec.md#authspiffe-in-agent_toolsid-and-mcp_serversid)
-  (`mtls` by default or `jwt` with `audience`; exactly one of `id`, `ids`, `trust_domain` for `mtls`).
-- A request to such a host presents the agent's X.509-SVID and accepts the server only if its SPIFFE
-  ID fits (`mtls`), or sends a fresh JWT-SVID as `Authorization: Bearer` (`jwt`). Other hosts, such as
-  `example.com` above, are fetched without any identity, and so is the next hop of a redirect that
-  leaves an identity host.
-- **Identity hosts are only called over `https://`.** A URL with `http://` is refused
-  (`'<host>' needs a workload identity (`auth`), which only works over https://`), even with
-  `allow_http: true`: there is no silent fall back to plain HTTP. (`allow_http` is global, so this
-  is checked per request and not by `spec validate`.)
-- A refused handshake says why, as for MCP servers and A2A: `TLS handshake with <host> failed: the
-  server is <id>, expected <id>; the request was not sent`.
-- The model never sees a certificate or a token: the host process makes the request. Without
-  `SPIFFE_ENDPOINT_SOCKET` the agent does not start; the error names
-  `builtin_tools.fetch.auth.<host>`.
+- The package declares `hosts_from_grant`: it has no hosts of its own, and the grant must name at
+  least one (exact host or `*.domain`, never `*`); a grant without hosts is refused with a message that says
+  so. `allowed_network_hosts` of the workspace policy still bounds the list.
+- What was `allow_http` is `insecure_http` (a list of hosts, optionally `host:port`), what was
+  `fetch.headers` is `headers` of the grant (`${NAME}` and `${basic:USER:PASSWORD}`), what was
+  `fetch.auth` is `auth.spiffe` per host of the grant, and the body limit (1 MiB by default) is
+  `max_response_bytes`. The rules of the guard are the ones of every network grant: private addresses are
+  refused unless the host is listed exactly, redirects are followed manually (at most five) and checked
+  again on every hop, and a redirect from `https://` to `http://` is refused.
+- A spec that still has `builtin_tools.fetch` or lists the tool `fetch` in `builtin_tools.tools` is
+  refused with a message that names the package. The built-in tool put `note: header … set by the
+  spec` into the answer; the package does not.
+- The package's README lists the mapping of every old field.
 
 **Key-value store:** one JSON file `kv.json` in `root` (so `root` is required). With a user
 (`--user`, or the users of the service, as for the memory in [Chapter 7](07-conversations-and-knowledge.md))
@@ -1210,6 +1164,141 @@ These tools change third-party systems. Give the agent only the tools it needs, 
 `push_policy: new_branches`, and consider `--confirm-tools` (next section). Services made from such a
 spec run in the same small image as every other service.
 
+**GitHub (REST) is the package `github`.** It works on repositories through the GitHub API, without a clone
+(ADR-0141 stage 5): `github_read_file`, `github_list_directory`, `github_create_branch`,
+`github_commit_files` (create, update and delete several files in **one** commit; 5 requests for text, one
+more per binary file, at most 27 binary files and 2 MiB per commit, a larger commit is refused with a message
+naming the limit), `github_create_pull_request`, `github_get_issue`, `github_search_issues`,
+`github_create_issue` and `github_add_comment`. It lives in
+[`agentsw0rk/ahornblatt-tool-packages`](https://github.com/agentsw0rk/ahornblatt-tool-packages) (folder `github`,
+tags `github-vX.Y.Z`). Every tool you take needs a grant for `api.github.com` with the header templates
+`Authorization: Bearer ${GITHUB_TOKEN}`, `Accept: application/vnd.github+json` and `X-GitHub-Api-Version` (the studio's
+*Add to spec* writes them); set `GITHUB_TOKEN` as a variable or secret, a fine-grained token with only the
+permissions of the tools you grant (contents, pull requests, issues; the package README lists them per tool). The
+built-in git tools above work on a local clone (they can run code on the files, push to any git host); the package
+is the choice for small, reviewable changes and for pull requests and issues without a checkout. Errors reach the
+model as `GitHub answered <status> <reason> for <request>: <message>`, with the reset time when the rate limit is
+reached. `config.base_url` (default `https://api.github.com`) is reserved for GitHub Enterprise Server; its host
+must be in the grant and the package must declare it. An agent that fixes documentation by pull request
+([`examples/03-github-package.json`](examples/03-github-package.json)):
+
+```json
+{
+  "spec_version": 1,
+  "name": "docs_fixer",
+  "model": {
+    "provider": "ollama",
+    "id": "qwen3.5:9b"
+  },
+  "system_prompt": "You fix documentation in the repository example/service on GitHub. Read the files you need, create a branch from main, commit all changes of the fix in one commit and open a pull request that explains it. Answer in English.",
+  "tool_packages": [
+    {
+      "git": "https://github.com/agentsw0rk/ahornblatt-tool-packages.git",
+      "path": "github",
+      "tag": "github-v0.1.0",
+      "tools": [
+        "github_list_directory",
+        "github_read_file",
+        "github_create_branch",
+        "github_commit_files",
+        "github_create_pull_request"
+      ],
+      "network": {
+        "github_list_directory": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "GET"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        },
+        "github_read_file": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "GET"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        },
+        "github_create_branch": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "GET",
+            "POST"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        },
+        "github_commit_files": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "GET",
+            "POST",
+            "PATCH"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        },
+        "github_create_pull_request": {
+          "allowed_hosts": [
+            "api.github.com"
+          ],
+          "methods": [
+            "POST"
+          ],
+          "headers": {
+            "api.github.com": {
+              "Authorization": "Bearer ${GITHUB_TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "strategy": {
+    "kind": "react"
+  }
+}
+```
+
+```sh
+export GITHUB_TOKEN=…
+ahornblatt spec run docs/user-guide/examples/03-github-package.json "Fix the typos in README.md"
+```
+
+Granting `github_commit_files` and `github_create_pull_request` lets the agent change repositories: limit the token to
+the repositories it needs and consider `--confirm-tools`.
+
 ## Running commands
 
 The built-in tool `run_command` lets the agent start programs, for example `git`, `ls` or `python3`.
@@ -1349,7 +1438,7 @@ every new tool. How to do this safely and under control is shown in
 - `tool_packages` imports ready-built tools from an OCI registry (`oci`, `tools`, `as`); `ahornblatt.lock` pins the digests, `--locked` forbids changing it, `AHORNBLATT_REGISTRY_AUTH` or the Docker configuration hold credentials; `tools pack` and `tools push` publish your own package folder. A tool policy (`ahornblatt.toml`) can restrict registries and git hosts and require signatures (`tools keygen`, `tools push --sign-key`, signed git commits and tags).
 - `skills` lists skill folders (`dir`, or `git` with `rev`/`tag`/`branch`); the agent gets a skill list in its system prompt and the read-only tools `load_skill` and `read_skill_file`; git sources are locked in `ahornblatt.lock` (`tools lock`), generated images contain copies in `app/`.
 - `builtin_tools` provides file tools (only under `root`) and the user tools `say_to_user`/`ask_user`.
-- `think`, `fetch` (hosts from `builtin_tools.fetch`, HTTPS only, no private addresses unless listed), `store_value`/`retrieve_value`/`list_keys` (`kv.json` under `root`) and the todo tools (list per run, part of checkpoints) round off the built-in tools.
+- `think`, `store_value`/`retrieve_value`/`list_keys` (`kv.json` under `root`) and the todo tools (list per run, part of checkpoints) round off the built-in tools.
 - Git tools need their section in `builtin_tools` and, with `use_token`, `GIT_TOKEN`; Jira and Confluence are the package `atlassian` (`tool_packages` entry with `config.base_url` and a grant per tool, credentials `ATLASSIAN_EMAIL`, `ATLASSIAN_API_TOKEN`); a missing credential stops the run before it starts.
 - `--confirm-tools a,b` asks before these tools run; the model receives a refusal as the result.
 

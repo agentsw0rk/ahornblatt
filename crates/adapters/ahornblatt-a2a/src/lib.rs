@@ -184,8 +184,31 @@ impl A2aClient {
         text: &str,
         on_text: impl Fn(&str) + Send,
     ) -> Result<String, A2aError> {
+        self.send_streaming_with_metadata(text, None, on_text).await
+    }
+
+    /// [`A2aClient::send_streaming`] with `metadata` (a JSON object) on the message: the agent
+    /// sees it as `message.metadata` (ADR-0147: the studio's turn id).
+    pub async fn send_streaming_with_metadata(
+        &self,
+        text: &str,
+        metadata: Option<Value>,
+        on_text: impl Fn(&str) + Send,
+    ) -> Result<String, A2aError> {
+        let mut body = self.message("SendStreamingMessage", text);
+        if let Some(metadata) = metadata {
+            body["params"]["message"]["metadata"] = metadata;
+        }
+        self.stream_body(body, on_text).await
+    }
+
+    /// Sends the prepared `SendStreamingMessage` request `body` and reads the stream.
+    async fn stream_body(
+        &self,
+        body: Value,
+        on_text: impl Fn(&str) + Send,
+    ) -> Result<String, A2aError> {
         // Retried only until the stream has started: after that the agent works on the request.
-        let body = self.message("SendStreamingMessage", text);
         let response = retry::run(self.pause.as_ref(), &self.endpoint, || async {
             let request = self.post(&body).await.map_err(Failure::fatal)?;
             let response = request
@@ -234,6 +257,11 @@ impl A2aClient {
 
     /// JSON-RPC request `method` with `text` as the new message.
     fn message(&self, method: &str, text: &str) -> Value {
+        self.message_parts(method, json!([ { "text": text } ]))
+    }
+
+    /// JSON-RPC request `method` with `parts` as the new message.
+    fn message_parts(&self, method: &str, parts: Value) -> Value {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         json!({
             "jsonrpc": "2.0",
@@ -242,7 +270,7 @@ impl A2aClient {
             "params": { "message": {
                 "messageId": format!("ahornblatt-{id}"),
                 "role": "ROLE_USER",
-                "parts": [ { "text": text } ]
+                "parts": parts
             } }
         })
     }
@@ -278,7 +306,11 @@ impl A2aClient {
     /// Sends `text` as a new message and returns the response as text; a follow-up question
     /// (`TASK_STATE_INPUT_REQUIRED`) comes back as text, unsuccessful tasks as errors.
     pub async fn send(&self, text: &str) -> Result<String, A2aError> {
-        let body = self.message("SendMessage", text);
+        self.send_body(self.message("SendMessage", text)).await
+    }
+
+    /// Sends the prepared `SendMessage` request `body` and reads the answer like [`send`](Self::send).
+    async fn send_body(&self, body: Value) -> Result<String, A2aError> {
         let response: Value = retry::run(self.pause.as_ref(), &self.endpoint, || async {
             let request = self.post(&body).await.map_err(Failure::fatal)?;
             exchange(request.send().await, &self.endpoint, self.read_timeout).await
@@ -315,6 +347,27 @@ impl A2aClient {
                 message: status_text,
             }),
         }
+    }
+
+    /// The worker as tool `name` (ADR-0142 stage 5): each call sends `spec` - the caller's own
+    /// spec file - with the model's `request` as the input in a `data` part; `envelope` names
+    /// the member of a pool. The worker checks the spec against its envelope for every task.
+    pub fn worker_tool(
+        self: &Arc<Self>,
+        name: &str,
+        description: Option<&str>,
+        spec: Value,
+        envelope: Option<String>,
+    ) -> Arc<dyn DynTool> {
+        let mut descriptor = self.tool(name, description).descriptor();
+        descriptor.parameters["properties"]["request"]["description"] =
+            json!("The input of the task for the worker");
+        Arc::new(WorkerTool {
+            client: Arc::clone(self),
+            descriptor,
+            spec,
+            envelope,
+        })
     }
 
     /// The agent as tool `name`; without `description`, the one from the agent card is used.
@@ -516,6 +569,76 @@ fn transport_error(url: &str, read_timeout: Duration, error: &reqwest::Error) ->
             format!("{url}: {error}")
         },
     )
+}
+
+/// A worker as a tool (ADR-0142 stage 5): every call sends the caller's spec inline, as the
+/// `data` part `{ spec, input, envelope? }`, with the model's `request` as the task input.
+struct WorkerTool {
+    client: Arc<A2aClient>,
+    descriptor: ToolDescriptor,
+    spec: Value,
+    envelope: Option<String>,
+}
+
+impl WorkerTool {
+    /// The task input from the model's `request`: the text itself when the spec takes `string`,
+    /// else the JSON the request contains.
+    fn input(&self, request: &str) -> Result<Value, ToolError> {
+        let typed = self
+            .spec
+            .get("input")
+            .is_some_and(|input| input != "string");
+        if !typed {
+            return Ok(Value::String(request.to_owned()));
+        }
+        serde_json::from_str(request).map_err(|error| ToolError::InvalidArgs {
+            tool: self.descriptor.name.clone(),
+            reason: format!(
+                "`request` must be JSON for the input type {}: {error}",
+                self.spec["input"]
+            ),
+        })
+    }
+
+    fn body(&self, request: &str, method: &str) -> Result<Value, ToolError> {
+        let mut task = json!({ "spec": self.spec, "input": self.input(request)? });
+        if let Some(envelope) = &self.envelope {
+            task["envelope"] = json!(envelope);
+        }
+        Ok(self.client.message_parts(
+            method,
+            json!([ { "data": task, "mediaType": "application/json" } ]),
+        ))
+    }
+}
+
+impl DynTool for WorkerTool {
+    fn name(&self) -> &str {
+        &self.descriptor.name
+    }
+
+    fn descriptor(&self) -> ToolDescriptor {
+        self.descriptor.clone()
+    }
+
+    fn call_json(&self, args: Value) -> BoxFuture<'_, Result<String, ToolError>> {
+        Box::pin(async move {
+            let request = args["request"]
+                .as_str()
+                .ok_or_else(|| ToolError::InvalidArgs {
+                    tool: self.descriptor.name.clone(),
+                    reason: "missing field 'request' (text)".into(),
+                })?;
+            let answer = if self.client.streams() {
+                let body = self.body(request, "SendStreamingMessage")?;
+                self.client.stream_body(body, |_| {}).await
+            } else {
+                let body = self.body(request, "SendMessage")?;
+                self.client.send_body(body).await
+            };
+            answer.map_err(|error| ToolError::Execution(error.to_string()))
+        })
+    }
 }
 
 /// A remote agent as a ahornblatt tool; each call is its own message.

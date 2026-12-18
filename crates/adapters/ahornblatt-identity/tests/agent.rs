@@ -134,6 +134,39 @@ async fn a_token_for_another_trust_domain_is_not_accepted() {
 }
 
 #[tokio::test]
+async fn the_strict_check_adds_issuer_time_and_names_a_changed_payload() {
+    let signer = MemorySigner::generate("k1");
+    let server = identity_service(&signer).await;
+    let client = IdentityClient::new(&server.uri(), "agents.local", None).unwrap();
+    let valid = claims(now() + 900);
+    let token = issue(&signer, &valid).await.unwrap();
+    assert_eq!(client.verify_strict(&token, now()).await.unwrap(), valid);
+
+    let foreign = TxnClaims {
+        iss: "https://other".into(),
+        ..valid.clone()
+    };
+    let foreign = issue(&signer, &foreign).await.unwrap();
+    assert!(
+        client.verify(&foreign).await.is_ok(),
+        "the agents' check ignores iss"
+    );
+    let error = client.verify_strict(&foreign, now()).await.unwrap_err();
+    assert!(error.to_string().contains("another issuer"), "{error}");
+
+    let error = client
+        .verify_strict(&token, valid.exp + 31)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("expired"), "{error}");
+
+    let changed = ahornblatt_identity::tampered(&token).unwrap();
+    assert_ne!(changed, token);
+    let error = client.verify_strict(&changed, now()).await.unwrap_err();
+    assert!(error.to_string().contains("invalid signature"), "{error}");
+}
+
+#[tokio::test]
 async fn the_run_renews_a_token_that_is_about_to_expire() {
     let signer = MemorySigner::generate("k1");
     let server = identity_service(&signer).await;

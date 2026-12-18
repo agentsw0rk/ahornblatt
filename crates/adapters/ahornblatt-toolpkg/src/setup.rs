@@ -32,8 +32,11 @@ pub const POLICY_FILE: &str = "ahornblatt.toml";
 /// without a spec). Without either there is no policy: everything is allowed and nothing is
 /// signed. A named file that is missing or invalid is an error.
 pub fn load_policy(file: Option<&Path>, config: &RegistryConfig) -> Result<Option<Policy>, String> {
+    let inherit = |policy: Policy| {
+        policy.with_inherited(&config.inherited_oci_keys, &config.inherited_git_signers)
+    };
     if let Some(path) = &config.tool_policy {
-        return Policy::load(path).map(Some);
+        return Policy::load(path).and_then(inherit).map(Some);
     }
     let dir = match file {
         Some(file) => file.parent().unwrap_or(Path::new(".")),
@@ -41,7 +44,7 @@ pub fn load_policy(file: Option<&Path>, config: &RegistryConfig) -> Result<Optio
     };
     let path = dir.join(POLICY_FILE);
     if path.is_file() {
-        Policy::load(&path).map(Some)
+        Policy::load(&path).and_then(inherit).map(Some)
     } else {
         Ok(None)
     }
@@ -87,7 +90,7 @@ pub fn package_resolver(
     builder: &ToolBuilder,
 ) -> Result<PackageResolver, String> {
     Ok(resolver_for(Some(file), tool_cache, locked, config)?
-        .with_git(config.git_token.clone(), Arc::new(Builds(builder.clone()))))
+        .with_git_for(config, Arc::new(Builds(builder.clone()))))
 }
 
 /// Resolver for git packages outside a spec (`tools pull|inspect`): like [`resolver_for`] with the
@@ -99,7 +102,7 @@ pub fn git_resolver(
     builder: &ToolBuilder,
 ) -> Result<PackageResolver, String> {
     Ok(resolver_for(None, tool_cache, false, config)?
-        .with_git(config.git_token.clone(), Arc::new(Builds(builder.clone()))))
+        .with_git_for(config, Arc::new(Builds(builder.clone()))))
 }
 
 /// Resolver for the git skill sources of the spec `file` (ADR-0103): like [`resolver_for`] with
@@ -111,7 +114,27 @@ pub fn skills_resolver(
     config: &RegistryConfig,
 ) -> Result<PackageResolver, String> {
     Ok(resolver_for(Some(file), tool_cache, locked, config)?
-        .with_git(config.git_token.clone(), Arc::new(NoBuilds)))
+        .with_git_for(config, Arc::new(NoBuilds)))
+}
+
+/// The git token of `config` for the repository `url`: none when it is bound to another host.
+pub fn git_token_for(config: &RegistryConfig, url: &str) -> Option<String> {
+    let token = config.git_token.clone()?;
+    match &config.git_token_host {
+        Some(host) if ahornblatt_git::origin_of(url).map(|(_, h)| h).as_ref() != Some(host) => None,
+        _ => Some(token),
+    }
+}
+
+impl PackageResolver {
+    /// Git sources with the token of `config`, bound to its `git_token_host` when there is one.
+    fn with_git_for(self, config: &RegistryConfig, builder: Arc<dyn ModuleBuilder>) -> Self {
+        let resolver = self.with_git(config.git_token.clone(), builder);
+        match &config.git_token_host {
+            Some(host) => resolver.with_git_token_host(host),
+            None => resolver,
+        }
+    }
 }
 
 /// Skills are text, nothing is compiled for them.

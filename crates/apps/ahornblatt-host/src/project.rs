@@ -126,6 +126,48 @@ pub struct HarnessProject {
     pub warnings: Vec<String>,
 }
 
+/// What `ahornblatt harness validate` found.
+pub struct HarnessCheck {
+    /// One line: what the file is.
+    pub summary: String,
+    /// Things to look at but not to refuse.
+    pub warnings: Vec<String>,
+}
+
+/// Reads the harness file `file` with every rule of the format; for a worker harness (ADR-0142)
+/// also what it serves: its envelope, or for a pool the harnesses it names in the same workspace
+/// (they must exist, be worker harnesses and ask for one sandbox class). Errors are lines
+/// `<file>:<pointer>: <message>`.
+pub fn check_harness(file: &Path) -> Result<HarnessCheck, String> {
+    let json =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let harness = ahornblatt_spec::Harness::parse_named(&file.display().to_string(), &json)?;
+    if !harness.is_worker() {
+        return Ok(HarnessCheck {
+            summary: format!("{}: harness '{}' is valid", file.display(), harness.name),
+            warnings: Vec::new(),
+        });
+    }
+    let links = ahornblatt_agent_tree::HarnessLinks::for_harness_file(file)?;
+    let source = ahornblatt_agent_tree::worker_source(file, &harness, &links)?;
+    let names: Vec<&str> = source.members.iter().map(|m| m.name.as_str()).collect();
+    let class = source
+        .members
+        .first()
+        .and_then(|member| member.envelope.sandbox.as_ref())
+        .map(|sandbox| format!(", sandbox class {}", sandbox.runtime_class))
+        .unwrap_or_default();
+    Ok(HarnessCheck {
+        summary: format!(
+            "{}: worker harness '{}' is valid (serves {}{class})",
+            file.display(),
+            harness.name,
+            names.join(", ")
+        ),
+        warnings: source.warnings,
+    })
+}
+
 /// Generates the project of the harness file `file` into `<out_dir>/<name>/` (ADR-0128): the
 /// service crate of its root spec with the `Dockerfile` for the builder image of this version,
 /// `app/` (see [`copy_app_files`]) and [`NOTE_FILE`]. An earlier project there is removed first –
@@ -173,6 +215,14 @@ pub async fn generate_harness_with(
     let json =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let harness = Harness::parse_named(&file.display().to_string(), &json)?;
+    if harness.is_worker() {
+        return Err(format!(
+            "{}: '{}' is a worker harness: it needs no generated project and no image build; `ahornblatt-k8-ops agent deploy --harness {}` runs `ahornblatt worker serve` of the CLI image",
+            file.display(),
+            harness.name,
+            file.display()
+        ));
+    }
     let spec_file = file.parent().unwrap_or(Path::new(".")).join(&harness.spec);
     let harness_config = ahornblatt_agent_tree::harness_config(file)?;
     let project = out_dir.join(&harness.name);

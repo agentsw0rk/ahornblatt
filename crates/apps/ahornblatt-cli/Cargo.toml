@@ -25,11 +25,11 @@ ahornblatt-builder-agent.workspace = true
 ahornblatt-egress.workspace = true
 ahornblatt-generator.workspace = true
 # The CLI keeps all provider and tool features the facade used to switch on (all on by default in the host).
-ahornblatt-host = { workspace = true, features = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "tool-network", "mcp", "builtin", "git", "fetch", "command", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials"] }
+ahornblatt-host = { workspace = true, features = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "tool-network", "mcp", "builtin", "git", "knowledge-urls", "command", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials"] }
 ahornblatt-interpreter.workspace = true
 ahornblatt-llm.workspace = true
 ahornblatt-prompt.workspace = true
-ahornblatt-server = { workspace = true, features = ["ollama", "service"] }
+ahornblatt-server = { workspace = true, features = ["ollama", "service", "worker"] }
 ahornblatt-toolpkg.workspace = true
 axum = { workspace = true }
 ahornblatt-spec.workspace = true

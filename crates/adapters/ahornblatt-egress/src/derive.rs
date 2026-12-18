@@ -1,7 +1,7 @@
 //! What a spec names: every place that holds a destination.
 
 use ahornblatt_agent_tree::AgentTree;
-use ahornblatt_spec::{AgentSpec, escape_pointer_token};
+use ahornblatt_spec::{AgentSpec, WorkerEnvelope, escape_pointer_token, split_model_pattern};
 
 use crate::collect::Collector;
 use crate::providers::{self, BEDROCK_DEFAULT_REGION};
@@ -40,6 +40,126 @@ pub fn derive_tree(tree: &AgentTree, options: &Options) -> Vec<Destination> {
     }
     collect_extras(options, &mut collector);
     collector.finish()
+}
+
+/// The destinations of the envelopes of a worker pod (ADR-0142 D4, the union for a pool): the
+/// model providers of `models`, `network.allowed_hosts`, the URL entries of `agent_tools`
+/// (`harness:<name>` entries are the caller's to resolve and pass as URLs), the sources of the
+/// envelope's `tool_packages` and `package_catalogs` (the worker fetches them at start, so they
+/// are run-phase destinations) and, with `options`, OpenBao and the trace collector. `name`
+/// prefixes the pointers (`<name>:/models/0`); the result is sorted and merged like
+/// [`derive_tree`].
+pub fn derive_envelopes(
+    envelopes: &[(&str, &WorkerEnvelope)],
+    options: &Options,
+) -> Vec<Destination> {
+    let mut collector = Collector::default();
+    for (name, envelope) in envelopes {
+        let at = |pointer: String| format!("{name}:{pointer}");
+        for (index, pattern) in envelope.models.iter().enumerate() {
+            let Some((provider, _)) = split_model_pattern(pattern) else {
+                continue;
+            };
+            let Some(row) = providers::address_of(provider) else {
+                continue;
+            };
+            let url = if provider == "bedrock" {
+                providers::bedrock_url(BEDROCK_DEFAULT_REGION)
+            } else {
+                row.default_url.to_owned()
+            };
+            collector.url(
+                Phase::Run,
+                &url,
+                &format!("model ({provider})"),
+                &at(format!("/models/{index}")),
+                row.from_env,
+            );
+        }
+        for (index, host) in envelope.network.allowed_hosts.iter().enumerate() {
+            let pointer = at(format!("/network/allowed_hosts/{index}"));
+            if target::is_cluster_host(host) {
+                collector.host_any_port(Phase::Run, "https", host, "envelope network", &pointer);
+            } else {
+                collector.host(Phase::Run, "https", host, 443, "envelope network", &pointer);
+            }
+        }
+        for (index, entry) in envelope.agent_tools.iter().enumerate() {
+            if ahornblatt_spec::parse_harness_reference(entry).is_none() {
+                address(
+                    &mut collector,
+                    entry,
+                    "agent (A2A)",
+                    &at(format!("/agent_tools/{index}")),
+                );
+            }
+        }
+        for (index, package) in envelope.tool_packages.iter().enumerate() {
+            let pointer = at(format!("/tool_packages/{index}"));
+            if let Some(reference) = &package.oci
+                && let Ok(oci) = ahornblatt_spec::OciReference::parse(reference)
+            {
+                collector.url(
+                    Phase::Run,
+                    &format!("https://{}", oci.registry),
+                    "tool package registry",
+                    &pointer,
+                    None,
+                );
+            }
+            if let Some(url) = &package.git {
+                collector.url(Phase::Run, url, "tool package git source", &pointer, None);
+            }
+        }
+        for (index, catalog) in envelope.package_catalogs.iter().enumerate() {
+            collector.url(
+                Phase::Run,
+                &catalog.git,
+                "package catalog",
+                &at(format!("/package_catalogs/{index}/git")),
+                None,
+            );
+            // The modules of a per-task package (ADR-0142 stage 4): the catalog's own module URL,
+            // else the release downloads of the catalog host. Releases on github.com answer with
+            // a redirect to its asset hosts; a worker follows at most three redirects, so those
+            // hosts are listed too.
+            match &catalog.module_url {
+                Some(template) => collector.url(
+                    Phase::Run,
+                    &template.replace("{tag}", "tag").replace("{file}", "file"),
+                    "package module host",
+                    &at(format!("/package_catalogs/{index}/module_url")),
+                    None,
+                ),
+                None if catalog.git.starts_with("https://github.com/") => {
+                    for host in [
+                        "release-assets.githubusercontent.com",
+                        "objects.githubusercontent.com",
+                    ] {
+                        collector.url(
+                            Phase::Run,
+                            &format!("https://{host}"),
+                            "package module host (GitHub release assets)",
+                            &at(format!("/package_catalogs/{index}/git")),
+                            None,
+                        );
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    collect_extras(options, &mut collector);
+    collector.finish()
+}
+
+/// The address of an MCP server or A2A agent: a URL, or one with a `${VAR}` placeholder, which
+/// only the variable knows (ADR-0147 Q28).
+fn address(collector: &mut Collector, url: &str, purpose: &str, pointer: &str) {
+    match ahornblatt_spec::placeholder_names(url).first() {
+        Some(variable) => collector.by_variable(None, variable, purpose, pointer),
+        None => collector.url(Phase::Run, url, purpose, pointer, None),
+    }
 }
 
 /// The destinations of one spec (not its sub-agents), `origin` the spec's file in the tree
@@ -127,46 +247,16 @@ fn collect_spec(spec: &AgentSpec, origin: &str, collector: &mut Collector) {
     for (name, server) in &spec.mcp_servers {
         if let Some(url) = &server.url {
             let pointer = at(&format!("/mcp_servers/{}/url", escape_pointer_token(name)));
-            collector.url(
-                Phase::Run,
-                url,
-                &format!("MCP server {name}"),
-                &pointer,
-                None,
-            );
+            address(collector, url, &format!("MCP server {name}"), &pointer);
         }
     }
     for (name, agent) in &spec.agent_tools {
         if let Some(url) = &agent.url {
             let pointer = at(&format!("/agent_tools/{}/url", escape_pointer_token(name)));
-            collector.url(
-                Phase::Run,
-                url,
-                &format!("agent {name} (A2A)"),
-                &pointer,
-                None,
-            );
+            address(collector, url, &format!("agent {name} (A2A)"), &pointer);
         }
     }
     if let Some(builtin) = &spec.builtin_tools {
-        if let Some(fetch) = &builtin.fetch {
-            for (index, host) in fetch.allowed_hosts.iter().enumerate() {
-                let pointer = at(&format!("/builtin_tools/fetch/allowed_hosts/{index}"));
-                // A Service of the cluster has the ports its Service has: not fixed by the spec.
-                let cluster = target::is_cluster_host(host);
-                let mut add = |scheme: &str, port: u16| {
-                    if cluster {
-                        collector.host_any_port(Phase::Run, scheme, host, "fetch tool", &pointer);
-                    } else {
-                        collector.host(Phase::Run, scheme, host, port, "fetch tool", &pointer);
-                    }
-                };
-                add("https", 443);
-                if fetch.allow_http {
-                    add("http", 80);
-                }
-            }
-        }
         if let Some(git) = &builtin.git {
             collector.url(
                 Phase::Run,

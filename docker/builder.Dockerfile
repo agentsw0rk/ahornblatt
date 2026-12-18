@@ -21,7 +21,7 @@
 # AgentWeaver runs, in this image: ahornblatt spec generate <spec> --dockerfile --out <dir>, and
 # builds <dir> with the generated Dockerfile (FROM this image). The Rust version is pinned; keep
 # it in step with docker/cli.Dockerfile and docker/agent.Dockerfile.
-FROM rust:1.99-slim-bookworm
+FROM docker.io/library/rust:1.99-slim-bookworm
 
 ARG AHORNBLATT_VERSION
 RUN test -n "$AHORNBLATT_VERSION" || { echo "pass --build-arg AHORNBLATT_VERSION=<version>" >&2; exit 1; }

@@ -491,3 +491,249 @@ fn a_cost_limit_without_prices_is_refused_like_the_interpreter_does() {
         .unwrap();
     assert!(matches!(error, StartError::CostLimitWithoutPrices));
 }
+
+/// `RunHandles.tools` are the tools of this run only, like `RunExtras.tools` of the interpreter:
+/// the model gets them besides the tools the agent hands to the context afterwards (the tools of
+/// an `"*"` MCP server have no place in generated code, ADR-0147 Q27).
+#[test]
+fn the_tools_of_the_run_are_offered_besides_those_of_the_agent() {
+    let handles = RunHandles {
+        tools: vec![Arc::new(Add::default())],
+        ..RunHandles::default()
+    };
+    let offered = |ctx: &AgentContext| -> Vec<String> {
+        ctx.tool_descriptors()
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect()
+    };
+    let ctx = handles
+        .context(
+            Arc::new(PromptExecutor::builder().build()),
+            LlModel::new("mock", "m"),
+            Prompt::builder("calc").build(),
+            None,
+            Budget::default(),
+            &[],
+        )
+        .unwrap();
+
+    assert_eq!(offered(&ctx), ["add"]);
+    assert_eq!(offered(&ctx.with_tools(ToolRegistry::default())), ["add"]);
+}
+
+/// A run that ended `blocked`, saved in `store` under `r1` (ADR-0143 D8).
+async fn blocked_run(store: &MemoryCheckpointStore, status: &str) {
+    use ahornblatt_agents::checkpoints::{EXECUTION_STATE_VERSION, ExecutionState};
+    use ahornblatt_agents::result_contract::{RESULT_STATUS_KEY, RUN_INPUT_VALUE_KEY};
+    let mut ctx = AgentContext::new(
+        Arc::new(PromptExecutor::builder().build()),
+        LlModel::new("mock", "m"),
+        Prompt::builder("calc").user("earlier work").build(),
+    );
+    ctx.store(RESULT_STATUS_KEY, &status).unwrap();
+    ctx.store(RUN_INPUT_VALUE_KEY, &"Fix it.").unwrap();
+    let state = ExecutionState {
+        version: EXECUTION_STATE_VERSION,
+        checkpoint: ahornblatt_graph::Checkpoint {
+            path: vec!["call_llm".into()],
+            input: json!("old"),
+        },
+        context: ctx.snapshot(),
+    };
+    store.save("r1", &state).await.unwrap();
+}
+
+fn continuing(store: &Arc<MemoryCheckpointStore>, decision: &str) -> RunHandles {
+    RunHandles {
+        checkpoints: Some((store.clone() as Arc<dyn CheckpointStore>, "r1".into())),
+        continue_with: Some(decision.into()),
+        ..RunHandles::default()
+    }
+}
+
+#[test]
+fn a_continuation_restores_the_blocked_context_and_starts_the_graph_with_the_decision() {
+    let store = Arc::new(MemoryCheckpointStore::default());
+    block_on(blocked_run(&store, "blocked"));
+    let client = Scripted::new(false, None);
+    let handles = continuing(&store, "Use serde.");
+
+    let result = block_on(async {
+        let executor = Arc::new(
+            PromptExecutor::builder()
+                .client("mock", client.clone())
+                .build(),
+        );
+        let state = handles.resume_state().await?;
+        let input = handles.continuation_input::<String>(state.as_ref())?;
+        assert_eq!(input.as_deref(), Some("Use serde."));
+        let mut ctx = handles.context(
+            executor,
+            LlModel::new("mock", "m"),
+            Prompt::builder("calc").build(),
+            state.as_ref(),
+            Budget::default(),
+            &[],
+        )?;
+        let state = handles.resumed_state(state);
+        let run = handles.start(input.as_ref(), state.as_ref())?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(
+            RunHandles::run_graph(run, &mut ctx, graph(), input, state).await?,
+        )
+    })
+    .unwrap();
+
+    assert_eq!(result, "The result is 5.");
+    let seen = client.seen.lock().unwrap();
+    let text = serde_json::to_string(&seen[0].messages).unwrap();
+    assert!(
+        text.contains("earlier work") && text.contains("Use serde."),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_run_that_did_not_end_blocked_is_refused_for_a_continuation() {
+    let store = Arc::new(MemoryCheckpointStore::default());
+    block_on(blocked_run(&store, "completed"));
+
+    let error = block_on(continuing(&store, "Use serde.").resume_state()).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "run 'r1' did not end blocked, so it cannot be continued with a decision"
+    );
+}
+
+fn checkpointed(store: &Arc<MemoryCheckpointStore>) -> RunHandles {
+    RunHandles {
+        checkpoints: Some((store.clone() as Arc<dyn CheckpointStore>, "r1".into())),
+        ..RunHandles::default()
+    }
+}
+
+/// ADR-0149: a listed tool pauses a checkpointed run without an approver; the call is stored.
+#[test]
+fn a_listed_tool_pauses_a_checkpointed_run_and_keeps_the_pending_call() {
+    use ahornblatt_agents::approval::{PendingApproval, pending_approvals};
+    let store = Arc::new(MemoryCheckpointStore::default());
+    let client = Scripted::new(true, None);
+
+    let (result, events) = block_on(run(
+        &client,
+        checkpointed(&store),
+        Some("hi"),
+        Budget::default(),
+        &["a*"],
+    ));
+
+    assert!(result.unwrap_err().to_string().contains("approval pending"));
+    assert!(
+        events.tool_results().is_empty(),
+        "the tool must not run: {:?}",
+        events.tool_results()
+    );
+    let state = block_on(store.load("r1")).unwrap().unwrap();
+    assert_eq!(
+        pending_approvals(&state.context.storage),
+        [PendingApproval {
+            id: "add".into(),
+            tool: "add".into(),
+            args: json!({ "a": 2, "b": 3 })
+        }]
+    );
+}
+
+/// The decision resumes the run: approved runs the tool, rejected tells the model.
+#[test]
+fn an_approval_resumes_the_run_and_runs_the_tool() {
+    use ahornblatt_agents::approval::ApprovalAnswer;
+    let store = Arc::new(MemoryCheckpointStore::default());
+    let client = Scripted::new(true, None);
+    block_on(run(
+        &client,
+        checkpointed(&store),
+        Some("hi"),
+        Budget::default(),
+        &["add"],
+    ))
+    .0
+    .unwrap_err();
+
+    let handles = RunHandles {
+        resume: true,
+        approval: Some(ApprovalAnswer {
+            approved: true,
+            reason: None,
+            call_id: None,
+        }),
+        ..checkpointed(&store)
+    };
+    let (result, events) = block_on(run(&client, handles, None, Budget::default(), &["add"]));
+
+    assert_eq!(result.unwrap(), "The result is 5.");
+    assert_eq!(events.tool_results(), ["5.0"]);
+}
+
+#[test]
+fn a_rejection_goes_to_the_model_as_the_tool_result() {
+    use ahornblatt_agents::approval::ApprovalAnswer;
+    let store = Arc::new(MemoryCheckpointStore::default());
+    let client = Scripted::new(true, None);
+    block_on(run(
+        &client,
+        checkpointed(&store),
+        Some("hi"),
+        Budget::default(),
+        &["add"],
+    ))
+    .0
+    .unwrap_err();
+
+    let handles = RunHandles {
+        resume: true,
+        approval: Some(ApprovalAnswer {
+            approved: false,
+            reason: Some("not now".into()),
+            call_id: Some("add".into()),
+        }),
+        ..checkpointed(&store)
+    };
+    let (result, events) = block_on(run(&client, handles, None, Budget::default(), &["add"]));
+
+    assert_eq!(result.unwrap(), "The result is 5.");
+    assert_eq!(events.tool_results(), ["tool 'add' was rejected: not now"]);
+}
+
+#[test]
+fn a_decision_for_an_unknown_call_is_refused() {
+    use ahornblatt_agents::approval::ApprovalAnswer;
+    let store = Arc::new(MemoryCheckpointStore::default());
+    let client = Scripted::new(true, None);
+    block_on(run(
+        &client,
+        checkpointed(&store),
+        Some("hi"),
+        Budget::default(),
+        &["add"],
+    ))
+    .0
+    .unwrap_err();
+
+    let handles = RunHandles {
+        resume: true,
+        approval: Some(ApprovalAnswer {
+            approved: true,
+            reason: None,
+            call_id: Some("other".into()),
+        }),
+        ..checkpointed(&store)
+    };
+    let error = block_on(handles.resume_state()).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "run 'r1' has no pending approval for the call 'other'"
+    );
+}

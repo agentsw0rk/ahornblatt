@@ -128,7 +128,7 @@ tool *needs*; the spec that uses the package grants it (see the reference of `to
 }
 ```
 
-- `hosts` (required): exact host names or `*.domain`. `credentials`: the variables (secrets) the
+- `hosts` (required unless `hosts_from_grant` is set): exact host names or `*.domain`. `hosts_from_grant: true` (ADR-0141 stage 4, the package `fetch`) is for a tool whose hosts only the user knows: it declares no hosts, takes the hosts of the spec's grant as they are (still explicit hosts, never `*`, and bounded by the workspace policy `allowed_network_hosts`), keeps the grant's `insecure_http`, headers and `auth`, and excludes `hosts` and header templates; a grant that lists no host is refused. `credentials`: the variables (secrets) the
   requests need; a grant has to provide them through its headers. `methods`: the HTTP methods the
   tool uses (default: any). `insecure_http`: hosts that may be called over plain http.
 - **The spec grants, the package declares.** A spec that uses such a package must grant the access
@@ -178,6 +178,10 @@ the packages: by default `<registry>/ahornblatt-catalog:latest`. It has one entr
 version with the reference (pinned by digest), the description, the tools with their arguments,
 module sizes and limits, build date, source and revision, licence, authors, the ahornblatt and rustc
 versions, and the package's signatures.
+
+### Git catalogs
+
+Besides the registry's catalog, ahornblatt studio can list the packages of a **git repository**: one folder per package with an `ahornblatt-tools.json` and the tags `<package>-vX.Y.Z` (for example `atlassian-v0.1.0`). A spec uses such a package with `git`, `path` and `tag` in `tool_packages`; the tag is resolved to its commit and locked, and with `require_signatures` it must be SSH-signed by a key in `git_allowed_signers`. The studio's *Tool packages* view and its settings for studio-wide trusted keys are described in [chapter 16](16-ahornblatt-studio.md#git-catalogs-and-studio-wide-keys).
 
 ### Which catalog
 

@@ -116,9 +116,15 @@ impl IdentityService {
             .save_token(&grant.id, &redeemed.refresh_token)
             .await?;
         grants.store.save(&grant).await?;
-        eprintln!(
-            "ahornblatt identity: grant {} created: oid={} agent={} trigger={}",
-            grant.id, grant.owner.oid, grant.agent, grant.trigger
+        self.log(
+            crate::log::Level::Info,
+            "grant_created",
+            &[
+                ("grant", grant.id.clone().into()),
+                ("oid", grant.owner.oid.clone().into()),
+                ("agent", grant.agent.clone().into()),
+                ("trigger", grant.trigger.clone().into()),
+            ],
         );
         Ok(grant)
     }
@@ -150,9 +156,10 @@ impl IdentityService {
             return Err(not_found());
         }
         grants.store.delete(id).await?;
-        eprintln!(
-            "ahornblatt identity: grant {id} revoked: oid={}",
-            person.oid
+        self.log(
+            crate::log::Level::Info,
+            "grant_revoked",
+            &[("grant", id.into()), ("oid", person.oid.clone().into())],
         );
         Ok(())
     }
@@ -235,9 +242,16 @@ impl IdentityService {
             exp: (now + self.settings.lifetime.as_secs()).min(chain_exp),
             chain_exp,
         };
-        eprintln!(
-            "ahornblatt identity: grant {id} used: oid={} trigger={trigger} agent={caller} txn={}",
-            claims.sub, claims.txn
+        self.log(
+            crate::log::Level::Info,
+            "grant_used",
+            &[
+                ("grant", id.into()),
+                ("oid", claims.sub.clone().into()),
+                ("trigger", trigger.into()),
+                ("agent", caller.to_string().into()),
+                ("txn", claims.txn.clone().into()),
+            ],
         );
         Ok(claims)
     }

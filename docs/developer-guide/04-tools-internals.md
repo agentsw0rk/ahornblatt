@@ -439,7 +439,7 @@ tool's final output and error.
 knows only the port. `ahornblatt-http-guard` is the adapter: `Guard` (scheme rules, allow list,
 resolve and pin, methods, per-hop headers, body cap, one timeout, manual redirects with a recheck of
 every hop, https to http refused, a `HopHook` for what only `fetch` has) and `GuardedToolHttp`,
-which turns a grant into a `GuardConfig`. `fetch` is the same guard plus its workload identity.
+which turns a grant into a `GuardConfig`. The tool package `fetch` (ADR-0141 stage 4) is a package tool on this guard; its hosts come from the grant (`hosts_from_grant`).
 The host's `tool_network` resolves grants (header values from the environment) and builds the
 runtime; the loader and `ProvisionedAgent::tool_runtime()` both use it, so interpreter and
 generated code behave the same (equivalence test `generated_apps_run_tools_with_a_network_grant_like_the_interpreter`).
@@ -452,7 +452,8 @@ module. The template version is `abi-v2.0`.
 **Packages (stage 2).** A package tool declares what it needs and the spec grants it:
 
 - `PackageTool.network: Option<NetworkDeclaration>` (`ahornblatt-tools`, `declaration.rs`: `hosts`,
-  `credentials`, `methods`, `insecure_http`, `headers` as a template). It needs `"abi": 2`
+  `hosts_from_grant`, `credentials`, `methods`, `insecure_http`, `headers` as a template; with
+  `hosts_from_grant` `narrow()` keeps every granted host, ADR-0141 stage 4). It needs `"abi": 2`
   (`TOOL_ABI_NETWORK`; `from_source_json` derives 2 when a tool declares one; v1 manifests parse as
   before) and is validated by `NetworkDeclaration::problem()`. The manifest is the config blob, so the
   OCI manifest digest – what a cosign signature covers – changes with the declaration; the same JSON is
@@ -1018,8 +1019,8 @@ copy loaded offline), `tests/loader.rs` (diamond provisioned once).
 - External tools (MCP, built-in, sub-agents) come in via `with_tools`; only declared ones are
   offered. `ToolsDir` and `BuildingToolFactory` provide tools at runtime.
 - Built-in tools are adapters behind provisioning (`ahornblatt::provisioning`): the light tools (files, key-value, to-do, think, user
-  I/O) in `ahornblatt-builtin-tools` (feature `builtin`), the `fetch` tool in `ahornblatt-tools-web`
-  (feature `fetch`), the `run_command` tool in `ahornblatt-tools-command` (feature `command`, ADR-0099: kept out
+  I/O) in `ahornblatt-builtin-tools` (feature `builtin`), the page loader of knowledge URLs in `ahornblatt-tools-web`
+  (feature `knowledge-urls`), the `run_command` tool in `ahornblatt-tools-command` (feature `command`, ADR-0099: kept out
   of the light crate because it is the only one that spawns processes; `tokio::process` with
   `process_group(0)`, output readers per stream with a byte cap, `SIGKILL` to the negative pid on
   timeout and after the exit so no leftover keeps the pipes open; the environment is `env_clear`ed

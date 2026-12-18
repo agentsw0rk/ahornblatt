@@ -117,7 +117,13 @@ impl ToolNamespace {
         }
         for (server_name, server) in &spec.mcp_servers {
             let base = format!("/mcp_servers/{}", escape_pointer_token(server_name));
-            for (index, tool) in server.tools.iter().enumerate() {
+            // The tools of an `"*"` server are not known before the run.
+            for (index, tool) in server
+                .tools
+                .iter()
+                .enumerate()
+                .filter(|_| !server.all_tools())
+            {
                 ns.add(tool, ToolOrigin::Mcp, format!("{base}/tools/{index}"));
             }
             for tool in server.resource_tools(server_name) {

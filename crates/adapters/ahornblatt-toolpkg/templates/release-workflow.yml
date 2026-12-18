@@ -1,0 +1,48 @@
+# Releases a tool package for workers (ADR-0142 stage 4): builds the module with
+# `ahornblatt-tools release`, publishes it as a release asset and creates the SSH-signed annotated
+# tag `<package>-v<version>` whose message carries the module digest. Workers trust the tag's
+# signature (the key is listed in the operator's `allowed_signers`), not the asset host.
+# Put this file in `.github/workflows/` of the package repository. Secrets: RELEASE_SIGNING_KEY
+# (an unencrypted OpenSSH private key; its public key is the one workers trust).
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      path:
+        description: Folder of the package in this repository
+        required: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    container: ghcr.io/agentsw0rk/ahornblatt-tools:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the module and the tag message
+        run: |
+          # The commit time as the build date makes the build reproducible.
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          ahornblatt-tools validate "${{ inputs.path }}"
+          ahornblatt-tools release "${{ inputs.path }}" --path "${{ inputs.path }}" --out "$RUNNER_TEMP/release"
+      - name: Create the signed tag and publish the assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          name="$(cat "$RUNNER_TEMP/release/name")"
+          version="$(cat "$RUNNER_TEMP/release/version")"
+          tag="$name-v$version"
+          umask 077
+          key="$RUNNER_TEMP/signing.key"
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          trap 'rm -f "$key"' EXIT
+          git config user.name "release"
+          git config user.email "release@users.noreply.github.com"
+          git config gpg.format ssh
+          git config user.signingkey "$key"
+          git tag -s "$tag" -F "$RUNNER_TEMP/release/tag-message.txt"
+          git push origin "$tag"
+          gh release create "$tag" --title "$tag" --notes "Module digests are in the signed tag." "$RUNNER_TEMP"/release/assets/*

@@ -1,0 +1,513 @@
+{
+  "name": "github",
+  "version": "0.1.0",
+  "description": "GitHub REST tools: read files, list directories, create branches, commit several files in one commit, open pull requests, read, search and create issues, comment",
+  "license": "Apache-2.0",
+  "authors": [
+    "ahornblatt contributors"
+  ],
+  "source": "https://github.com/agentsw0rk/ahornblatt-tool-packages",
+  "abi": 2,
+  "config": {
+    "type": "object",
+    "properties": {
+      "base_url": {
+        "type": "string",
+        "description": "The API root, default https://api.github.com; for GitHub Enterprise Server https://<host>/api/v3 (the host must be in the grant)"
+      }
+    },
+    "additionalProperties": false
+  },
+  "tools": [
+    {
+      "name": "github_read_file",
+      "description": "Read a text file of a repository (contents API, up to 1 MiB) as text",
+      "args": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Repository owner (user or organisation)"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name"
+          },
+          "path": {
+            "type": "string",
+            "description": "File path in the repository, e.g. src/main.rs"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Branch, tag or commit (default: the default branch)"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "path"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "github_list_directory",
+      "description": "List the entries of a directory of a repository",
+      "args": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Repository owner (user or organisation)"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name"
+          },
+          "path": {
+            "type": "string",
+            "description": "Directory path (default: the repository root)"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Branch, tag or commit (default: the default branch)"
+          }
+        },
+        "required": [
+          "owner",
+          "repo"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "github_create_branch",
+      "description": "Create a branch from the head of another branch",
+      "args": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Repository owner (user or organisation)"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name"
+          },
+          "branch": {
+            "type": "string",
+            "description": "Name of the new branch"
+          },
+          "base": {
+            "type": "string",
+            "description": "Existing branch to start from, e.g. main"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "branch",
+          "base"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "github_commit_files",
+      "description": "Commit changes to several files in ONE commit on an existing branch: create or update files with their full new content, or delete files. Text is sent as it is; binary files need encoding base64 (at most 27 per commit; the files together at most 2 MiB).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Repository owner (user or organisation)"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name"
+          },
+          "branch": {
+            "type": "string",
+            "description": "Existing branch to commit to"
+          },
+          "message": {
+            "type": "string",
+            "description": "Commit message"
+          },
+          "files": {
+            "type": "array",
+            "description": "The changes",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "File path in the repository"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "The complete new content (not needed with delete)"
+                },
+                "encoding": {
+                  "type": "string",
+                  "enum": [
+                    "utf-8",
+                    "base64"
+                  ],
+                  "description": "utf-8 (default) or base64 for binary content"
+                },
+                "delete": {
+                  "type": "boolean",
+                  "description": "Delete the file"
+                }
+              },
+              "required": [
+                "path"
+              ]
+            }
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "branch",
+          "message",
+          "files"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "GET",
+          "POST",
+          "PATCH"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "github_create_pull_request",
+      "description": "Open a pull request",
+      "args": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Repository owner (user or organisation)"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title"
+          },
+          "head": {
+            "type": "string",
+            "description": "Branch with the changes (owner:branch for a fork)"
+          },
+          "base": {
+            "type": "string",
+            "description": "Branch to merge into, e.g. main"
+          },
+          "body": {
+            "type": "string",
+            "description": "Description"
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Open it as a draft"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "title",
+          "head",
+          "base"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "POST"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "github_get_issue",
+      "description": "Get an issue or pull request: title, state, labels, assignees and text",
+      "args": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Repository owner (user or organisation)"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Issue or pull request number"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "number"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "github_search_issues",
+      "description": "Search issues and pull requests with GitHub search syntax, e.g. repo:acme/app is:open label:bug",
+      "args": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "Search query"
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "description": "Maximum number of results (1-30, default 10)"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "GET"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "github_create_issue",
+      "description": "Create an issue",
+      "args": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Repository owner (user or organisation)"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title"
+          },
+          "body": {
+            "type": "string",
+            "description": "Text"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Label names that already exist"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "title"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "POST"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "github_add_comment",
+      "description": "Comment on an issue or a pull request",
+      "args": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Repository owner (user or organisation)"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository name"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Issue or pull request number"
+          },
+          "body": {
+            "type": "string",
+            "description": "Comment text"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "number",
+          "body"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts": [
+          "api.github.com"
+        ],
+        "credentials": [
+          "GITHUB_TOKEN"
+        ],
+        "methods": [
+          "POST"
+        ],
+        "headers": {
+          "api.github.com": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      }
+    }
+  ]
+}

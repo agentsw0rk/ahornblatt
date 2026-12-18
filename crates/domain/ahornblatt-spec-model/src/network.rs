@@ -25,7 +25,7 @@ pub struct NetworkGrantSpec {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, BTreeMap<String, String>>,
     /// Workload identity per host (ADR-0141), with the same fields and meaning as
-    /// `builtin_tools.fetch.auth`: the key is an entry of `allowed_hosts`; requests to it carry the
+    /// the table of the removed `builtin_tools.fetch.auth`: the key is an entry of `allowed_hosts`; requests to it carry the
     /// agent's SPIFFE SVID (mTLS or a JWT-SVID as `Authorization: Bearer`), which the host attaches
     /// and the tool never sees. Excludes an `Authorization` header for the same host, plain
     /// `http://` and `self_tools.network`; needs the SPIFFE Workload API socket at start.

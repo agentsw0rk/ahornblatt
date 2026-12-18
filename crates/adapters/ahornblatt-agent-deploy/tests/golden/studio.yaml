@@ -21,6 +21,24 @@ metadata:
   name: ahornblatt-studio
   namespace: ahornblatt-studio
 ---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  labels:
+    ahornblatt.io/component: studio
+    app.kubernetes.io/managed-by: ahornblatt-k8-ops
+    app.kubernetes.io/name: ahornblatt-studio
+  name: ahornblatt-studio
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: ahornblatt-studio
+  podSelector:
+    matchLabels:
+      ahornblatt.io/component: studio
+      app.kubernetes.io/name: ahornblatt-studio
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -68,6 +86,7 @@ rules:
   - batch
   resources:
   - jobs
+  - cronjobs
   verbs:
   - get
   - list
@@ -152,6 +171,12 @@ rules:
   verbs:
   - get
   - create
+- apiGroups:
+  - node.k8s.io
+  resources:
+  - runtimeclasses
+  verbs:
+  - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -279,6 +304,16 @@ spec:
           value: "/data/cache/target"
         - name: TMPDIR
           value: "/tmp"
+        - name: SPIFFE_ENDPOINT_SOCKET
+          value: "unix:///spiffe-workload-api/agent.sock"
+        - name: SPIFFE_FETCH_TIMEOUT
+          value: "2m"
+        - name: AHORNBLATT_STUDIO_A2A_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: a2a-token
+              name: ahornblatt-studio-secrets
+              optional: true
         image: "registry.example.com/team/ahornblatt-studio:0.1.2"
         livenessProbe:
           failureThreshold: 6
@@ -322,6 +357,9 @@ spec:
           name: data
         - mountPath: "/tmp"
           name: tmp
+        - mountPath: "/spiffe-workload-api"
+          name: spiffe-workload-api
+          readOnly: true
         - mountPath: "/etc/ahornblatt-studio/secrets"
           name: secrets
           readOnly: true
@@ -340,6 +378,10 @@ spec:
           claimName: ahornblatt-studio-data
       - emptyDir: {}
         name: tmp
+      - csi:
+          driver: csi.spiffe.io
+          readOnly: true
+        name: spiffe-workload-api
       - name: secrets
         secret:
           optional: true

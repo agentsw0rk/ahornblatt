@@ -76,6 +76,23 @@ pub(crate) fn kid_of(token: &str) -> Result<Option<String>, IdentityError> {
         .ok_or_else(|| IdentityError::Unauthorized("the Txn-Token is not a JWT".into()))
 }
 
+/// The token with one character of its payload changed (the first one of `sub`), so that it
+/// is still a well-formed JWT and only the signature fails: for counter-checks (the delegation
+/// probe, ADR-0144). `None` if the payload has no `sub`.
+pub fn tampered(token: &str) -> Option<String> {
+    let compact = jose::parse(token)?;
+    let mut payload = jose::unb64(token.split('.').nth(1)?)?;
+    let marker = b"\"sub\":\"";
+    let at = payload.windows(marker.len()).position(|w| w == marker)? + marker.len();
+    payload[at] = if payload[at] == b'x' { b'y' } else { b'x' };
+    Some(format!(
+        "{}.{}.{}",
+        token.split('.').next()?,
+        b64(&payload),
+        b64(&compact.signature)
+    ))
+}
+
 /// Checks a Txn-Token against `key`: signature (ES256 only), `typ`, `aud` = `audience`, `exp`
 /// (with [`LEEWAY_SECS`]); with `issuer` also `iss`.
 pub fn check(
@@ -130,8 +147,18 @@ impl TxnTokenVerifier {
     /// The claims of a valid token; `Unauthorized` with the reason (never the token), or
     /// `Unavailable` when the keys cannot be fetched.
     pub async fn verify(&self, token: &str) -> Result<TxnClaims, IdentityError> {
+        self.verify_at(token, None, jose::now_secs()).await
+    }
+
+    /// Like [`verify`](Self::verify) at the time `now`, with `iss` checked when `issuer` is given.
+    pub async fn verify_at(
+        &self,
+        token: &str,
+        issuer: Option<&str>,
+        now: u64,
+    ) -> Result<TxnClaims, IdentityError> {
         let kid = kid_of(token)?;
         let key = self.keys.key(kid.as_deref()).await?;
-        check(token, &key, &self.audience, None, jose::now_secs())
+        check(token, &key, &self.audience, issuer, now)
     }
 }

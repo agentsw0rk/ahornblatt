@@ -1,5 +1,5 @@
 //! The environment variables a spec names itself (ADR-0110 addendum): `${NAME}` placeholders in the
-//! headers of MCP servers and sub-agents, and the variables `builtin_tools.command.env` hands to
+//! headers and urls of MCP servers and sub-agents, and the variables `builtin_tools.command.env` hands to
 //! programs. Besides ahornblatt's own variables these are the ones a credential source may supply.
 
 use std::collections::BTreeSet;
@@ -36,22 +36,13 @@ impl AgentSpec {
         let headers = self
             .mcp_servers
             .values()
-            .flat_map(|server| server.headers.values())
+            .flat_map(|server| server.headers.values().chain(&server.url))
             .chain(
                 self.agent_tools
                     .values()
-                    .flat_map(|tool| tool.headers.values()),
+                    .flat_map(|tool| tool.headers.values().chain(&tool.url)),
             );
         for value in headers {
-            names.extend(placeholder_names(value).into_iter().map(str::to_owned));
-        }
-        let fetch_headers = self
-            .builtin_tools
-            .as_ref()
-            .and_then(|tools| tools.fetch.as_ref())
-            .into_iter()
-            .flat_map(|fetch| fetch.headers.values().flat_map(|headers| headers.values()));
-        for value in fetch_headers {
             names.extend(placeholder_names(value).into_iter().map(str::to_owned));
         }
         let grants = self
@@ -128,6 +119,15 @@ mod tests {
     }
 
     #[test]
+    fn placeholders_in_the_urls_of_servers_and_sub_agents_are_variables_of_the_spec() {
+        let spec = spec(json!({
+            "mcp_servers": { "studio": { "url": "${AHORNBLATT_STUDIO_URL}/mcp" } },
+            "agent_tools": { "helper": { "url": "${HELPER_URL}" } }
+        }));
+        assert_eq!(names(&spec), ["AHORNBLATT_STUDIO_URL", "HELPER_URL"]);
+    }
+
+    #[test]
     fn the_names_in_the_command_env_are_variables_of_the_spec() {
         let spec = spec(json!({ "builtin_tools": {
             "root": ".",
@@ -135,18 +135,6 @@ mod tests {
             "command": { "allowed": ["gh"], "env": ["GH_TOKEN", "PATH"] }
         } }));
         assert_eq!(names(&spec), ["GH_TOKEN", "PATH"]);
-    }
-
-    #[test]
-    fn placeholders_in_the_fetch_headers_are_variables_of_the_spec() {
-        let spec = spec(json!({ "builtin_tools": {
-            "tools": ["fetch"],
-            "fetch": {
-                "allowed_hosts": ["api.miro.com"],
-                "headers": { "api.miro.com": { "Authorization": "Bearer ${MIRO_TOKEN}", "X-Plain": "x" } }
-            }
-        } }));
-        assert_eq!(names(&spec), ["MIRO_TOKEN"]);
     }
 
     #[test]

@@ -39,6 +39,21 @@ pub fn read_in_workspace(
     AgentTree::read(file, &options)
 }
 
+/// The `worker_spec` entries of `tree` (read from `file` without links) checked against the
+/// envelopes of the workspace `file` lies in (ADR-0142 stage 5): lines `<file>:<pointer>: <message>`.
+/// Empty outside a workspace, where no worker is known; `spec validate` calls it.
+pub fn check_worker_specs_in_workspace(
+    file: &std::path::Path,
+    tree: &AgentTree,
+) -> Result<Vec<String>, String> {
+    Ok(
+        match ahornblatt_agent_tree::HarnessLinks::for_local_run(file)? {
+            Some(links) => ahornblatt_agent_tree::check_worker_specs(tree, &links),
+            None => Vec::new(),
+        },
+    )
+}
+
 /// Like [`read`] for a local run (`spec run`, `serve`, `chat`, the studio's Run): when the spec
 /// lies in a workspace (a harness file below its root) a `harness:<name>` reference is read as a
 /// local sub-agent of the target's root spec, see [`AgentTree::notes`] (ADR-0128 H13, local runs).

@@ -9,7 +9,8 @@ mod resolve;
 pub mod target;
 
 pub use derive::{
-    OTLP_ENDPOINT, Options, RKEV_BASE_URL, credentials_file, derive_spec, derive_tree,
+    OTLP_ENDPOINT, Options, RKEV_BASE_URL, credentials_file, derive_envelopes, derive_spec,
+    derive_tree,
 };
 pub use resolve::{resolve, resolve_all};
 

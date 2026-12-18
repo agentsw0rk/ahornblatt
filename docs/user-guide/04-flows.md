@@ -346,6 +346,7 @@ Further checks: every node must be reachable from `start`, there must be a path 
 | `llm_reason` | `value` → string | think without tools; `params.value` is `string`, `tool_result` or `tool_results`, optional `prompt` |
 | `llm_verify` | string → own type | check an answer (`params.type`, optional `prompt`) |
 | `llm_moderate` | string → own type | check text for harmful content (`params.type`, optional `provider` + `id`) |
+| `report_result` | string → own type | ask for the result of the run and check it against the result contract (`params.type`, `params.allowed_statuses`) |
 | `execute_tool` | tool_call → tool_result | run one tool |
 | `llm_send_tool_result` | tool_result → message | give the result to the model, get the answer |
 | `execute_multiple_tools` | tool_calls → tool_results | run several tools concurrently, or one after another with `params.sequential: true` |

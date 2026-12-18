@@ -70,3 +70,27 @@ async fn lists_every_tool_a_server_offers() {
         "{names:?}"
     );
 }
+
+#[tokio::test]
+async fn the_timeout_of_a_server_entry_is_its_read_timeout() {
+    // A server that accepts the connection and never answers.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream);
+        }
+    });
+    let entry: ahornblatt_spec::McpServerSpec =
+        serde_json::from_value(json!({ "url": url, "tools": [], "timeout": "1s" })).unwrap();
+
+    let started = std::time::Instant::now();
+    let error =
+        ahornblatt_host::mcp::list_tools("slow", &entry, &ahornblatt_host::config::MapEnv::new([]))
+            .await
+            .unwrap_err();
+
+    assert!(error.contains("timeout"), "{error}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+}

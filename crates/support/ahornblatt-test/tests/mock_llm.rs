@@ -99,3 +99,16 @@ fn matches_everything_since_the_last_answer_or_the_answer_itself() {
     assert_eq!(thought, Message::assistant("I add 2 and 3"));
     assert_eq!(action, Message::assistant("Tool call"));
 }
+
+#[test]
+fn can_answer_with_the_messages_it_was_sent() {
+    let client = MockLlmClient::new("?").echoing_prompt();
+    let Message::Assistant(answer) = ask(&client, "Hi") else {
+        panic!("not an answer");
+    };
+    let sent: Vec<Message> = serde_json::from_str(&answer.text()).unwrap();
+    assert_eq!(
+        sent,
+        [Message::system("Hello as system"), Message::user("Hi")]
+    );
+}

@@ -4,9 +4,8 @@
 //! (ADR-0016): the generator and the host map a [`BuiltinGroup`] to their features themselves.
 
 use crate::{
-    BUILTIN_COMMAND_TOOLS, BUILTIN_FETCH_TOOLS, BUILTIN_FILE_TOOLS, BUILTIN_GIT_TOOLS,
-    BUILTIN_KV_TOOLS, BUILTIN_THINK_TOOLS, BUILTIN_TODO_TOOLS, BUILTIN_USER_TOOLS,
-    BuiltinToolsSpec,
+    BUILTIN_COMMAND_TOOLS, BUILTIN_FILE_TOOLS, BUILTIN_GIT_TOOLS, BUILTIN_KV_TOOLS,
+    BUILTIN_THINK_TOOLS, BUILTIN_TODO_TOOLS, BUILTIN_USER_TOOLS, BuiltinToolsSpec,
 };
 
 /// A group of built-in tools.
@@ -16,8 +15,6 @@ pub enum BuiltinGroup {
     User,
     /// `think`.
     Think,
-    /// `fetch` (section `fetch`).
-    Fetch,
     /// `run_command` (section `command`, needs `root`).
     Command,
     /// `add_task`, `complete_task`, `remove_task`, `list_tasks`.
@@ -61,12 +58,6 @@ const fn row(
 pub const BUILTIN_GROUPS: &[BuiltinGroupInfo] = &[
     row(BuiltinGroup::User, BUILTIN_USER_TOOLS, None, false),
     row(BuiltinGroup::Think, BUILTIN_THINK_TOOLS, None, false),
-    row(
-        BuiltinGroup::Fetch,
-        BUILTIN_FETCH_TOOLS,
-        Some("fetch"),
-        false,
-    ),
     row(
         BuiltinGroup::Command,
         BUILTIN_COMMAND_TOOLS,
@@ -116,11 +107,10 @@ impl BuiltinToolsSpec {
             .collect()
     }
 
-    /// `true` if the section `section` (`git`, `fetch`, `command`) is set.
+    /// `true` if the section `section` (`git`, `command`) is set.
     pub fn has_section(&self, section: &str) -> bool {
         match section {
             "git" => self.git.is_some(),
-            "fetch" => self.fetch.is_some(),
             "command" => self.command.is_some(),
             _ => false,
         }
@@ -171,14 +161,13 @@ mod tests {
     fn the_sections_and_root_rules_of_the_groups() {
         let section = |group: BuiltinGroup| group.info().section;
         assert_eq!(section(BuiltinGroup::Git), Some("git"));
-        assert_eq!(section(BuiltinGroup::Fetch), Some("fetch"));
         assert_eq!(section(BuiltinGroup::Command), Some("command"));
         assert_eq!(
             BUILTIN_GROUPS
                 .iter()
                 .filter(|i| i.section.is_some())
                 .count(),
-            3
+            2
         );
         let needs_root: Vec<_> = BUILTIN_GROUPS
             .iter()
@@ -196,7 +185,6 @@ mod tests {
         let spec: BuiltinToolsSpec = serde_json::from_value(serde_json::json!({
             "tools": [],
             "git": { "repo_url": "https://a.example/r.git" },
-            "fetch": { "allowed_hosts": ["a.example"] },
             "command": { "allowed": ["ls"] }
         }))
         .unwrap();
@@ -205,7 +193,7 @@ mod tests {
                 assert!(spec.has_section(section), "{section}");
             }
         }
-        assert!(!BuiltinToolsSpec::default().has_section("fetch"));
+        assert!(!BuiltinToolsSpec::default().has_section("jira"));
     }
 
     #[test]

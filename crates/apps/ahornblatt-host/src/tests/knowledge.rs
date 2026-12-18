@@ -41,6 +41,7 @@ fn knowledge(sources: &[&str]) -> KnowledgeSpec {
             fallbacks: Vec::new(),
             temperature: None,
             think: None,
+            allowed: None,
         },
         tool: "search_notes".into(),
         top_k: 1,

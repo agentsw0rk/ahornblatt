@@ -99,6 +99,11 @@ pub struct FileReference {
 pub fn file_references(document: &serde_json::Value, base: &Path) -> Vec<FileReference> {
     let mut lister = Lister::default();
     let mut document = document.clone();
+    // `definition_file` is no field of the spec; the reader replaces it by the definition, the
+    // listing only needs the rest of the document to load.
+    if let Some(object) = document.as_object_mut() {
+        object.remove("definition_file");
+    }
     // A malformed field (e.g. `tool_files` not a list) ends the walk; what was found stays.
     let _ = walk_code_files(&mut document, base, &mut lister);
     let mut references = lister.found;
@@ -245,7 +250,41 @@ impl CodeFiles for Lister {
 /// Replaces `code_file` of the tools in `document` with the content of the file (relative to
 /// `base`); errors name the JSON pointer (ADR-0073).
 fn resolve_tool_files(document: &mut serde_json::Value, base: &Path) -> Result<(), String> {
-    walk_code_files(document, base, &mut Resolver)
+    walk_code_files(document, base, &mut Resolver)?;
+    resolve_definition_file(document, base)
+}
+
+/// Replaces `definition_file` with the `definition` it names (ADR-0143 D2): the file is read
+/// relative to `base` and checked for its format; errors start with `/definition_file: `, then
+/// the file's own pointer (`/definition_file: <file>:/goal: missing required field`). Both an
+/// inline `definition` and a `definition_file` are refused.
+fn resolve_definition_file(document: &mut serde_json::Value, base: &Path) -> Result<(), String> {
+    let Some(object) = document.as_object_mut() else {
+        return Ok(());
+    };
+    let Some(file) = object.remove("definition_file") else {
+        return Ok(());
+    };
+    if object.contains_key("definition") {
+        return Err("/definition_file: the spec also has an inline definition: give exactly one of `definition` and `definition_file`".into());
+    }
+    let relative = file
+        .as_str()
+        .ok_or("/definition_file: expected a path as text")?;
+    let path = base.join(relative);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|error| format!("/definition_file: {}: {error}", path.display()))?;
+    let definition =
+        ahornblatt_spec::DefinitionSpec::parse(&text).map_err(|error| match error {
+            ahornblatt_spec::SpecError::Format { .. } => {
+                format!("/definition_file: {relative}:{error}")
+            }
+            other => format!("/definition_file: {}: not JSON: {other}", path.display()),
+        })?;
+    let value = serde_json::to_value(definition)
+        .map_err(|error| format!("/definition_file: {relative}: {error}"))?;
+    object.insert("definition".into(), value);
+    Ok(())
 }
 
 /// The places a spec takes code or tools from files (ADR-0073, ADR-0102): `tool_files` (appended

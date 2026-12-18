@@ -1,35 +1,18 @@
-//! `schedule add | list | remove | run-now` (ADR-0111 stage 3, Q7): a CronJob in namespace
-//! `schedules` that calls an entry agent on a person's grant. Each schedule has its own service
-//! account and SPIFFE ID (`spiffe://<td>/ns/schedules/sa/<name>`, a `ClusterSPIFFEID` of its own),
-//! runs `ahornblatt call` of the CLI image over mTLS with the SPIFFE CSI volume like an agent pod,
-//! may reach only DNS and the agent's mTLS port, and is a caller of the agent (callers file and
-//! NetworkPolicy, as `agent allow` does it). The grant itself is made by the person
+//! `schedule add | list | remove | run-now` (ADR-0111 stage 3, Q7): the commands of the schedules
+//! that `ahornblatt_cluster_setup::schedules` writes. The grant itself is made by the person
 //! (`ahornblatt identity grant create`); the identity service's policy must let the schedule
 //! trigger it (`identity allow --trigger <name>`).
 
+use ahornblatt_cluster_setup::schedules::{
+    self, GRANT_ANNOTATION, HARNESS_LABEL, NAMESPACE, Wanted, Written,
+};
 use ahornblatt_k8s::{Cluster, kinds};
 use serde_json::{Value, json};
 
-use crate::agent::{self, AGENT_LABEL, MANAGED_BY, MANAGER};
-use crate::callers;
+use crate::agent::{self, AGENT_LABEL};
 use crate::cli::ScheduleCommand;
 use crate::io::Io;
-use crate::oidc::SPIFFE_ID_TEMPLATE;
-use crate::report;
 use crate::services::Services;
-use crate::spire;
-
-/// The namespace of every schedule.
-pub const NAMESPACE: &str = "schedules";
-/// The label that names a schedule on its objects and pods.
-pub const SCHEDULE_LABEL: &str = "ahornblatt.io/schedule";
-const GRANT_ANNOTATION: &str = "ahornblatt.io/grant";
-const NAMESPACE_NAME_LABEL: &str = "kubernetes.io/metadata.name";
-
-/// The SPIFFE ID of the schedule `name`.
-pub fn spiffe_id(trust_domain: &str, name: &str) -> String {
-    spire::spiffe_id(trust_domain, NAMESPACE, name)
-}
 
 /// The arguments of `schedule add`.
 pub struct AddOptions {
@@ -71,21 +54,41 @@ pub async fn run(
         )
         .await
         .map(|()| 0),
+        ScheduleCommand::Apply {
+            harness,
+            image,
+            pull_secret,
+        } => crate::harness_schedules::apply(
+            services,
+            io,
+            &harness,
+            image.as_deref(),
+            pull_secret.as_deref(),
+        )
+        .await
+        .map(|()| 0),
         ScheduleCommand::List { json } => list(services, io, json).await.map(|()| 0),
-        ScheduleCommand::Remove { name } => remove(services, io, &name).await.map(|()| 0),
+        ScheduleCommand::Remove { name } => {
+            let from = schedules::existing(&services.cluster, &name).await?["metadata"]["labels"]
+                [HARNESS_LABEL]
+                .as_str()
+                .map(str::to_owned);
+            schedules::remove(&services.cluster, &name, &mut |line| io.line(line)).await?;
+            if let Some(agent) = from {
+                io.line(&format!(
+                    "note: the harness of agent {agent} made {name}: while its file lists it, the \
+                     next `schedule apply` creates it again"
+                ));
+            }
+            Ok(0)
+        }
         ScheduleCommand::RunNow { name } => run_now(services, io, &name).await.map(|()| 0),
     }
 }
 
 /// `grt_` and 32 lowercase hex digits (the identity service's grant IDs).
 fn check_grant(grant: &str) -> Result<(), String> {
-    let well_formed = grant.strip_prefix("grt_").is_some_and(|rest| {
-        rest.len() == 32
-            && rest
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    });
-    if well_formed {
+    if ahornblatt_spec::is_grant_id(grant) {
         Ok(())
     } else {
         Err(format!(
@@ -106,119 +109,7 @@ fn check_cron(cron: &str) -> Result<(), String> {
     }
 }
 
-fn namespace_object() -> Value {
-    json!({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": NAMESPACE, "labels": {
-        MANAGED_BY: MANAGER,
-        "ahornblatt.io/component": "schedules",
-        "pod-security.kubernetes.io/enforce": "restricted",
-    }}})
-}
-
-fn object_labels(name: &str) -> Value {
-    json!({MANAGED_BY: MANAGER, SCHEDULE_LABEL: name})
-}
-
-fn cluster_spiffe_id_name(name: &str) -> String {
-    format!("ahornblatt-schedule-{name}")
-}
-
-/// The schedule's own identity: pods with its label in namespace `schedules`.
-fn cluster_spiffe_id_object(name: &str) -> Value {
-    json!({"apiVersion": "spire.spiffe.io/v1alpha1", "kind": "ClusterSPIFFEID",
-        "metadata": {"name": cluster_spiffe_id_name(name), "labels": object_labels(name)},
-        "spec": {"spiffeIDTemplate": SPIFFE_ID_TEMPLATE,
-            "namespaceSelector": {"matchLabels": {NAMESPACE_NAME_LABEL: NAMESPACE}},
-            "podSelector": {"matchLabels": {SCHEDULE_LABEL: name}}}})
-}
-
-fn network_policy_name(name: &str) -> String {
-    format!("ahornblatt-schedule-{name}")
-}
-
-/// Egress of the schedule's pods: DNS and the agent's mTLS port, nothing else; no ingress.
-fn network_policy_object(
-    name: &str,
-    agent: &str,
-    agent_namespace: &str,
-    mtls_port: u16,
-    dns_namespace: &str,
-    dns_selector: &str,
-) -> Value {
-    let (dns_key, dns_value) = dns_selector.split_once('=').unwrap_or((dns_selector, ""));
-    json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
-        "metadata": {"name": network_policy_name(name), "namespace": NAMESPACE,
-            "labels": object_labels(name)},
-        "spec": {"podSelector": {"matchLabels": {SCHEDULE_LABEL: name}},
-            "policyTypes": ["Ingress", "Egress"],
-            "ingress": [],
-            "egress": [
-                {"to": [{
-                    "namespaceSelector": {"matchLabels": {NAMESPACE_NAME_LABEL: dns_namespace}},
-                    "podSelector": {"matchLabels": {dns_key: dns_value}}}],
-                 "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}]},
-                {"to": [{
-                    "namespaceSelector": {"matchLabels": {NAMESPACE_NAME_LABEL: agent_namespace}},
-                    "podSelector": {"matchLabels": {AGENT_LABEL: agent}}}],
-                 "ports": [{"protocol": "TCP", "port": mtls_port}]}]}})
-}
-
-/// The CronJob: `ahornblatt call` with the schedule's workload identity, one run at a time.
-fn cron_job_object(options: &AddOptions, url: &str, agent_id: &str) -> Value {
-    let name = &options.name;
-    let command = vec![
-        "ahornblatt".to_owned(),
-        "call".to_owned(),
-        url.to_owned(),
-        "--spiffe-id".to_owned(),
-        agent_id.to_owned(),
-        "--grant".to_owned(),
-        options.grant.clone(),
-        "--input".to_owned(),
-        options.input.clone(),
-    ];
-    let pod = json!({
-    "metadata": {"labels": {SCHEDULE_LABEL: name}},
-    "spec": {
-        "restartPolicy": "Never",
-        "serviceAccountName": name,
-        "automountServiceAccountToken": false,
-        "securityContext": {"runAsNonRoot": true, "runAsUser": 65532, "runAsGroup": 65532,
-            "seccompProfile": {"type": "RuntimeDefault"}},
-        "containers": [{
-            "name": "call",
-            "image": options.image,
-            "command": command,
-            "securityContext": {"allowPrivilegeEscalation": false,
-                "capabilities": {"drop": ["ALL"]}},
-            "env": [
-                {"name": "SPIFFE_ENDPOINT_SOCKET",
-                    "value": "unix:///spiffe-workload-api/agent.sock"},
-                // The identity may be issued a while after the pod starts (ADR-0120).
-                {"name": "SPIFFE_FETCH_TIMEOUT", "value": "2m"}],
-            "volumeMounts": [{"name": "spiffe-workload-api",
-                "mountPath": "/spiffe-workload-api", "readOnly": true}],
-        }],
-        "volumes": [{"name": "spiffe-workload-api",
-            "csi": {"driver": "csi.spiffe.io", "readOnly": true}}],
-    }});
-    json!({"apiVersion": "batch/v1", "kind": "CronJob",
-        "metadata": {"name": name, "namespace": NAMESPACE,
-            "labels": {MANAGED_BY: MANAGER, SCHEDULE_LABEL: name, AGENT_LABEL: options.agent},
-            "annotations": {GRANT_ANNOTATION: options.grant}},
-        "spec": {"schedule": options.cron, "concurrencyPolicy": "Forbid",
-            "successfulJobsHistoryLimit": 3, "failedJobsHistoryLimit": 3,
-            "jobTemplate": {"metadata": {"labels": {MANAGED_BY: MANAGER, SCHEDULE_LABEL: name}},
-                "spec": {"backoffLimit": 0, "ttlSecondsAfterFinished": 86_400,
-                    "template": pod}}}})
-}
-
-/// The user a schedule is in its agent's callers file (the grant's person replaces it in runs).
-fn caller_user(name: &str) -> String {
-    format!("schedule-{name}")
-}
-
 async fn add(services: &Services, io: &mut Io<'_>, options: AddOptions) -> Result<(), String> {
-    let cluster = &services.cluster;
     // Refuse before anything is written.
     agent::validate_name(&options.name)?;
     check_grant(&options.grant)?;
@@ -226,108 +117,48 @@ async fn add(services: &Services, io: &mut Io<'_>, options: AddOptions) -> Resul
     if options.input.is_empty() {
         return Err("--input is empty".into());
     }
-    let agent_ns = agent::find_namespace(cluster, &options.agent)
-        .await?
-        .ok_or_else(|| format!("agent {} not found", options.agent))?;
-    let domain = spire::trust_domain(cluster, &services.settings).await?;
-    if let Some(existing) = cluster
-        .get(&kinds::NAMESPACE, None, NAMESPACE)
+    let wanted = Wanted {
+        name: &options.name,
+        agent: &options.agent,
+        grant: Some(&options.grant),
+        cron: &options.cron,
+        time_zone: None,
+        suspend: None,
+        input: &options.input,
+        harness: None,
+    };
+    // A schedule of a harness file is changed there; `add` would silently take it over.
+    if let Some(job) = services
+        .cluster
+        .get(&kinds::CRON_JOB, Some(NAMESPACE), &options.name)
         .await
-        .map_err(|error| format!("namespace {NAMESPACE}: {error}"))?
-        && existing["metadata"]["labels"][MANAGED_BY] != MANAGER
+        .map_err(|error| format!("CronJob {NAMESPACE}/{}: {error}", options.name))?
+        && let Some(agent) = job["metadata"]["labels"][HARNESS_LABEL].as_str()
     {
         return Err(format!(
-            "namespace {NAMESPACE} exists and is not managed by {MANAGER}"
+            "schedule {} belongs to the harness of agent {agent}: change it in the harness file \
+             (`schedule apply`) or choose another name",
+            options.name
         ));
     }
-    let name = options.name.as_str();
-    let (_, mtls_port) = callers::ports_of(cluster, &agent_ns, &options.agent).await;
-    let agent_id = spire::spiffe_id(&domain, &agent_ns, &options.agent);
-    let own_id = spiffe_id(&domain, name);
-    let url = format!("https://{}.{agent_ns}.svc:{mtls_port}/run", options.agent);
-
-    let outcome = cluster
-        .ensure(&kinds::NAMESPACE, None, &namespace_object())
-        .await
-        .map_err(|error| format!("namespace {NAMESPACE}: {error}"))?;
-    io.line(&format!(
-        "namespace {NAMESPACE} (restricted): {}",
-        report::k8s(outcome)
-    ));
-    let pull_secret = match &options.pull_secret {
-        Some(reference) => Some(agent::copy_pull_secret(cluster, io, reference, NAMESPACE).await?),
-        None => None,
-    };
-    let mut account = agent::service_account_object(name, NAMESPACE, pull_secret.as_deref());
-    account["metadata"]["labels"][SCHEDULE_LABEL] = json!(name);
-    let outcome = cluster
-        .ensure(&kinds::SERVICE_ACCOUNT, Some(NAMESPACE), &account)
-        .await
-        .map_err(|error| format!("ServiceAccount {NAMESPACE}/{name}: {error}"))?;
-    io.line(&format!(
-        "ServiceAccount {NAMESPACE}/{name}: {}",
-        report::k8s(outcome)
-    ));
-    let outcome = cluster
-        .ensure(
-            &kinds::CLUSTER_SPIFFE_ID,
-            None,
-            &cluster_spiffe_id_object(name),
-        )
-        .await
-        .map_err(|error| format!("ClusterSPIFFEID {}: {error}", cluster_spiffe_id_name(name)))?;
-    io.line(&format!(
-        "ClusterSPIFFEID {} ({own_id}): {}",
-        cluster_spiffe_id_name(name),
-        report::k8s(outcome)
-    ));
-    let outcome = cluster
-        .ensure(
-            &kinds::NETWORK_POLICY,
-            Some(NAMESPACE),
-            &network_policy_object(
-                name,
-                &options.agent,
-                &agent_ns,
-                mtls_port,
-                crate::egress::DEFAULT_DNS_NAMESPACE,
-                crate::egress::DEFAULT_DNS_SELECTOR,
-            ),
-        )
-        .await
-        .map_err(|error| format!("NetworkPolicy {}: {error}", network_policy_name(name)))?;
-    io.line(&format!(
-        "NetworkPolicy {NAMESPACE}/{} (egress: DNS and {}.{agent_ns} port {mtls_port}): {}",
-        network_policy_name(name),
-        options.agent,
-        report::k8s(outcome)
-    ));
-    let outcome = cluster
-        .ensure(
-            &kinds::CRON_JOB,
-            Some(NAMESPACE),
-            &cron_job_object(&options, &url, &agent_id),
-        )
-        .await
-        .map_err(|error| format!("CronJob {NAMESPACE}/{name}: {error}"))?;
-    io.line(&format!(
-        "CronJob {NAMESPACE}/{name} (\"{}\", ahornblatt call {url} --grant {}): {}",
-        options.cron,
-        options.grant,
-        report::k8s(outcome)
-    ));
-    // The agent admits the schedule as a caller.
-    callers::admit(
-        cluster,
-        io,
-        &options.agent,
-        &agent_ns,
-        &own_id,
-        &caller_user(name),
+    let written = schedules::write(
+        &services.cluster,
+        &services.settings,
+        &wanted,
+        &options.image,
+        options.pull_secret.as_deref(),
+        &mut |line| io.line(line),
     )
     .await?;
-    hint_policy(cluster, io, &agent_id, &own_id).await;
+    hint(&services.cluster, io, &written).await;
     Ok(())
+}
+
+/// A run without a grant needs no identity service.
+pub(crate) async fn hint(cluster: &Cluster, io: &mut Io<'_>, written: &Written) {
+    if written.grant {
+        hint_policy(cluster, io, &written.agent_id, &written.own_id).await;
+    }
 }
 
 /// Says what the identity service's policy still lacks for runs of this schedule.
@@ -357,17 +188,9 @@ async fn hint_policy(cluster: &Cluster, io: &mut Io<'_>, agent_id: &str, own_id:
     }
 }
 
-/// The schedules: name, cron, agent, grant, last run.
+/// The schedules: name, cron, agent, grant, last run and where each comes from.
 async fn list(services: &Services, io: &mut Io<'_>, as_json: bool) -> Result<(), String> {
-    let jobs = services
-        .cluster
-        .list(
-            &kinds::CRON_JOB,
-            Some(NAMESPACE),
-            Some(&format!("{MANAGED_BY}={MANAGER}")),
-        )
-        .await
-        .map_err(|error| format!("CronJobs in {NAMESPACE}: {error}"))?;
+    let jobs = schedules::all(&services.cluster).await?;
     let rows: Vec<Value> = jobs
         .iter()
         .map(|job| {
@@ -379,6 +202,8 @@ async fn list(services: &Services, io: &mut Io<'_>, as_json: bool) -> Result<(),
                 "suspended": job["spec"]["suspend"].as_bool().unwrap_or(false),
                 "last_schedule": job["status"]["lastScheduleTime"],
                 "last_success": job["status"]["lastSuccessfulTime"],
+                "time_zone": job["spec"]["timeZone"],
+                "harness": job["metadata"]["labels"][HARNESS_LABEL],
             })
         })
         .collect();
@@ -392,7 +217,7 @@ async fn list(services: &Services, io: &mut Io<'_>, as_json: bool) -> Result<(),
     let text = |value: &Value| value.as_str().unwrap_or("-").to_owned();
     for row in &rows {
         io.line(&format!(
-            "{}  \"{}\"  agent {}  grant {}  last run {}  last success {}{}",
+            "{}  \"{}\"  agent {}  grant {}  last run {}  last success {}{}  {}",
             text(&row["name"]),
             text(&row["cron"]),
             text(&row["agent"]),
@@ -403,82 +228,19 @@ async fn list(services: &Services, io: &mut Io<'_>, as_json: bool) -> Result<(),
                 "  (suspended)"
             } else {
                 ""
+            },
+            match row["harness"].as_str() {
+                Some(agent) => format!("from the harness of {agent}"),
+                None => "made by hand".to_owned(),
             }
         ));
     }
     Ok(())
 }
 
-async fn existing(cluster: &Cluster, name: &str) -> Result<Value, String> {
-    agent::validate_name(name)?;
-    cluster
-        .get(&kinds::CRON_JOB, Some(NAMESPACE), name)
-        .await
-        .map_err(|error| format!("CronJob {NAMESPACE}/{name}: {error}"))?
-        .filter(|job| job["metadata"]["labels"][MANAGED_BY] == MANAGER)
-        .ok_or_else(|| format!("schedule {name} not found (`ahornblatt-k8-ops schedule list`)"))
-}
-
-/// Removes the CronJob, its NetworkPolicy, identity and service account, and the schedule's
-/// entry in its agent's callers.
-async fn remove(services: &Services, io: &mut Io<'_>, name: &str) -> Result<(), String> {
-    let cluster = &services.cluster;
-    let job = existing(cluster, name).await?;
-    let agent = job["metadata"]["labels"][AGENT_LABEL]
-        .as_str()
-        .map(str::to_owned);
-    for (kind, namespace, object) in [
-        (&kinds::CRON_JOB, Some(NAMESPACE), name.to_owned()),
-        (
-            &kinds::NETWORK_POLICY,
-            Some(NAMESPACE),
-            network_policy_name(name),
-        ),
-        (
-            &kinds::CLUSTER_SPIFFE_ID,
-            None,
-            cluster_spiffe_id_name(name),
-        ),
-        (&kinds::SERVICE_ACCOUNT, Some(NAMESPACE), name.to_owned()),
-    ] {
-        let deleted = cluster
-            .delete(kind, namespace, &object)
-            .await
-            .map_err(|error| format!("{} {object}: {error}", kind.kind))?;
-        io.line(&format!(
-            "{} {object}: {}",
-            kind.kind,
-            if deleted { "deleted" } else { "not there" }
-        ));
-    }
-    if let Some(agent) = agent
-        && let Some(agent_ns) = agent::find_namespace(cluster, &agent).await?
-    {
-        let domain = spire::trust_domain(cluster, &services.settings).await?;
-        callers::release(cluster, io, &agent, &agent_ns, &spiffe_id(&domain, name)).await?;
-    }
-    Ok(())
-}
-
 /// Starts one run now: a Job from the CronJob's template.
 async fn run_now(services: &Services, io: &mut Io<'_>, name: &str) -> Result<(), String> {
-    let cluster = &services.cluster;
-    let job = existing(cluster, name).await?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or(0);
-    let job_name = format!("{name}-manual-{stamp}");
-    let template = &job["spec"]["jobTemplate"];
-    let object = json!({"apiVersion": "batch/v1", "kind": "Job",
-        "metadata": {"name": job_name, "namespace": NAMESPACE,
-            "labels": template["metadata"]["labels"],
-            "annotations": {"cronjob.kubernetes.io/instantiate": "manual"}},
-        "spec": template["spec"]});
-    cluster
-        .ensure(&kinds::JOB, Some(NAMESPACE), &object)
-        .await
-        .map_err(|error| format!("Job {NAMESPACE}/{job_name}: {error}"))?;
+    let job_name = schedules::run_now(&services.cluster, name).await?;
     io.line(&format!(
         "Job {NAMESPACE}/{job_name}: created (logs: kubectl -n {NAMESPACE} logs job/{job_name})"
     ));

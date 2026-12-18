@@ -13,6 +13,7 @@ use serde_json::Value;
 pub struct MockLlmClient {
     rules: Vec<(String, Message)>,
     default_answer: String,
+    echo_prompt: bool,
 }
 
 impl MockLlmClient {
@@ -21,7 +22,15 @@ impl MockLlmClient {
         Self {
             rules: Vec::new(),
             default_answer: default_answer.into(),
+            echo_prompt: false,
         }
+    }
+
+    /// Answers every request with the messages of its prompt as JSON text, so a test can see
+    /// exactly what the model was sent (system messages, status, history).
+    pub fn echoing_prompt(mut self) -> Self {
+        self.echo_prompt = true;
+        self
     }
 
     /// Answers with `answer` if the last input contains `needle`.
@@ -76,6 +85,9 @@ impl MockLlmClient {
     }
 
     fn answer_for(&self, prompt: &Prompt) -> Message {
+        if self.echo_prompt {
+            return Message::assistant(serde_json::to_string(&prompt.messages).unwrap_or_default());
+        }
         // Text of the last answer (e.g. a thought in ReAct) and everything after it, without
         // system messages, joined line by line.
         let start = prompt

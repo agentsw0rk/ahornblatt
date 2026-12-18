@@ -13,6 +13,7 @@ pub mod hcl;
 pub mod netpol_check;
 pub mod overview;
 pub mod remove;
+pub mod schedules;
 pub mod secrets;
 pub mod server_token;
 pub mod services;

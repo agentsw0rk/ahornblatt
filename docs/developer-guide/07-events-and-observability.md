@@ -179,6 +179,24 @@ Token usage is recorded in `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tok
 `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`. The model
 the provider reports (`Completion.model`, event field `model`) is recorded in
 `gen_ai.response.model`.
+`agent_starting` of a spec with a `definition` (ADR-0143 D9) carries `definition { id, version, sha256 }`:
+the id and version of the definition and the SHA-256 of its canonical JSON (`DefinitionSpec::sha256`: keys
+sorted, no whitespace), so a definition changed under an unchanged `version` shows in logs and traces. It is
+left out for specs without a definition. The interpreter calls `AgentRun::with_definition_info` in every run
+(also a resume); generated code does the same with the three values computed when the code is generated.
+
+`result_checked { status, source, problems }` (ADR-0143 D6) is emitted by `report_result` after every check of
+the result contract (`source` is `model`; `problems` is empty for a valid result, otherwise the model is asked again
+or, after the last retry, the run fails) and comes before `agent_completed`; it becomes the span event `result_checked` with
+`ahornblatt.result.status`, `.source` and `.problems` (the number of problems). The `invoke_agent` span itself carries
+`ahornblatt.definition.id`, `.version` and `.sha256` (from `agent_starting.definition`) and, when the run completes,
+`ahornblatt.result.status` – the status of the last result check without problems, e.g. `completed`, `blocked` or
+`budget_exceeded`; a failed run and a run without a result contract have none. After a runtime stop
+(ADR-0143 D7) `AgentRun` emits it itself with `source: runtime` and `status: budget_exceeded`, and no
+model call is made: a run with a result contract whose graph failed with `MaxStepsExceeded` or an
+exhausted budget (`AgentContext::budget_exhausted()`) ends with `agent_completed` carrying the
+runtime-built `AgentResult` instead of `agent_failed`.
+
 Memory and planner events become **span events** on the innermost open span
 (`memory_recalled`, `plan_built`, `skill_loaded` …); `LlmFallback` becomes the span event `llm_fallback` on the
 open chat span (`ahornblatt.fallback.from`, `ahornblatt.fallback.to`, `error.message`). Errors set the span status; a tool result that starts with
@@ -193,6 +211,10 @@ let feature = OtelFeature::new(tracer, "calculator").with_content(false);
 
 Because LLM calls carry no ID, the feature assigns an end to the most recently started open call;
 in parallel branches, chat spans may therefore appear swapped.
+
+### Run context on tool calls (ADR-0147)
+
+`ahornblatt_tools::with_run_context(Some(RunContext { run_id, context_id, task_id, metadata }), future)` is a future-bound scope like the delegation. `tool_call_meta()` builds `params._meta` of a `tools/call` from it and from `current_trace_headers()` (the `traceparent` of the tool-call span); `McpClient::call_tool` adds it on every transport. The A2A server builds the context in `start` (`message.metadata` as sent), `run_agent` gives every other route a context with a run id. Tests: `tests/run_context.rs` in `ahornblatt-mcp` and `ahornblatt-server`.
 
 ### One trace across agents (ADR-0123)
 
@@ -284,6 +306,16 @@ The event log of `--events` is the same for a generated service: `ServiceConfig.
 parsed by the host's `ServiceConfig`) makes `main` attach `stderr_event_log()` (one `JsonlEventLog` on stderr,
 shared, so lines never mix) to the main agent (`GeneratedAgent::logged_by`) and, through
 `provision_options_logged(env, chat_api, tracing, events)`, to every sub-agent.
+
+### Logs: one JSON line per event (ADR-0145)
+
+Services that are not agents – the studio, the identity service, the delegation probe – write their errors
+and events with the one writer `ahornblatt_identity::log` (`log_line(&sink, Level, component, event, fields)`;
+re-exported as `ahornblatt_server::log`): one JSON object per line on stderr with `ts`, `level`, `component`
+and `event` first, every text masked (JWTs, `Bearer`, secret headers). Never put a token, a name or a UPN
+into a field; the `oid` and the `txn` id are allowed. A `Sink` makes tests capture the lines. In a cluster,
+Grafana Alloy ([user guide, Logs in Grafana](../user-guide/13-setting-up-a-cluster.md#logs-in-grafana))
+ships stderr of the labelled namespaces to Loki; `ahornblatt-k8-ops doctor` has the line `pod logs`.
 
 ## 7.4 Interceptors: intervening
 
@@ -426,6 +458,19 @@ Some tools should only run if someone agrees – for example a human in the web 
    pub type ToolApprover =
        Arc<dyn Fn(&ToolCall) -> BoxFuture<'static, ToolDecision> + Send + Sync>;
    ```
+
+A third way is the **pause** ([ADR-0149](../adr/0149-tool-approvals-over-a2a.md)): the tools of
+`AgentSpec::approval_tools()` (the spec section `approval.tools`, patterns with `*`) make a run
+with checkpoints and no approver stop instead of refusing. The tool nodes look at all calls of an
+answer first (`ahornblatt_agents::approval::require_approvals`), store them under the storage key
+`ahornblatt.approval.pending`, save the checkpoint and fail with `ApprovalPending`
+(`InterpreterError::ApprovalPending`; the lifecycle still reports `agent_failed`). The events
+`tool_approval_pending { calls }` and `tool_approval_decided { id, tool, approved, reason? }`
+report the two steps. A decision is an `ApprovalAnswer { approved, reason, call_id }`:
+`RunHandles.approval` (generated code and interpreter alike), `RunOptions::approving(store, run_id,
+answer)` in the host and `Interpreter::approve_with` write it into the checkpoint and resume at
+the same node; a rejection becomes the tool result `tool '<name>' was rejected: <reason>`. The A2A
+server maps the pause to `TASK_STATE_INPUT_REQUIRED` (`ServedAgent::approve_run`).
 
 Without an approver the gate refuses (`tool '<name>' needs an approval that nobody can give
 here`). Every sub-agent behaves the same way, because sub-agents have no approver. Based on

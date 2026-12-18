@@ -89,6 +89,30 @@ impl Env {
         }
     }
 
+    /// `identity install` with fixed Entra settings.
+    pub async fn install_identity(&self, image: &str) {
+        let run = self
+            .run(
+                &[
+                    "identity",
+                    "install",
+                    "--tenant",
+                    "11111111-1111-1111-1111-111111111111",
+                    "--issuer",
+                    "https://entra.example.com/11111111-1111-1111-1111-111111111111/v2.0",
+                    "--audience",
+                    "22222222-2222-2222-2222-222222222222",
+                    "--jwks-url",
+                    "https://entra.example.com/keys",
+                    "--image",
+                    image,
+                ],
+                "",
+            )
+            .await;
+        assert_eq!(run.code, 0, "{}", run.all());
+    }
+
     /// Everything the tool needs in OpenBao and the cluster for `agent add`.
     pub async fn prepare(&self) {
         assert_eq!(self.run(&["oidc", "install"], "").await.code, 0);

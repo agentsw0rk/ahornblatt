@@ -9,10 +9,11 @@ use serde_json::Value;
 use crate::agent_files::TreeMap;
 use crate::callers::{self, Callers};
 use crate::objects::{
-    Plan, claim_object, config_map_object, deployment_object, ingress_object,
+    Plan, RUNS_DIR, claim_object, config_map_object, deployment_object, ingress_object,
     service_account_object, service_object,
 };
 use crate::users::{self, Users};
+use crate::worker::WorkerDeploy;
 
 /// `--otel`: where the traces go and whether contents are recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +40,10 @@ pub struct DeploySettings {
     pub ingress_class: Option<String>,
     pub otel: Option<OtelSettings>,
     pub events: bool,
+    /// The agent's spec lists tools that need an approval (`approval.tools`, ADR-0149): the pod
+    /// gets a checkpoint store in the data volume (`AHORNBLATT_RUNS_DIR`, `--runs-dir`), where a
+    /// paused run waits for its decision.
+    pub checkpoints: bool,
 }
 
 /// Everything [`render`] needs.
@@ -68,6 +73,9 @@ pub struct DeployInput {
     pub pull_secret: Option<String>,
     /// The NetworkPolicy `ahornblatt-egress` (`egress::plan`), with `--egress`.
     pub egress_policy: Option<Value>,
+    /// The envelopes of a worker harness (ADR-0142): the pod runs `ahornblatt worker serve`
+    /// instead of the service of the image or of a tree; never together with `tree`.
+    pub worker: Option<WorkerDeploy>,
 }
 
 /// The objects, in the order they are applied: the service account (only with a pull secret), the
@@ -93,21 +101,40 @@ pub fn render(input: &DeployInput) -> Vec<Value> {
     if let Some(tree) = &input.tree {
         objects.push(tree.object.clone());
     }
+    if let Some(worker) = &input.worker {
+        objects.push(worker.object.clone());
+    }
     if let Some(size) = &settings.data_size {
         objects.push(claim_object(agent, namespace, size));
     }
-    let command = input.tree.as_ref().map(|tree| {
-        let mut command = vec![
-            "ahornblatt".to_owned(),
+    let serve = match (&input.tree, &input.worker) {
+        (Some(tree), _) => Some(vec![
             "spec".to_owned(),
             "serve".to_owned(),
             tree.root_path.clone(),
+        ]),
+        (None, Some(worker)) => {
+            let mut serve = vec!["worker".to_owned(), "serve".to_owned()];
+            for path in &worker.envelope_paths {
+                serve.push("--envelope".to_owned());
+                serve.push(path.clone());
+            }
+            serve.push("--work-dir".to_owned());
+            serve.push(crate::worker::WORK_DIR.to_owned());
+            Some(serve)
+        }
+        (None, None) => None,
+    };
+    let command = serve.map(|serve| {
+        let mut command = vec!["ahornblatt".to_owned()];
+        command.extend(serve);
+        command.extend([
             "--addr".to_owned(),
             format!("0.0.0.0:{}", settings.port),
             // `spec serve` reads the users from a flag, a generated service from the variable.
             "--users".to_owned(),
             format!("{}/{}", users::USERS_DIR, users::USERS_KEY),
-        ];
+        ]);
         if let Some(otel) = &settings.otel {
             command.push("--otel".to_owned());
             if otel.content {
@@ -116,6 +143,10 @@ pub fn render(input: &DeployInput) -> Vec<Value> {
         }
         if settings.events {
             command.push("--events".to_owned());
+        }
+        if settings.checkpoints {
+            command.push("--runs-dir".to_owned());
+            command.push(RUNS_DIR.to_owned());
         }
         command
     });
@@ -135,13 +166,18 @@ pub fn render(input: &DeployInput) -> Vec<Value> {
             .as_ref()
             .map(|tree| tree.writable.clone())
             .unwrap_or_default(),
-        has_agent_map: input.tree.is_some(),
+        has_agent_map: input.tree.is_some() || input.worker.is_some(),
+        worker: input.worker.as_ref(),
         identity: input.identity.clone(),
     };
     objects.push(deployment_object(
         &plan,
         &input.config,
-        input.tree.as_ref().map(|tree| &tree.object),
+        input
+            .tree
+            .as_ref()
+            .map(|tree| &tree.object)
+            .or(input.worker.as_ref().map(|worker| &worker.object)),
     ));
     objects.push(service_object(
         agent,

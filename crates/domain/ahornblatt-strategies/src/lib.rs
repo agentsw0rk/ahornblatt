@@ -5,7 +5,8 @@ use ahornblatt_graph::params::check_params;
 use serde_json::{Value, json};
 
 use ahornblatt_spec_model::{
-    ConditionSpec, EdgeSpec, GraphSpec, NodeSpec, STRING_TYPE, StrategySpec,
+    AGENT_RESULT_TYPE, ConditionSpec, EdgeSpec, GraphSpec, NodeSpec, ResultSpec, STRING_TYPE,
+    StrategySpec,
 };
 
 /// Result of a strategy: the graph and the types it needs.
@@ -108,6 +109,27 @@ pub fn expand(strategy: &StrategySpec) -> Result<Expansion, String> {
             }
         }
     })
+}
+
+/// Name of the node that reports the result (ADR-0143 D6).
+pub const REPORT_NODE: &str = "report";
+
+/// The result contract of a definition (ADR-0143 D6): every edge into `finish` goes through the
+/// node `report` (`report_result`, which asks for and checks an `AgentResult`) instead, so a
+/// run ends with a checked result whatever the strategy.
+pub fn report_result(mut graph: GraphSpec, result: &ResultSpec) -> GraphSpec {
+    for edge in &mut graph.edges {
+        if edge.to == "finish" {
+            edge.to = REPORT_NODE.into();
+        }
+    }
+    graph.nodes.push(node(
+        REPORT_NODE,
+        "report_result",
+        Some(json!({ "type": AGENT_RESULT_TYPE, "allowed_statuses": result.allowed_statuses })),
+    ));
+    graph.edges.push(edge(REPORT_NODE, "finish", None));
+    graph
 }
 
 /// Checks the input before `task` (ADR-0066): harmful input ends with the refusal from

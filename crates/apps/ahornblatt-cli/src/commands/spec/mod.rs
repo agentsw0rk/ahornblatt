@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::Subcommand;
 
 use crate::options::{BuildOptions, RunOptions};
-use crate::output::Io;
+use crate::output::{Io, report};
 
 pub mod build;
 pub mod chat;
@@ -85,12 +85,45 @@ pub enum SpecCommand {
         /// Path to the spec.
         file: PathBuf,
         /// Input: text for `input: string`, otherwise JSON.
-        input: String,
+        #[arg(required_unless_present_any = ["continue_run", "continue_approval"])]
+        input: Option<String>,
         #[command(flatten)]
         options: RunOptions,
         /// Saves a checkpoint before every node under this run ID (for `spec resume`).
         #[arg(long)]
         run_id: Option<String>,
+        /// Continues the run with this ID that ended `blocked` with `--decision` (needs
+        /// `definition.result`; checkpoints from `--runs-dir`/`--runs-db`, ADR-0143).
+        #[arg(
+            long = "continue",
+            value_name = "RUN_ID",
+            requires = "decision",
+            conflicts_with_all = ["input", "run_id", "attachments"]
+        )]
+        continue_run: Option<String>,
+        /// The decision that continues a blocked run (the next user message).
+        #[arg(long, requires = "continue_run")]
+        decision: Option<String>,
+        /// Continues the run with this ID that paused at a tool of `approval.tools` with
+        /// `--approve` or `--reject` (checkpoints from `--runs-dir`/`--runs-db`, ADR-0149).
+        #[arg(
+            long = "continue-approval",
+            value_name = "RUN_ID",
+            conflicts_with_all = ["input", "run_id", "attachments", "continue_run"]
+        )]
+        continue_approval: Option<String>,
+        /// Approves the pending call(s) of `--continue-approval`.
+        #[arg(long, requires = "continue_approval", conflicts_with = "reject")]
+        approve: bool,
+        /// Rejects the pending call(s) of `--continue-approval`; the model is told.
+        #[arg(long, requires = "continue_approval")]
+        reject: bool,
+        /// Why (shown to the model on a rejection).
+        #[arg(long, requires = "continue_approval")]
+        reason: Option<String>,
+        /// The pending call that the decision is for; without it all pending calls.
+        #[arg(long, requires = "continue_approval")]
+        call_id: Option<String>,
         /// User of the run: selects their area in the long-term memory (ADR-0059).
         #[arg(long)]
         user: Option<String>,
@@ -239,19 +272,46 @@ pub fn run(io: &Io, command: SpecCommand) -> ExitCode {
             input,
             options,
             run_id,
+            continue_run,
+            decision,
+            continue_approval,
+            approve,
+            reject,
+            reason,
+            call_id,
             user,
             attachments,
-        } => run::run(
-            io,
-            &file,
-            run::Start::Fresh {
-                input,
-                run_id,
-                user,
-                attachments,
-            },
-            &options,
-        ),
+        } => {
+            if continue_approval.is_some() && !approve && !reject {
+                return report(
+                    io,
+                    Err("--continue-approval needs --approve or --reject".to_owned()),
+                );
+            }
+            let start = match (continue_run, decision, continue_approval, input) {
+                (_, _, Some(run_id), _) => run::Start::Approve {
+                    run_id,
+                    answer: ahornblatt_agents::approval::ApprovalAnswer {
+                        approved: approve,
+                        reason,
+                        call_id,
+                    },
+                    user,
+                },
+                (Some(run_id), Some(decision), _, _) => run::Start::Continue {
+                    run_id,
+                    decision,
+                    user,
+                },
+                (_, _, _, input) => run::Start::Fresh {
+                    input: input.unwrap_or_default(),
+                    run_id,
+                    user,
+                    attachments,
+                },
+            };
+            run::run(io, &file, start, &options)
+        }
         SpecCommand::Create {
             requirement,
             model,

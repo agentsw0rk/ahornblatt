@@ -830,3 +830,53 @@ GitHub sign-in and GitHub workspaces (a `source` of kind `github` with repositor
 `local`) follow. Their AgentWeaver code is kept in `studio/web` but not mounted (see
 `studio/web/AGENTS.md`). The MCP editor with live sync is decision 17, above; undo and redo on its
 inverses are next.
+
+## Trying an agent: Trial
+
+`run_test` and `test_deployed` of the assistant and the route `POST …/harnesses/{path}/test-call` all go through one module, `trial` ([ADR-0146](../adr/0146-trial-one-module-for-trying-an-agent.md)): `trial::start` takes an input and a place (a run in the studio, or the deployed agent in the cluster, optionally as the signed-in person) and returns the events and one result with answer, error code, missing variable, cost, duration and request id. One limit of 3 minutes applies to every place, so the Test call box ends with an `error` event after it; a failure after the start writes one `trial_failed` log line. The run panel's `POST …/runs` is a conversation and does not use it.
+
+## Schedules in the studio (ADR-0148)
+
+The harness file's `schedules` is the only model; the CronJobs are made to match it by
+`ahornblatt-cluster-setup::schedules` (shared with `ahornblatt-k8-ops`). The studio's part is
+`schedules_api.rs`: `GET .../schedules` (every harness's entries with `applied`, the others in the
+cluster, the CLI image, the time zones), `POST .../harnesses/{path}:apply-schedules` and
+`.../schedules/{name}:run`; a deploy applies them after the rollout and pause and resume suspend and
+restore them. Expert mode (stage 2) draws a schedule as a canvas node (`lib/schedules.ts`,
+`store/scheduleStore.ts`, `components/studio/Schedules.tsx`).
+
+**Agent definition form (ADR-0143 stage 7, F13.24).** `definition_api.rs` is the one place that reads and
+writes the `definition` section of an agent's root spec: `view` (form `none` | `inline` | `file`, the
+section or the file's content, the validation problems at `/definition…`, `unsaved`), `plan`
+(normalises – blank list entries, an empty `backstory`, empty lists and an empty `autonomy` go –,
+validates the whole spec with the section replaced and refuses on any error at `/definition…` or any
+error the section newly causes, e.g. the output type; `409 definition_in_file` for a
+`definition_file`) and `apply` (one `Op::set` on `/spec/definition` through `Documents::edit`, then
+`Documents::save`). The routes `GET|PUT /workspaces/{id}/light/definition?harness=` return
+`DefinitionView` and `DefinitionWritten { saved, view, saved_other_changes }` (a refused section is
+`saved: false`, 200, with the problems). The light-only tools `get_definition` and `set_definition`
+(`mcp_tools/definition.rs`) use the same functions; `set_definition` takes only the fields to change
+(merged into the stored section) and is gated like `save_spec`: the approval carries the change of
+the spec file (disk against the working copy with the new section, `Basis` = disk and document
+version), and everything that would refuse the call is refused before the user is asked. The
+expert inspector needs no backend: `components/studio/DefinitionGroup.tsx` writes `/definition`
+with `setAt`; both forms share the pure `lib/definition.ts`, the light card is
+`components/light/AgentDefinition.tsx` over `store/definitionStore.ts`.
+
+**Light mode (stage 3).** The assistant's tools `list_schedules`, `set_schedule`, `delete_schedule`
+and `run_schedule` live in `mcp_tools/schedules.rs` and are light-only like `deploy` (the filter in
+`mcp_tools::tools`). They add no apply logic: `set` and `delete` change the entry list of the
+harness file (`Ctx::store_harness`, the function `write_harness` uses, so history, publisher and
+editor events are the same) and call `schedules_api::apply_schedules` when
+`schedules_api::live_state` says the agent is deployed; `run` calls `schedules_api::run_schedule`.
+The approval (`ApprovalKind::Schedule`, `Ctx::schedule_request`) is built from the same plan the call
+uses, so everything that would refuse the call is refused before the user is asked, and it names
+what then runs on its own (`acts_for`: *for nobody* without a grant, the grant's ID with one). The
+agent card (`components/light/AgentSchedules.tsx`) uses the stage 2 store; its confirmation texts
+are the pure functions of `lib/schedules.ts`. Tests: `tests/light_schedules.rs` (fake cluster),
+`lib/schedules.test.ts`, `components/light/AgentSchedules.test.tsx` and the scenario `schedules` of
+`e2e/light.mjs`, which runs against `e2e/fake-cluster.mjs` (a node fake of the Kubernetes API).
+
+## Entra sign-in and the test call as a person
+
+`GET|PUT /api/v1/settings/entra`, `POST|DELETE /api/v1/settings/entra/login` and `GET /api/v1/settings/entra/status` sign a person in by the device code flow (code shared with `ahornblatt login` in `ahornblatt-identity`). The tokens stay in the memory of the studio process (never written, returned or logged; refreshed under 2 minutes; a restart signs out). `POST …/test-call` with `as_signed_in: true` sends her access token as the bearer token, so the agent exchanges it at the identity service ([ADR-0111](../adr/0111-delegation-with-transaction-tokens.md), addendum 2026-12-08). The sign-in belongs to the studio instance, not to a browser: the studio has no login of its own.

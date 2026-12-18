@@ -11,6 +11,7 @@ use crate::config::{OpenBaoSettings, default_config, token_mapping, variables_of
 use crate::env::parse_env;
 use crate::gather::{current_config, find_agent_namespace};
 use crate::names::TOKEN_VARIABLE;
+use crate::worker::{WorkerDeploy, WorkerMember, worker_deploy};
 use crate::{DeployInput, DeploySettings, render};
 use ahornblatt_spec::{ClusterIdentity, Harness};
 
@@ -32,8 +33,24 @@ pub struct ClusterFacts {
     pub callers: Option<Callers>,
     /// The current `ahornblatt-users`; `None` if the ConfigMap does not exist (or is unknown).
     pub users: Option<crate::users::Users>,
+    /// The identity service: `(AHORNBLATT_IDENTITY_URL, its SPIFFE ID)`, if it is installed.
+    /// Not read by [`read_facts`] (the SPIFFE ID needs the trust domain): the caller sets it.
+    pub identity: Option<(String, String)>,
+    /// The agent's spec lists tools that need an approval (`approval.tools`, ADR-0149), so the pod
+    /// gets a checkpoint store. Not read from the cluster: the caller sets it ([`needs_checkpoints`]).
+    pub checkpoints: bool,
     /// Why the cluster could not be read, if it could not.
     pub problem: Option<String>,
+}
+
+/// Does the spec at `spec_file` list tools that need an approval (`approval.tools`, ADR-0149)?
+/// An unreadable or invalid spec says no: the deploy reports such a spec elsewhere.
+pub fn needs_checkpoints(spec_file: &std::path::Path) -> bool {
+    use ahornblatt_spec::{AgentSpec, AgentSpecExt};
+    std::fs::read_to_string(spec_file)
+        .ok()
+        .and_then(|text| AgentSpec::from_json(&text).ok())
+        .is_some_and(|spec| !spec.approval_tools().is_empty())
 }
 
 /// Reads what the render depends on. Never fails: a cluster that cannot be read is a `problem`.
@@ -199,6 +216,15 @@ fn derive_destinations(
         .namespace
         .clone()
         .unwrap_or_else(|| identity.namespace.clone());
+    let mut destinations = destinations;
+    if harness.identity
+        && let Some(destination) = facts
+            .identity
+            .as_ref()
+            .and_then(|(url, _)| crate::identity::destination_of(url))
+    {
+        destinations.push(destination);
+    }
     Ok(Derived {
         destinations,
         warnings,
@@ -261,6 +287,42 @@ pub fn egress_options(
     }
 }
 
+/// The harness with the workspace's trace default (ADR-0145 D4, `[harness] otel` and
+/// `otel_endpoint` of `ahornblatt.toml`): a harness without an `observability` section gets
+/// `otel` when the workspace switches it on; one that turns `otel` on without an endpoint gets the
+/// workspace's endpoint. A harness with its own `observability` is otherwise taken as it is.
+pub fn with_workspace_traces(
+    harness: &Harness,
+    config: &ahornblatt_agent_tree::HarnessConfig,
+) -> Harness {
+    let mut effective = harness.clone();
+    match &mut effective.observability {
+        None if config.otel => {
+            effective.observability = Some(ahornblatt_spec::Observability {
+                otel: true,
+                otel_endpoint: config.otel_endpoint.clone(),
+                ..Default::default()
+            });
+        }
+        Some(own) if own.otel && own.otel_endpoint.is_none() => {
+            own.otel_endpoint = config.otel_endpoint.clone();
+        }
+        _ => {}
+    }
+    effective
+}
+
+/// [`with_workspace_traces`] for a harness file: the config is the nearest `ahornblatt.toml`'s.
+pub fn for_harness_file(
+    harness: &Harness,
+    harness_file: &std::path::Path,
+) -> Result<Harness, String> {
+    Ok(with_workspace_traces(
+        harness,
+        &ahornblatt_agent_tree::harness_config(harness_file)?,
+    ))
+}
+
 /// The traces of a harness (`observability`): the endpoint (default
 /// [`ahornblatt_spec::DEFAULT_OTEL_ENDPOINT`]) and whether contents are recorded; `None` when off.
 pub fn otel_of(harness: &Harness) -> Option<crate::OtelSettings> {
@@ -297,6 +359,54 @@ pub fn render_harness(
     facts: &ClusterFacts,
     openbao: &OpenBaoSettings,
 ) -> Result<Rendered, String> {
+    if harness.is_worker() {
+        return Err(format!(
+            "'{}' is a worker harness: its objects come from `render_worker_harness`, which needs the envelopes",
+            harness.name
+        ));
+    }
+    render_with(harness, identity, image, facts, openbao, None)
+}
+
+/// The objects of a worker harness (ADR-0142 stage 3): `ahornblatt worker serve` of the CLI
+/// `image` on `members` – the harness's own envelope, or for a pool the envelopes of the harnesses
+/// it names, in the order of `pool.envelopes`. Everything else is as for [`render_harness`]
+/// (identity, facts, settings, the notes). The credentials the envelopes ask for must be variables
+/// of the agent's configuration; a missing one is a note. Pure.
+pub fn render_worker_harness(
+    harness: &Harness,
+    members: &[WorkerMember],
+    identity: &ClusterIdentity,
+    image: &str,
+    facts: &ClusterFacts,
+    openbao: &OpenBaoSettings,
+) -> Result<Rendered, String> {
+    if !harness.is_worker() {
+        return Err(format!("'{}' is not a worker harness", harness.name));
+    }
+    let namespace = facts
+        .namespace
+        .clone()
+        .unwrap_or_else(|| identity.namespace.clone());
+    let worker = worker_deploy(&namespace, members)?;
+    render_with(
+        harness,
+        identity,
+        image,
+        facts,
+        openbao,
+        Some((worker, members)),
+    )
+}
+
+fn render_with(
+    harness: &Harness,
+    identity: &ClusterIdentity,
+    image: &str,
+    facts: &ClusterFacts,
+    openbao: &OpenBaoSettings,
+    worker: Option<(WorkerDeploy, &[WorkerMember])>,
+) -> Result<Rendered, String> {
     let agent = identity.name.as_str();
     let port = harness.port.unwrap_or(DEFAULT_PORT);
     if port == 0 {
@@ -321,6 +431,13 @@ pub fn render_harness(
     quantity("resources.cpu", &cpu)?;
     quantity("resources.memory", &memory)?;
     quantity("data_size", &harness.data_size)?;
+    let wanted_identity = match (harness.identity, &facts.identity) {
+        (false, _) => None,
+        (true, Some(identity)) => Some(identity.clone()),
+        (true, None) => {
+            return Err("identity: the harness needs the identity service, which is not installed: run `ahornblatt-k8-ops identity install` first".to_owned());
+        }
+    };
     let ingress = harness.ingress.as_ref();
     if let Some(ingress) = ingress
         && !ahornblatt_spec::is_host_name(&ingress.host)
@@ -370,6 +487,14 @@ pub fn render_harness(
     )
     .map_err(|error| format!("env: {error}"))?;
     notes.extend(warnings);
+    if let Some((_, members)) = &worker {
+        notes.extend(credential_notes(
+            agent,
+            members,
+            &variables_of(&mapping.config),
+            &harness.env,
+        ));
+    }
     if facts.callers.is_some() {
         notes.push(
             "ahornblatt-callers exists in the cluster and is not rendered: `agent allow` owns it"
@@ -392,15 +517,17 @@ pub fn render_harness(
             ingress_class: ingress.and_then(|i| i.class.clone()),
             otel,
             events: events_of(harness),
+            checkpoints: facts.checkpoints,
         },
         env,
         config: mapping.config,
         tree: None,
-        identity: None,
+        identity: wanted_identity,
         callers: facts.callers.clone(),
         users: facts.users.clone(),
         pull_secret: None,
         egress_policy: None,
+        worker: worker.map(|(worker, _)| worker),
     });
     Ok(Rendered {
         objects,
@@ -408,6 +535,157 @@ pub fn render_harness(
         prepared,
         notes,
     })
+}
+
+/// One note per credential an envelope asks for that is neither a variable of the agent's
+/// configuration (`mapped`) nor set in the harness's `env`: a task naming it would find nothing.
+pub fn credential_notes(
+    agent: &str,
+    members: &[WorkerMember],
+    mapped: &std::collections::BTreeMap<String, String>,
+    env: &std::collections::BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    for member in members {
+        for name in &member.envelope.credentials {
+            if !mapped.contains_key(name) && !env.contains_key(name) {
+                notes.push(format!(
+                    "credential {name} of the envelope '{}' is not a variable of the agent's configuration: store it with `ahornblatt-k8-ops secret set {agent} <key> --variable {name}` (or give it in `env`); a task naming it would find nothing",
+                    member.name
+                ));
+            }
+        }
+    }
+    notes
+}
+
+/// The envelopes of a worker harness whose egress is derived, the links of the harness file that
+/// resolve `harness:<name>` entries of `agent_tools`, and the policy settings.
+pub struct WorkerEgressSource<'a> {
+    pub members: &'a [WorkerMember<'a>],
+    pub links: Option<&'a ahornblatt_agent_tree::HarnessLinks>,
+    pub options: crate::egress::EgressOptions,
+}
+
+/// The egress policy of a worker harness (ADR-0142 stage 3): what the envelopes of `members` reach
+/// – the model providers, `network.allowed_hosts`, URL entries of `agent_tools` (`harness:<name>`
+/// resolved with `links`), package sources – planned like [`gather_egress`]. `None` when the
+/// harness has no `egress`.
+pub async fn gather_worker_egress(
+    cluster: &Cluster,
+    resolver: &crate::egress::Resolver,
+    harness: &Harness,
+    source: WorkerEgressSource<'_>,
+    identity: &ClusterIdentity,
+    facts: &ClusterFacts,
+    openbao: &OpenBaoSettings,
+) -> Result<Option<crate::egress::Plan>, String> {
+    if !harness.egress {
+        return Ok(None);
+    }
+    let options = source.options.clone();
+    let (destinations, warnings, namespace) =
+        worker_destinations(harness, source, identity, facts, openbao)?;
+    let mut plan = crate::egress::plan(
+        cluster,
+        resolver,
+        identity.name.as_str(),
+        &namespace,
+        &destinations,
+        &options,
+    )
+    .await;
+    plan.warnings.splice(0..0, warnings);
+    Ok(Some(plan))
+}
+
+/// The targets the egress policy of a worker harness would open (read only, no cluster access;
+/// the studio's *Network* group): the same derivation as [`gather_worker_egress`], whether or
+/// not `egress` is on.
+pub fn worker_egress_view(
+    harness: &Harness,
+    source: WorkerEgressSource<'_>,
+    identity: &ClusterIdentity,
+    facts: &ClusterFacts,
+    openbao: &OpenBaoSettings,
+) -> Result<EgressView, String> {
+    let options = source.options.clone();
+    let (destinations, warnings, namespace) =
+        worker_destinations(harness, source, identity, facts, openbao)?;
+    Ok(EgressView {
+        targets: crate::egress::describe(&destinations, &namespace, &options),
+        warnings,
+    })
+}
+
+/// The destinations of the envelopes, the warnings of the derivation and the namespace.
+fn worker_destinations(
+    harness: &Harness,
+    source: WorkerEgressSource<'_>,
+    identity: &ClusterIdentity,
+    facts: &ClusterFacts,
+    openbao: &OpenBaoSettings,
+) -> Result<(Vec<ahornblatt_egress::Destination>, Vec<String>, String), String> {
+    let WorkerEgressSource { members, links, .. } = source;
+    let agent = identity.name.as_str();
+    let current = match &facts.config {
+        Some(config) => config.clone(),
+        None => default_config(openbao, agent),
+    };
+    let mapping = token_mapping(openbao, agent, &current);
+    let env_lines: Vec<String> = harness
+        .env
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    let mapped = variables_of(&mapping.config);
+    let (env, _) =
+        parse_env(&env_lines, &mapped, false, false).map_err(|error| format!("env: {error}"))?;
+    let pairs: Vec<(&str, &ahornblatt_spec::WorkerEnvelope)> = members
+        .iter()
+        .map(|member| (member.name, member.envelope))
+        .collect();
+    let (mut destinations, warnings) = crate::egress::derive_worker(
+        &pairs,
+        links,
+        &mapping.config,
+        otel_of(harness).as_ref().map(|otel| otel.endpoint.as_str()),
+        &env,
+        &mapped,
+    )
+    .map_err(|error| format!("egress: {error}"))?;
+    if harness.identity
+        && let Some(destination) = facts
+            .identity
+            .as_ref()
+            .and_then(|(url, _)| crate::identity::destination_of(url))
+    {
+        destinations.push(destination);
+    }
+    let namespace = facts
+        .namespace
+        .clone()
+        .unwrap_or_else(|| identity.namespace.clone());
+    Ok((destinations, warnings, namespace))
+}
+
+/// Fails with a clear message when the sandbox class of `deploy` (`sandbox.runtime_class`) is not
+/// a RuntimeClass of the cluster: a pod naming it would stay `Pending`/fail to start. Nothing to
+/// check without a class.
+pub async fn check_runtime_class(cluster: &Cluster, deploy: &WorkerDeploy) -> Result<(), String> {
+    let Some(class) = &deploy.runtime_class else {
+        return Ok(());
+    };
+    match cluster
+        .get(&ahornblatt_k8s::kinds::RUNTIME_CLASS, None, class)
+        .await
+    {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(format!(
+            "the sandbox class '{class}' (sandbox.runtime_class) is not a RuntimeClass of this cluster: install the runtime (for example gVisor's `runsc`) on the nodes and create `RuntimeClass {class}`, or remove `sandbox` from the envelope"
+        )),
+        Err(error) => Err(format!("cannot check the RuntimeClass '{class}': {error}")),
+    }
 }
 
 #[cfg(test)]
@@ -539,6 +817,52 @@ mod tests {
         Harness::parse(&file.to_string()).unwrap()
     }
 
+    fn workspace(otel: bool, endpoint: Option<&str>) -> ahornblatt_agent_tree::HarnessConfig {
+        ahornblatt_agent_tree::HarnessConfig {
+            otel,
+            otel_endpoint: endpoint.map(str::to_owned),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_workspace_switches_traces_on_for_a_harness_without_observability() {
+        let config = workspace(true, Some("http://collector.obs.svc:4318"));
+        let effective = with_workspace_traces(&harness(json!({})), &config);
+        let otel = otel_of(&effective).unwrap();
+        assert_eq!(otel.endpoint, "http://collector.obs.svc:4318");
+        assert!(!otel.content, "the content is never a workspace default");
+        assert!(
+            otel_of(&with_workspace_traces(
+                &harness(json!({})),
+                &workspace(false, None)
+            ))
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn a_harness_with_its_own_observability_is_taken_as_it_is_but_gets_the_endpoint() {
+        let config = workspace(true, Some("http://collector.obs.svc:4318"));
+        let off = harness(json!({"observability": {"otel": false}}));
+        assert!(otel_of(&with_workspace_traces(&off, &config)).is_none());
+        let own =
+            harness(json!({"observability": {"otel": true, "otel_endpoint": "http://own:4318"}}));
+        assert_eq!(
+            otel_of(&with_workspace_traces(&own, &config))
+                .unwrap()
+                .endpoint,
+            "http://own:4318"
+        );
+        let bare = harness(json!({"observability": {"otel": true}}));
+        assert_eq!(
+            otel_of(&with_workspace_traces(&bare, &config))
+                .unwrap()
+                .endpoint,
+            "http://collector.obs.svc:4318"
+        );
+    }
+
     #[test]
     fn an_agent_is_prepared_only_with_namespace_configuration_and_the_token_mapping() {
         let settings = OpenBaoSettings::default();
@@ -554,6 +878,101 @@ mod tests {
         assert!(prepared(&facts(true, Some(plain.clone()))).is_err());
         let mapped = default_config(&settings, "bot");
         assert_eq!(prepared(&facts(true, Some(mapped))), Ok(()));
+    }
+
+    const IDENTITY_URL: &str = "https://ahornblatt-identity.identity.svc:8443";
+    const IDENTITY_ID: &str = "spiffe://agentswork.de/ns/identity/sa/ahornblatt-identity";
+
+    fn with_identity() -> ClusterFacts {
+        ClusterFacts {
+            identity: Some((IDENTITY_URL.into(), IDENTITY_ID.into())),
+            ..ClusterFacts::default()
+        }
+    }
+
+    #[test]
+    fn identity_sets_the_identity_service_in_the_pod_and_needs_the_service() {
+        let harness = harness(json!({"identity": true}));
+        let rendered = render_default(
+            &harness,
+            IMAGE,
+            &with_identity(),
+            &OpenBaoSettings::default(),
+        )
+        .unwrap();
+        let env = deployment_env(&rendered);
+        assert!(env.contains(&("AHORNBLATT_IDENTITY_URL".into(), IDENTITY_URL.into())));
+        assert!(env.contains(&("AHORNBLATT_IDENTITY_SPIFFE_ID".into(), IDENTITY_ID.into())));
+
+        let error = render_default(
+            &harness,
+            IMAGE,
+            &ClusterFacts::default(),
+            &OpenBaoSettings::default(),
+        )
+        .unwrap_err();
+        assert!(error.contains("identity install"), "{error}");
+
+        // Off: the service is not told, even when it is installed.
+        let off = render_default(
+            &super::tests::harness(json!({})),
+            IMAGE,
+            &with_identity(),
+            &OpenBaoSettings::default(),
+        )
+        .unwrap();
+        assert!(
+            !deployment_env(&off)
+                .iter()
+                .any(|(name, _)| name == "AHORNBLATT_IDENTITY_URL")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_identity_service_is_an_egress_destination_of_a_harness_with_identity() {
+        let dir = ahornblatt_test::TestDir::new("egress-identity");
+        let spec = dir.join("bot.json");
+        std::fs::write(
+            &spec,
+            json!({"spec_version": 1, "name": "bot",
+                "model": {"provider": "ollama", "id": "m"},
+                "strategy": {"kind": "single_run"}})
+            .to_string(),
+        )
+        .unwrap();
+        let rules_of = |harness: Harness| {
+            let dir = &dir;
+            let spec = &spec;
+            async move {
+                let identity = harness.cluster_identity(None).unwrap();
+                let plan = gather_egress(
+                    &FakeCluster::new().cluster(),
+                    &crate::egress::Resolver::default(),
+                    &harness,
+                    EgressSource {
+                        spec_file: spec,
+                        links: None,
+                        options: crate::egress::EgressOptions::default(),
+                    },
+                    &identity,
+                    &with_identity(),
+                    &OpenBaoSettings::default(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+                let _ = dir;
+                plan.policy["spec"]["egress"].to_string()
+            }
+        };
+        let env = json!({"OLLAMA_HOST": "http://10.1.2.3:11434"});
+        let with = rules_of(harness(
+            json!({"egress": true, "identity": true, "env": env}),
+        ))
+        .await;
+        let without = rules_of(harness(json!({"egress": true, "env": env}))).await;
+        assert!(with.contains("identity"), "{with}");
+        assert!(!without.contains("\"identity\""), "{without}");
     }
 
     #[tokio::test]

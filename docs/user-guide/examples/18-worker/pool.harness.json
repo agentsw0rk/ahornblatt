@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "pool",
+  "mode": "worker",
+  "image": "registry.example.com/team/ahornblatt:1.0",
+  "replicas": 2,
+  "pool": { "envelopes": ["research", "digest"] }
+}

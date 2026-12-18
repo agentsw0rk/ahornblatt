@@ -35,6 +35,24 @@ _Avoid_: agent bundle, runtime kit
 The view of a provisioned agent for one run and one user: the user's own tools and memory facts.
 _Avoid_: session, user context
 
+**Trial**:
+One try of an agent from the studio: an input, a place and optionally the signed-in person; it yields the agent's events and one result (answer or error with code, missing variable, cost, duration, request id). A trial in the studio is an agent run; a trial in the cluster calls the deployed agent (ADR-0146).
+_Avoid_: test run, test call (for the concept; they remain the names of the tool and the route)
+
+**Place**:
+Where a trial runs: in the studio, or deployed in the cluster.
+_Avoid_: target, mode
+
+**Assistant agent**:
+The studio's assistant as an ahornblatt agent of its own, deployed from the assistant workspace; the
+studio speaks to it over A2A and it calls the studio's tools over MCP; stateless between turns (ADR-0147).
+_Avoid_: built-in assistant (the in-process assistant it replaced; removed in stage 3)
+
+**Assistant workspace**:
+The workspace `ahornblatt-assistant` with the assistant agent's spec and harness; created by the
+studio from its template on first start, then the owner's (ADR-0147).
+_Avoid_: assistant template (that is what the studio ships)
+
 ## Tools
 
 **Tool namespace**:

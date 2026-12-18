@@ -10,12 +10,15 @@ pub use ahornblatt_agents::approval::ToolApprover;
 use ahornblatt_agents::checkpoints::CheckpointStore;
 use ahornblatt_agents::code::{CodeModule, code_condition, code_node, code_transform};
 use ahornblatt_agents::decision::Decider;
-use ahornblatt_agents::events::{Feature, Interceptor};
+use ahornblatt_agents::events::{DefinitionInfo, Feature, Interceptor};
 use ahornblatt_agents::flows::ParentRun;
 use ahornblatt_agents::for_each::{Body as ForEachRunBody, ForEach, OnError, run_for_each};
 use ahornblatt_agents::memory::{ChatHistoryStore, FactMemory};
 use ahornblatt_agents::nodes;
 use ahornblatt_agents::parallel::{Branch, Merge, progress_key, run_parallel_resumable};
+use ahornblatt_agents::result_contract::{
+    RESULT_STATUS_KEY, RUN_INPUT_VALUE_KEY, continuation_input,
+};
 use ahornblatt_agents::run_lifecycle::{AgentRun, RunError};
 use ahornblatt_agents::scopes::SubgraphScope;
 use ahornblatt_agents::structured::{StructureError, normalize};
@@ -55,6 +58,9 @@ pub enum InterpreterError {
     /// built-in tools) was not provided via `with_tools`.
     #[error("tool '{tool}' was not provided (MCP server, knowledge, sub-agent or built-in tool)")]
     MissingExternalTool { tool: String },
+    /// The caller picked a model that `model.allowed` does not list (ADR-0147 Q26).
+    #[error("model '{model}' is not allowed for this agent (allowed: {})", .allowed.join(", "))]
+    ModelNotAllowed { model: String, allowed: Vec<String> },
     /// The spec allows self-created tools, but a factory is missing (ADR-0075).
     #[error("`self_tools` needs a tool factory (`Interpreter::with_tool_factory`)")]
     MissingToolFactory,
@@ -98,6 +104,19 @@ pub enum InterpreterError {
     /// A checkpoint run with a conversation; the two together are not supported (ADR-0077).
     #[error("checkpoint runs cannot be combined with a conversation")]
     CheckpointConversation,
+    /// The run paused at tool calls that need an approval and waits in its checkpoint
+    /// (ADR-0149); continue it with [`InterpretedAgent::approve_with`].
+    #[error("{0}")]
+    ApprovalPending(ahornblatt_agents::approval::ApprovalPending),
+    /// The decision does not fit the run (ADR-0149).
+    #[error("{0}")]
+    Approval(String),
+    /// A run that did not end `blocked` cannot be continued with a decision (ADR-0143 D8).
+    #[error("run '{run_id}' did not end blocked, so it cannot be continued with a decision")]
+    NotBlocked { run_id: String },
+    /// The agent has no result contract, or its input cannot carry a decision (ADR-0143 D8).
+    #[error("{0}")]
+    Continuation(String),
     /// The output of the graph is not text.
     #[error("output is not text: {0}")]
     Output(#[source] serde_json::Error),
@@ -106,7 +125,10 @@ pub enum InterpreterError {
 impl From<RunError> for InterpreterError {
     fn from(error: RunError) -> Self {
         match error {
-            RunError::Graph(error) => Self::Engine(error),
+            RunError::Graph(error) => match ahornblatt_agents::approval::find_pending(&error) {
+                Some(pending) => Self::ApprovalPending(pending.clone()),
+                None => Self::Engine(error),
+            },
             RunError::Output(error) => Self::Output(error),
             RunError::ChatHistory(error) => Self::ChatHistory(error),
         }
@@ -268,14 +290,26 @@ impl Interpreter {
         approval_tools.extend(spec.approval_tools());
 
         let mut prompt = Prompt::builder(spec.name.clone());
-        if let Some(system) = &spec.system_prompt {
-            prompt = prompt.system(system.clone());
+        match (&spec.definition, &spec.system_prompt) {
+            // The rules and the definition come first; the spec's own system prompt follows as
+            // additional instructions (ADR-0143 D5).
+            (Some(definition), system) => {
+                let mut text = ahornblatt_spec::render_system(definition, spec.limits.as_ref());
+                if let Some(system) = system {
+                    text.push_str("\n\n# Additional instructions\n");
+                    text.push_str(system);
+                }
+                prompt = prompt.system(text);
+            }
+            (None, Some(system)) => prompt = prompt.system(system.clone()),
+            (None, None) => {}
         }
 
         Ok(InterpretedAgent {
             graph: Arc::new(graph),
             executor: Arc::clone(&self.executor),
             model: llmodel(&spec.model),
+            choosable: spec.model.allowed.is_some().then(|| spec.model.pickable()),
             // The tools may extend the system prompt, e.g. with the skill list (ADR-0103).
             prompt: match tools.prompt_addition() {
                 Some(addition) => prompt.build().extend_system(&addition),
@@ -307,6 +341,15 @@ impl Interpreter {
                 .types
                 .get(&spec.input)
                 .map(|schema| (spec.input.clone(), schema.clone())),
+            definition_prompt: spec.definition.as_ref().map(|definition| DefinitionPrompt {
+                max_steps: spec.limits.as_ref().and_then(|limits| limits.max_steps),
+                result_contract: definition.result.is_some(),
+                info: DefinitionInfo {
+                    id: definition.id.clone(),
+                    version: definition.version.clone(),
+                    sha256: definition.sha256(),
+                },
+            }),
         })
     }
 
@@ -512,6 +555,9 @@ pub struct InterpretedAgent {
     graph: Arc<Graph<AgentContext>>,
     executor: Arc<PromptExecutor>,
     model: LlModel,
+    /// `provider/id` of the models a caller may pick (`model.allowed` plus the own one), if the
+    /// spec has the list (ADR-0147 Q26).
+    choosable: Option<Vec<String>>,
     prompt: Prompt,
     tools: ToolRegistry,
     frame_sink: Option<FrameSink>,
@@ -538,6 +584,20 @@ pub struct InterpretedAgent {
     remember_compressed: bool,
     /// Name and schema of the input type, if it is a named type.
     input_type: Option<(String, Value)>,
+    /// Set for a spec with a `definition`: every run pins the task and shows the status
+    /// (ADR-0143 D5).
+    definition_prompt: Option<DefinitionPrompt>,
+}
+
+/// What a run of a spec with a `definition` needs besides the rendered system message.
+struct DefinitionPrompt {
+    /// The graph's step limit, shown in the running status.
+    max_steps: Option<usize>,
+    /// The spec has `definition.result`: the run keeps the criteria and the tool ledger that
+    /// `report_result` checks the result against (ADR-0143 D6).
+    result_contract: bool,
+    /// Reported as `definition` in `agent_starting` (ADR-0143 D9).
+    info: DefinitionInfo,
 }
 
 impl InterpretedAgent {
@@ -575,15 +635,16 @@ impl InterpretedAgent {
         parent: Option<Arc<ParentRun>>,
     ) -> Result<Value, InterpreterError> {
         let input = self.normalize_input(input)?;
+        let model = match &parent {
+            None => self.chosen_model()?,
+            Some(_) => self.model.clone(),
+        };
         let ctx = self.equip(
-            AgentContext::new(
-                Arc::clone(&self.executor),
-                self.model.clone(),
-                self.prompt.clone(),
-            ),
+            AgentContext::new(Arc::clone(&self.executor), model, self.prompt.clone()),
             extras.approver.clone(),
             extras.tools,
             Vec::new(),
+            false,
         );
         let ctx = match &parent {
             Some(parent) => ctx.adopt_run(parent),
@@ -607,10 +668,54 @@ impl InterpretedAgent {
             .await?)
     }
 
+    /// The model of a run: the one the caller named in the run context (`ahornblatt.io/model`,
+    /// from the A2A message metadata) when the spec lists it in `model.allowed`, else the spec's;
+    /// a model outside the list is an error (ADR-0147 Q26). Specs without the list ignore it.
+    fn chosen_model(&self) -> Result<LlModel, InterpreterError> {
+        let (Some(choosable), Some(context)) =
+            (&self.choosable, ahornblatt_tools::current_run_context())
+        else {
+            return Ok(self.model.clone());
+        };
+        let Some(choice) = context
+            .metadata
+            .get("ahornblatt.io/model")
+            .and_then(Value::as_str)
+        else {
+            return Ok(self.model.clone());
+        };
+        if choice == format!("{}/{}", self.model.provider, self.model.id) {
+            return Ok(self.model.clone());
+        }
+        match choosable
+            .iter()
+            .find(|entry| *entry == choice)
+            .and_then(|entry| entry.split_once('/'))
+        {
+            Some((provider, id)) => {
+                let mut model = LlModel::new(provider, id);
+                model.temperature = self.model.temperature;
+                Ok(model)
+            }
+            None => Err(InterpreterError::ModelNotAllowed {
+                model: choice.to_owned(),
+                allowed: choosable.clone(),
+            }),
+        }
+    }
+
     /// The run lifecycle of this agent for `input` with the automatic memory and the knowledge
     /// context of the spec (ADR-0116).
     fn lifecycle(&self, input: Value, memory: Option<Arc<dyn FactMemory>>) -> AgentRun {
-        let mut run = AgentRun::new(input);
+        let mut run = AgentRun::new(input.clone());
+        if let Some(definition) = &self.definition_prompt {
+            run = run
+                .with_definition_prompt(ahornblatt_spec::render_task(&input), definition.max_steps)
+                .with_definition_info(definition.info.clone());
+            if definition.result_contract {
+                run = run.with_result_contract(ahornblatt_spec::acceptance_criteria_count(&input));
+            }
+        }
         if let Some(memory) = memory {
             run = self.with_memory(run, memory);
         }
@@ -628,6 +733,14 @@ impl InterpretedAgent {
         } else {
             run
         }
+    }
+
+    /// Does the agent end with a checked `AgentResult` (`definition.result`)? Only such an agent
+    /// can be continued with [`InterpretedAgent::continue_with`] (ADR-0143 D8).
+    pub fn result_contract(&self) -> bool {
+        self.definition_prompt
+            .as_ref()
+            .is_some_and(|definition| definition.result_contract)
     }
 
     /// JSON schema of the input if it is a named type; `None` for text input (ADR-0093).
@@ -721,6 +834,7 @@ impl InterpretedAgent {
             extras.approver.clone(),
             extras.tools,
             Vec::new(),
+            true,
         );
         let mut ctx = with_handles(ctx, extras.frame_sink, extras.feature);
         // Attachments attach to the input that the first LLM node attaches (ADR-0081).
@@ -795,22 +909,57 @@ impl InterpretedAgent {
         run_id: &str,
         extras: RunExtras,
     ) -> Result<Value, InterpreterError> {
+        self.resume_inner(store, run_id, extras, None).await
+    }
+
+    /// Continues the run `run_id` that paused at tool calls that need an approval (ADR-0149):
+    /// `answer` becomes the decision on the pending call(s) in the checkpoint, and the run
+    /// resumes at its node. An approved call runs, a rejected one tells the model why. If a call
+    /// is still without a decision the run pauses again ([`InterpreterError::ApprovalPending`]).
+    pub async fn approve_with(
+        &self,
+        store: Arc<dyn CheckpointStore>,
+        run_id: &str,
+        answer: ahornblatt_agents::approval::ApprovalAnswer,
+        extras: RunExtras,
+    ) -> Result<Value, InterpreterError> {
+        self.resume_inner(store, run_id, extras, Some(answer)).await
+    }
+
+    /// Does the spec list tools that need an approval? Then a served run with checkpoints can
+    /// pause (ADR-0149).
+    pub fn has_approval_tools(&self) -> bool {
+        !self.approval_tools.is_empty()
+    }
+
+    async fn resume_inner(
+        &self,
+        store: Arc<dyn CheckpointStore>,
+        run_id: &str,
+        extras: RunExtras,
+        answer: Option<ahornblatt_agents::approval::ApprovalAnswer>,
+    ) -> Result<Value, InterpreterError> {
         if extras.conversation.is_some() {
             return Err(InterpreterError::CheckpointConversation);
         }
-        let state = store
+        let mut state = store
             .load(run_id)
             .await
             .map_err(InterpreterError::Checkpoint)?
             .ok_or_else(|| InterpreterError::NoCheckpoint {
                 run_id: run_id.to_owned(),
             })?;
+        if let Some(answer) = &answer {
+            ahornblatt_agents::approval::apply_answer(&mut state.context.storage, run_id, answer)
+                .map_err(InterpreterError::Approval)?;
+        }
         let made = self.rebuild(&state.context.self_tools).await?;
         let ctx = self.equip(
             AgentContext::restore(Arc::clone(&self.executor), state.context),
             extras.approver.clone(),
             extras.tools,
             made,
+            true,
         );
         let mut ctx = with_handles(ctx, extras.frame_sink, extras.feature);
         let mut run = AgentRun::new(state.checkpoint.input.clone())
@@ -819,6 +968,15 @@ impl InterpretedAgent {
             .with_on_behalf_of(extras.on_behalf_of)
             .with_checkpoints(store, run_id)
             .resumed();
+        if let Some(definition) = &self.definition_prompt {
+            // The task is already in the history of the checkpoint; the status is rebuilt.
+            run = run
+                .with_definition_prompt(String::new(), definition.max_steps)
+                .with_definition_info(definition.info.clone());
+            if definition.result_contract {
+                run = run.with_result_contract(0);
+            }
+        }
         if let Some(memory) = extras.memory {
             run = self.with_memory(run, memory);
         }
@@ -827,6 +985,93 @@ impl InterpretedAgent {
         Ok(run
             .run(&mut ctx, move |ctx, observer| {
                 Box::pin(async move { graph.resume(ctx, checkpoint, observer).await })
+            })
+            .await?)
+    }
+
+    /// Continues the run `run_id` that ended `blocked` with a decision (ADR-0143 D8, F13.22):
+    /// the context of its last checkpoint in `store` (history with the pinned definition and
+    /// task and the blocked report, storage with the todo list, tool ledger and criteria,
+    /// consumption so far) is restored and the graph starts again from `start` with the decision
+    /// as the next user message. Limits count on; the run keeps checkpointing under `run_id`, so
+    /// it can be continued again. A run that did not end `blocked` is refused.
+    pub async fn continue_with(
+        &self,
+        store: Arc<dyn CheckpointStore>,
+        run_id: &str,
+        decision: &str,
+    ) -> Result<Value, InterpreterError> {
+        self.continue_with_extras(store, run_id, decision, RunExtras::default())
+            .await
+    }
+
+    /// Like [`InterpretedAgent::continue_with`] with handles for the continued run, as with
+    /// [`InterpretedAgent::resume_with`].
+    pub async fn continue_with_extras(
+        &self,
+        store: Arc<dyn CheckpointStore>,
+        run_id: &str,
+        decision: &str,
+        extras: RunExtras,
+    ) -> Result<Value, InterpreterError> {
+        if extras.conversation.is_some() {
+            return Err(InterpreterError::CheckpointConversation);
+        }
+        let contract = self
+            .definition_prompt
+            .as_ref()
+            .filter(|definition| definition.result_contract)
+            .ok_or_else(|| {
+                InterpreterError::Continuation(
+                    "only an agent with `definition.result` can be continued with a decision"
+                        .into(),
+                )
+            })?;
+        let state = store
+            .load(run_id)
+            .await
+            .map_err(InterpreterError::Checkpoint)?
+            .ok_or_else(|| InterpreterError::NoCheckpoint {
+                run_id: run_id.to_owned(),
+            })?;
+        let storage = &state.context.storage;
+        if storage.get(RESULT_STATUS_KEY).and_then(Value::as_str) != Some("blocked") {
+            return Err(InterpreterError::NotBlocked {
+                run_id: run_id.to_owned(),
+            });
+        }
+        let original = storage
+            .get(RUN_INPUT_VALUE_KEY)
+            .cloned()
+            .unwrap_or_default();
+        let input =
+            continuation_input(&original, decision).map_err(InterpreterError::Continuation)?;
+        let input = self.normalize_input(input)?;
+        let made = self.rebuild(&state.context.self_tools).await?;
+        let ctx = self.equip(
+            AgentContext::restore(Arc::clone(&self.executor), state.context),
+            extras.approver.clone(),
+            extras.tools,
+            made,
+            true,
+        );
+        let mut ctx = with_handles(ctx, extras.frame_sink, extras.feature);
+        let mut run = AgentRun::new(input.clone())
+            .with_caller(extras.caller)
+            .with_trace_parent(extras.trace_parent)
+            .with_on_behalf_of(extras.on_behalf_of)
+            .with_checkpoints(store, run_id)
+            .continued()
+            .with_definition_prompt(String::new(), contract.max_steps)
+            .with_definition_info(contract.info.clone())
+            .with_result_contract(0);
+        if let Some(memory) = extras.memory {
+            run = self.with_memory(run, memory);
+        }
+        let graph = Arc::clone(&self.graph);
+        Ok(run
+            .run(&mut ctx, move |ctx, observer| {
+                Box::pin(async move { graph.run_observed(ctx, input, observer).await })
             })
             .await?)
     }
@@ -853,6 +1098,7 @@ impl InterpretedAgent {
         approver: Option<ToolApprover>,
         tools: Vec<Arc<dyn DynTool>>,
         made: Vec<(Arc<dyn DynTool>, NewTool)>,
+        checkpointed: bool,
     ) -> AgentContext {
         let mut registry = self.tools.clone().extended(tools);
         let mut self_tools = None;
@@ -905,9 +1151,19 @@ impl InterpretedAgent {
             ctx.intercept(Arc::clone(interceptor));
         }
         if !self.approval_tools.is_empty() {
+            // Checkpoints and no approver: the run waits for a decision (ADR-0149).
+            let pause = (approver.is_none() && checkpointed).then(|| {
+                Arc::new(ahornblatt_agents::approval::ApprovalPause::new(
+                    self.approval_tools.clone(),
+                ))
+            });
+            if let Some(pause) = &pause {
+                ctx = ctx.with_approval_pause(Arc::clone(pause));
+            }
             ctx.intercept(Arc::new(ahornblatt_agents::approval::ApprovalGate {
                 tools: self.approval_tools.clone(),
                 approver,
+                pause,
             }));
         }
         ctx

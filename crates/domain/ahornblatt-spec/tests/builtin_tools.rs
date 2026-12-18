@@ -272,52 +272,34 @@ fn group_tool_names_must_not_collide_with_custom_tools() {
 }
 
 #[test]
-fn the_fetch_tool_needs_its_section_with_valid_hosts() {
-    let missing = atlassian_git_spec(json!({ "tools": ["fetch"] })).unwrap();
-    let good = atlassian_git_spec(json!({
-        "tools": ["fetch", "think"],
-        "fetch": { "allowed_hosts": ["example.com", "*.example.org", "127.0.0.1"], "allow_http": true }
-    }))
-    .unwrap();
-    let bad = atlassian_git_spec(json!({
-        "tools": ["fetch"],
-        "fetch": { "allowed_hosts": ["https://example.com/page", "*.", "ok.example.com"] }
-    }))
-    .unwrap();
-    let empty = atlassian_git_spec(json!({ "tools": ["fetch"], "fetch": { "allowed_hosts": [] } }))
-        .unwrap();
-
+fn the_removed_fetch_tool_and_section_name_the_package() {
+    let tool = atlassian_git_spec(json!({ "tools": ["fetch"] })).unwrap();
     assert_eq!(
-        error_kinds(&missing),
+        error_kinds(&tool),
         [(
-            "/builtin_tools/fetch".to_owned(),
-            ValidationErrorKind::MissingBuiltinSection {
-                group: "fetch".into()
+            "/builtin_tools/tools/0".to_owned(),
+            ValidationErrorKind::RemovedBuiltinTool {
+                name: "fetch".into()
             }
         )]
     );
-    assert_eq!(good.validate(), Ok(()));
-    assert_eq!(
-        error_kinds(&bad),
-        [
-            (
-                "/builtin_tools/fetch/allowed_hosts/0".to_owned(),
-                ValidationErrorKind::InvalidAllowedHost {
-                    host: "https://example.com/page".into()
-                }
-            ),
-            (
-                "/builtin_tools/fetch/allowed_hosts/1".to_owned(),
-                ValidationErrorKind::InvalidAllowedHost { host: "*.".into() }
-            ),
-        ]
+    let text = error_kinds(&tool)[0].1.to_string();
+    assert!(
+        text.contains("package `fetch`") && text.contains("agentsw0rk/ahornblatt-tool-packages"),
+        "{text}"
     );
-    assert_eq!(
-        error_kinds(&empty),
-        [(
-            "/builtin_tools/fetch/allowed_hosts".to_owned(),
-            ValidationErrorKind::EmptyAllowedHosts
-        )]
+
+    let section = atlassian_git_spec(json!({
+        "tools": ["think"],
+        "fetch": { "allowed_hosts": ["example.com"] }
+    }))
+    .unwrap_err();
+    let text = section.to_string();
+    assert!(
+        text.contains("/builtin_tools/fetch")
+            && text.contains("package `fetch`")
+            && text.contains("insecure_http"),
+        "{text}"
     );
 }
 

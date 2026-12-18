@@ -169,7 +169,7 @@ fn generate_dockerfile_writes_the_same_list_to_app_egress_json() {
         &spec,
         serde_json::json!({"spec_version": 1, "name": "agent",
             "model": {"provider": "openai", "id": "m"},
-            "builtin_tools": {"tools": ["fetch"], "fetch": {"allowed_hosts": ["api.example.com"]}},
+            "mcp_servers": {"docs": {"url": "https://api.example.com/mcp", "tools": ["search"]}},
             "strategy": {"kind": "single_run"}})
         .to_string(),
     )

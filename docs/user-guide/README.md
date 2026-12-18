@@ -28,6 +28,8 @@ automatically on every test run.
 | [14](14-acting-on-behalf-of-people.md) | Acting on behalf of people | Delegation with Entra ID and Txn-Tokens: concepts, prerequisites, setup step by step, the runtime flow as diagrams, the identity service, operations (policy, key rotation, uninstall), troubleshooting from the live check, Entra Local |
 | [15](15-the-tool-catalog.md) | The tool catalog | Package metadata and sandbox limits, the catalog of a registry (`ahornblatt-tools catalog list/search/show/add/remove/sync`) judged by your tool policy, a tool repository with CI from `ahornblatt-tools new` |
 | [16](16-ahornblatt-studio.md) | ahornblatt studio | Draw specs on a canvas: the palette from the node catalog, validation at the node, the layout file beside the spec, drawing together with a coding agent over MCP |
+| [18](18-worker-agents.md) | Worker agents | A service whose agent spec comes with every task: the envelope, `ahornblatt worker serve`, tasks over `/run` and A2A, refusals with pointers, limits, the audit line |
+| [17](17-agent-definitions.md) | Agent definitions | Describe who an agent is apart from its task: `definition`, the work order, the checked result (`completed`, `blocked`, `budget_exceeded`), continuing a blocked run, A2A `INPUT_REQUIRED` |
 
 ## Reference
 

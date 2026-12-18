@@ -1,0 +1,8 @@
+{
+  "models": ["ollama:*"],
+  "builtin_tools": ["think", "file"],
+  "limits": { "max_steps": 20, "max_tool_calls": 20, "max_duration_s": 120 },
+  "concurrency": 2,
+  "queue": 4,
+  "max_spec_bytes": 65536
+}

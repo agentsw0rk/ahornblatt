@@ -37,3 +37,5 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - TDD: one test case per cycle, test + implementation + docs in one commit.
 - `cargo test -p ahornblatt-tools-app`; before the commit `cargo fmt --all` and `cargo xtask check --affected`; before a push `cargo xtask check --full`.
 - Update this file when purpose, API, dependencies, or invariants change.
+
+ADR-0142 stage 4: `ahornblatt-tools release <dir> --path <folder> [--out]` (`ToolsCommand::Release`) builds like `pack` and writes `<out>/assets/<package>-<module>.wasm`, `tag-message.txt` (the `ahornblatt-module:` lines), `name` and `version`; `--workflow` prints `RELEASE_WORKFLOW`. Tests in `tests/commands.rs` (`release_*`; the build one is slow).

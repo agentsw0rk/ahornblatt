@@ -22,6 +22,8 @@ General rules:
 | `name` | ID | **required** | Name of the agent (also the crate name with `generate`, the tool name with MCP) | [1](01-getting-started.md) |
 | `model` | [Model](#model) | **required** | LLM of the agent | [2](02-models.md) |
 | `system_prompt` | text | – | System prompt; also serves as the description for A2A and MCP | [1](01-getting-started.md) |
+| `definition` | [Definition](#definition) | – | The reusable identity of the agent: role, goal, working principles, autonomy, result contract (ADR-0143; rendered into the prompt, see below) | [reference](#definition) |
+| `definition_file` | path | – | The definition from a separate file (`<id>.agent.json`); resolved into `definition` before validation; not together with `definition` | [reference](#definition) |
 | `types` | object `name → JSON Schema` | `{}` | Named types for inputs and outputs | [5](05-structured-data.md) |
 | `input` | text | `"string"` | Input type: `string` or a name from `types` | [5](05-structured-data.md) |
 | `output` | text | `"string"` | Output type: `string` or a name from `types` | [5](05-structured-data.md) |
@@ -31,6 +33,7 @@ General rules:
 | `tool_packages` | list of [tool packages](#tool_packages) | `[]` | Ready-built tools from OCI registries | [3](03-tools.md#tool-packages-from-a-registry-tool_packages) |
 | `skills` | list of [skill sources](#skills) | `[]` | Instruction folders the agent loads on demand (`load_skill`, `read_skill_file`) | [3](03-tools.md#skills-instructions-the-agent-loads-on-demand-skills) |
 | `self_tools` | [Self-made tools](#self_tools) | – | The agent may build tools during the run | [10](10-self-made-tools.md) |
+| `approval` | [Approval](#approval) | – | Tools that need a person's approval before every call | [17](17-agent-definitions.md#tools-that-need-an-approval-approval) |
 | `limits` | [Limits](#limits) | – | Limits per run: steps, tool calls, tokens, costs | [2](02-models.md) |
 | `builtin_tools` | [Built-in tools](#builtin_tools) | – | File tools and user input/output | [3](03-tools.md) |
 | `mcp_servers` | object `ID → MCP server` | `{}` | MCP servers whose tools the agent uses | [8](08-external-tools-and-agents.md) |
@@ -54,6 +57,7 @@ Applies to `model`, `subgraphs.*.model`, `knowledge.embedding_model` and
 | `id` | text | **required** | Model ID at the provider, e.g. `qwen3.5:9b` or `claude-haiku-5-5` |
 | `fallbacks` | list of `{ provider, id }` | empty | Fallback models, asked one after another when a request fails; not for embedding models ([chapter 2](02-models.md#fallback-models-fallbacks), ADR-0088) |
 
+| `allowed` | list of `provider/id` | unset | Models a caller may pick per A2A message with the metadata `ahornblatt.io/model`; the model itself is always allowed; main model only ([chapter 2](02-models.md#models-a-caller-may-pick-allowed), ADR-0147) |
 | `temperature` | number 0–2 | provider default | Sampling temperature ([chapter 2](02-models.md#temperature-and-thinking-temperature-think), ADR-0097); not for embedding models |
 | `think` | bool | unset | Reasoning of Ollama models, takes precedence over `OLLAMA_THINK`; only for `ollama`; not for embedding models |
 
@@ -83,7 +87,7 @@ In `tools[].network` and `self_tools.network` ([chapter 3](03-tools.md#network-a
 | `methods` | list of text | all | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` |
 | `headers` | object host → object name → value | – | Per allowed host; `${NAME}` and `${basic:USER:PASSWORD}` placeholders |
 | `insecure_http` | list of text | – | `host` or `host:port`, each covered by `allowed_hosts`; no `*.` |
-| `auth` | object host → `{ "spiffe": … }` | – | Workload identity per allowed host, the form and meaning of `builtin_tools.fetch.auth` (ADR-0141); excludes an `Authorization` header and `insecure_http` for the host; not allowed in `self_tools.network` |
+| `auth` | object host → `{ "spiffe": … }` | – | Workload identity per allowed host, the workload identity of the host (ADR-0141); excludes an `Authorization` header and `insecure_http` for the host; not allowed in `self_tools.network` |
 | `max_response_bytes` | number | `1048576` | 1 to 67108864 |
 | `request_timeout_ms` | number | `30000` | 1 to 300000 |
 
@@ -140,6 +144,134 @@ git sources are checked when they are fetched.
 | `save` | bool | `false` | Store built tools in the `tools_dir`; needs `tools_dir` |
 | `network` | [network grant](#network) | – | The one grant of all self-made tools and of the `tools_dir` tools |
 
+### `definition`
+
+The agent definition (ADR-0143) keeps the identity of an agent – who it is and how it works –
+apart from the work order of one run (the input) and from the execution configuration (model,
+tools, limits). It is optional; a spec without it behaves exactly as before.
+
+**What the runtime does with it (ADR-0143, stage 2):** the model prompt of a spec with a
+definition has four sections.
+
+1. **Framework rules** and the effective limits (`limits`), fixed text. Only with `result`, they
+   also describe the result contract (`AgentResult`, status `blocked`); see "The result" below.
+2. **The definition**: id and version, role, goal, working context (`backstory`), working
+   principles and the autonomy lists. Both sections form the first system message; the spec's
+   `system_prompt` follows it under `# Additional instructions`, then the skill list.
+3. **The task**, rendered from the run input: the fields `goal`, `inputs`, `acceptance_criteria`
+   (numbered), `constraints` and `deliverable` under fixed headings, every other field as
+   `<field>: <value>` in alphabetical order; a text input appears as it is. It is a second system
+   message, pinned when the run starts, so history compression keeps it, a checkpoint resume has
+   it, and a stored conversation does not save it (it is rendered again from the new input).
+4. **The running status** (`# Running status`): steps, tool calls and tokens used and left, and
+   the open items of the todo list (`add_task` and friends). It is added to every request and never
+   stored, so it is right after a resume too.
+
+Empty fields and sections are left out. The interpreter and generated code render the same bytes.
+With a work order as input (a named type with a text field `goal`) a `strategy` starts with
+a `task` step (`get_field` of `goal`): the first user message is the goal, the whole work order is
+section 3. `backstory`, `working_principles` and `autonomy` are instructions only: no tool,
+permission or limit reads them.
+
+**The result (ADR-0143, stage 3).** With `result` and a `strategy`, the expansion adds the type
+`AgentResult` (the fields of the table below; `required_fields` become its required fields) and
+sends every answer that would end the run through the node `report` (`report_result`) before
+`finish`; the `output` of the spec, when it is the default `string`, becomes `AgentResult`. The node
+asks the model for the result and checks it: the required fields are there, `status` is one of
+`allowed_statuses`, a `completed` result lists every acceptance criterion of the work order by
+number in `criteria_met` and cites in `verification_calls` only IDs of tool calls of this run that
+ended without error (the runtime keeps this *tool ledger* in the agent storage, so it survives
+compression and resume), and a `blocked` result has an `escalation`. A result that fails goes back
+to the model with its problems, up to twice; after that the run ends with `agent_failed` and the
+list of problems (`result contract: /criteria_met: criterion 2 is not met; …`) – an invalid result
+is never passed on as valid. Every check is the event `result_checked { status, source, problems }`.
+With a hand-written `graph` instead of a `strategy` nothing is added: place a `report_result` node
+in front of `finish` yourself and declare `AgentResult` as the type (the exact schema of the
+contract) and `output`. Without `result` nothing changes.
+
+**In the events (ADR-0143, stage 4).** `agent_starting` of a run names the definition:
+`"definition": {"id": "developer", "version": "1.2.0", "sha256": "…"}`; the hash covers the whole
+section, so a changed definition under the same `version` is visible. Specs without `definition`
+have no such field. With OpenTelemetry tracing (`AHORNBLATT_OTEL`) the agent span carries
+`ahornblatt.definition.id`, `.version` and `.sha256`, and `ahornblatt.result.status` with the status of
+the result the run ended with.
+
+**A runtime stop (ADR-0143, stage 4).** A run with `result` that runs into a limit – `max_steps`,
+or the budget of tokens, cost or request size – does not end with a bare `agent_failed`: the
+runtime itself ends it with an `AgentResult` of the status `budget_exceeded`. The `summary` is
+`Stopped by the runtime: <reason>`; `progress` lists what the runtime counted (the tool calls
+that ended without error and the items of the todo list, done and open) and `open_issues` the
+open todo items; `changes`, `verification`, `verification_calls` and `criteria_met` stay empty, so
+nothing is claimed that the model did not record. No model call is made. The stop is the event
+`result_checked { status: "budget_exceeded", source: "runtime" }` followed by `agent_completed`
+with the result. The status is produced even when `allowed_statuses` leaves it out (validation
+warns about that). Any other error stays an `agent_failed`, and so does a limit stop without
+`result`. The limit of tool calls is no stop: further calls get an answer text.
+
+**Escalation and continuing (ADR-0143, stage 5).** A run that cannot go on ends with a
+`blocked` result and an `escalation` that says what blocks it and what the options are. The run is
+saved with the checkpoint of that moment (history with the pinned definition and task, the todo
+list, the tool ledger, the tokens used so far). `InterpretedAgent::continue_with(store, run_id,
+decision)` – or `continue_provisioned(…)` of a generated crate – restores it and starts the graph
+again with the decision as the next user message; limits count on, the checkpoints go on under the
+same run ID, so a run that blocks again can be continued again. The input of the continuation is
+the original input with the decision: a text input is replaced by the decision, in a work order the
+`goal` is replaced and every other field stays (the task pinned at the start is not changed). Only
+a run that really ended `blocked` can be continued; any other run is refused, and so is an input
+that is neither text nor a work order with a text `goal`. `ask_user` and approvals are no
+escalation channel.
+
+**A2A task states (ADR-0143, stage 5).** A served agent with `result` maps the status of its
+result to the task: `completed` is `TASK_STATE_COMPLETED`, `budget_exceeded` is
+`TASK_STATE_FAILED`, and `blocked` is `TASK_STATE_INPUT_REQUIRED` when the server keeps
+checkpoints (`spec serve --runs-dir <dir>` or `--runs-db <url>`; otherwise `blocked` is a
+completed task with the result). The `AgentResult` is the artifact (a data part) in every case.
+A `SendMessage` with the `taskId` of a waiting task and the decision as text continues it: the
+answer is the same task, with its history, in its next state. A task that is not waiting answers
+`-32602`, an unknown one `-32001`. A task with checkpoints has no conversation of its own.
+
+Write it inline, or – recommended – in a reusable file `<id>.agent.json` named by
+`definition_file` (relative to the spec). The file holds the object below without a wrapper;
+it is resolved like `tool_files`, so generated crates and workers receive the resolved document.
+Both `definition` and `definition_file` in one spec are refused. A complete example:
+[developer.json](examples/15-definition/developer.json) with
+[developer.agent.json](examples/15-definition/developer.agent.json); a run that blocks and is continued: [upgrader.json](examples/15-definition/upgrader.json); a budget stop: [upgrader-budget.json](examples/15-definition/upgrader-budget.json). The guide: [chapter 17](17-agent-definitions.md).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `schema_version` | number | `1` | Version of the definition format; only `1` |
+| `id` | ID | **required** | snake_case identifier of the definition, e.g. `developer` |
+| `version` | text | **required** | Version of the definition, e.g. `1.2.0`; not blank |
+| `role` | text | **required** | The role in one sentence; not blank |
+| `goal` | text | **required** | What the agent is for; not blank |
+| `backstory` | text | – | Working context; not blank when given |
+| `working_principles` | list of text | `[]` | One rule per entry; entries not blank |
+| `autonomy` | object | – | `independent_decisions`, `escalation_triggers`, `escalation_report`: lists of text (entries not blank); instructions only, they grant or restrict nothing |
+| `result` | object | – | `required_fields`: a subset of `status`, `summary`, `changes`, `verification`, `verification_calls`, `criteria_met`, `open_issues`, `escalation`, `progress`; `allowed_statuses`: a subset of `completed`, `blocked`, `budget_exceeded` that contains `completed` (default: all three) |
+
+Unknown fields are refused at every level (`/definition/autonomy/may_push: unknown field …`).
+Errors of a `definition_file` start with `/definition_file: <file>:` and the pointer inside the
+file (`/definition_file: developer.agent.json:/goal: missing required field`); checks of the
+content (blank text, unknown status) come at `/definition/…` of the spec.
+
+Validation (`InvalidDefinition`, `InvalidId`):
+
+| Location | Rule |
+|---|---|
+| `/definition/schema_version` | only `1` |
+| `/definition/id` | snake_case (`InvalidId`) |
+| `/definition/version`, `/role`, `/goal`, `/backstory` | not blank |
+| `/definition/working_principles/<i>`, `/definition/autonomy/<list>/<i>` | entry not blank |
+| `/definition/result/required_fields/<i>` | one of the known result fields |
+| `/definition/result/allowed_statuses/<i>` | `completed`, `blocked` or `budget_exceeded` |
+| `/definition/result/allowed_statuses` | must contain `completed` |
+| `/types/AgentResult` | the name is reserved for the result type of a definition (only the exact type of its `result` is allowed) |
+| `/output` | with `result`, the output must be `string` or `AgentResult` (a strategy sets it) |
+| `/types/<input>/properties/acceptance_criteria` | an input type with this field must declare an array of `string` |
+
+Leaving `budget_exceeded` out of `allowed_statuses` is only a warning (see below): a run that hits a
+limit will still end with that status.
+
 ### `limits`
 
 | Field | Type | Default | Meaning |
@@ -152,17 +284,26 @@ git sources are checked when they are fetched.
 
 CLI options take precedence per field. Impossible values → `InvalidLimit` at `/limits/<field>`.
 
+### `approval`
+
+Tools that need a person's approval before every call (ADR-0149, F09.24).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `tools` | list of text | `[]` | Tool names, MCP and package tools included, or patterns: an entry with `*` matches any run of characters (`jira_*`, `*_delete_*`; `*` alone is every tool) |
+
+The list joins the special cases (`self_tools.confirm`, `run_command` in shell mode with `approve_each_call`). A run with checkpoints and no interactive approver pauses at such a call and waits in its checkpoint (over A2A: `INPUT_REQUIRED`); with an approver it asks; with neither the call is rejected. An exact name that no tool of the spec has is `UnknownApprovalTool` at `/approval/tools/<i>`; a blank entry is `EmptyApprovalTool`. With an MCP server with `"*"` or a package without `tools` any exact name is accepted, as the names are only known at run time.
+
 ### `builtin_tools`
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `tools` | list | **required** | File tools `read_file`, `list_directory`, `write_file`, `edit_file`, `search_files`; user tools `say_to_user`, `ask_user`; `think`; `fetch`; key-value tools `store_value`, `retrieve_value`, `list_keys`; todo tools `add_task`, `complete_task`, `remove_task`, `list_tasks`; `run_command` (needs `command` and `root`) |
+| `tools` | list | **required** | File tools `read_file`, `list_directory`, `write_file`, `edit_file`, `search_files`; user tools `say_to_user`, `ask_user`; `think`; key-value tools `store_value`, `retrieve_value`, `list_keys`; todo tools `add_task`, `complete_task`, `remove_task`, `list_tasks`; `run_command` (needs `command` and `root`) |
 | `root` | path | – | Directory under which the file tools and the git directory work; required for file tools and the key-value tools (`kv.json`) |
-| `fetch` | `{ allowed_hosts, allow_http?, auth?, headers? }` | – | Hosts of the `fetch` tool: exact host/IP or `*.domain`; `allow_http` (default `false`) also allows `http://`; private, loopback and link-local addresses are refused unless the host is listed exactly (ADR-0098); `auth` maps hosts to a workload identity (`{ "<allowed host>": { "spiffe": … } }`, the form of `auth.spiffe` below): such hosts are called over `https://` only, with mTLS or a JWT-SVID, other hosts without (ADR-0110; `AuthHostNotAllowed`); `headers` maps an `allowed_hosts` entry to header names and values with `${NAME}` placeholders resolved from the environment at start, added to requests to matching hosts only (not after a redirect to another host), replacing a header of the model, never shown to it (`HeadersHostNotAllowed`, `InvalidHeaderName`, `AuthorizationHeaderWithAuth`, ADR-0110 addendum) |
 | `command` | `{ allowed, shell?, i_understand_shell?, approve_each_call?, timeout_secs?, max_output_bytes?, env?, workload_api? }` | – | The `run_command` tool (ADR-0099): `allowed` programs (bare names or absolute paths; exactly `["*"]` in shell mode); `shell` (default `false`) runs `{ command }` with `sh -c` and needs `allowed: ["*"]` and `i_understand_shell: true`; `approve_each_call` (default `true`, shell mode only) asks before every call; `timeout_secs` 1–3600 (default 60); `max_output_bytes` 1–10485760 per stream (default 65536); `env` the variables the program gets (default `["PATH"]`, everything else is cleared); `workload_api` (default `false`) adds `SPIFFE_ENDPOINT_SOCKET` (and `SPIFFE_FETCH_TIMEOUT`) for the allowlisted programs, which then act as the agent; an error in shell mode (`WorkloadApiWithShell`, ADR-0110) |
 | `git` | `{ repo_url, directory?, push_policy?, use_token?, auth? }` | – | The one repository of the `git_*` tools: `repo_url` `https://` without user info, `directory` relative to `root` (or the spec directory), default `repo`; `push_policy` `new_branches` (default) or `any`; `use_token` (default `false`) authenticates with `GIT_TOKEN`; `auth` (`{ "<host of repo_url or a pattern>": { "spiffe": … } }`) uses mTLS or a JWT-SVID instead of the token for clone, fetch and push, excludes `use_token` (ADR-0110; `AuthHostNotRepository`, `GitTokenWithAuth`) |
 
-The built-in Jira and Confluence tools and the sections `jira` and `confluence` were removed (ADR-0141): use the package `atlassian` ([chapter 3](03-tools.md#jira-confluence-and-git)); the sections fail to parse and the tool names in `tools` give `RemovedBuiltinTool`. The tools `git_checkout`, `git_list_branches`, `git_create_branch`, `git_commit` and `git_push` (ADR-0104) each need the section of their group. A git tool that is not listed is not offered: listing only `git_checkout` and `git_list_branches` makes the repository read-only.
+The built-in Jira and Confluence tools and the sections `jira` and `confluence` were removed (ADR-0141): use the package `atlassian` ([chapter 3](03-tools.md#jira-confluence-and-git)); the sections fail to parse and the tool names in `tools` give `RemovedBuiltinTool`. The built-in `fetch` tool and the section `fetch` (`allowed_hosts`, `allow_http`, `headers`, `auth`) were removed the same way (stage 4): use the package `fetch` with a network grant ([chapter 3](03-tools.md#thinking-web-requests-notes-and-tasks)); the message names the package. The tools `git_checkout`, `git_list_branches`, `git_create_branch`, `git_commit` and `git_push` (ADR-0104) each need the section of their group. A git tool that is not listed is not offered: listing only `git_checkout` and `git_list_branches` makes the repository read-only.
 
 ### `mcp_servers.<id>`
 
@@ -172,13 +313,14 @@ Exactly one of `command` (local, stdio) and `url` (remote, Streamable HTTP or, w
 |---|---|---|---|
 | `command` | text | – | Program that starts the server, e.g. `npx` |
 | `args` | list of texts | `[]` | Arguments of the program |
-| `url` | text | – | Endpoint of a remote server |
+| `url` | text | – | Endpoint of a remote server; `${VAR}` is replaced from the environment |
 | `transport` | `"streamable_http"` or `"sse"` | `"streamable_http"` | Transport of the remote server; `sse` is the HTTP+SSE transport of protocol 2024-11-05 (ADR-0112); an error without `url` |
 | `headers` | object `name → text` | `{}` | Headers for `url`; `${VAR}` is replaced from the environment |
-| `tools` | list of tool names | **required** | Tools of the server that the agent uses; only these are offered |
+| `tools` | list of tool names, or `"*"` | `"*"` | Tools of the server that the agent uses; only these are offered. `"*"` (also when left out): all tools of the server, listed again on every run of a served agent ([chapter 8](08-external-tools-and-agents.md#all-tools-of-a-server-and-fresh-on-every-run-tools-), ADR-0147) |
 | `resources` | bool | `false` | Offer resources as tools `<server>_list_resources` and `<server>_read_resource` |
 | `auth` | `{ spiffe: … }` | – | Workload identity towards `url` instead of a secret in `headers`; see `auth.spiffe` below; an error for a `command` server and together with an `Authorization` header (ADR-0109) |
 | `workload_api` | bool | `false` | Passes `SPIFFE_ENDPOINT_SOCKET` (and `SPIFFE_FETCH_TIMEOUT` if set) to the child process; only with `command`, otherwise `WorkloadApiWithoutStdio`. The child gets the agent's identity (ADR-0110) |
+| `timeout` | duration text | `"10m"` | How long a call may wait without data before it is abandoned (ADR-0147): a whole number and a unit `s`, `m` or `h` (`"90s"`, `"30m"`), at most `"2h"`; for slow tools such as a person's approval or a build. `InvalidTimeout` otherwise. Applies to stdio, Streamable HTTP and SSE |
 
 ### `agent_tools.<id>`
 
@@ -191,6 +333,9 @@ Exactly one of `spec` (local) and `url` (remote, A2A). The key is the tool name.
 | `headers` | object `name → text` | `{}` | Headers for `url`; `${VAR}` from the environment |
 | `description` | text | with `url`: from the agent card | Description for the LLM; required with `spec` |
 | `auth` | `{ spiffe: … }` | – | Workload identity towards `url` instead of a secret in `headers`; see `auth.spiffe` below; an error for a local (`spec`) agent and together with an `Authorization` header (ADR-0109) |
+| `timeout` | duration text | `"10m"` | Like `mcp_servers.<id>.timeout`: how long a call to the remote agent may wait without data (ADR-0147); only meaningful with `url` |
+| `worker_spec` | path | – | With `url: "harness:<worker>"` (or a worker's address): a spec file of this tree that every call sends to the worker as the task; the tool takes the task's input as `request`. Needs a `description`; checked against the worker's envelope by `spec validate` and `harness generate` (ADR-0142 stage 5, [chapter 18](18-worker-agents.md#calling-a-worker-from-an-agent)) |
+| `envelope` | text | – | With `worker_spec` at a pool: the pool member whose envelope applies and that runs the task |
 
 ### `auth.spiffe` (in `agent_tools.<id>` and `mcp_servers.<id>`)
 
@@ -320,6 +465,7 @@ marker are optional; unknown parameters are an error.
 | `llm_reason` | `value` (required: `string`, `tool_result` or `tool_results`), `prompt` | `value` → `string` | think without tools |
 | `llm_verify` | `type` (required), `prompt` | `string` → `type` | check the answer; verdict with `correct`, `feedback`, `answer` |
 | `llm_moderate` | `type` (required), `provider` + `id` (only together), `temperature`, `think`, `fallbacks` | `string` → `type` | moderate text; verdict with `harmful`, `categories`, `text`, `message` |
+| `report_result` | `type` (required), `allowed_statuses` (required, list of text) | `string` → `type` | ask for the result of the run and check it against the result contract (`status`, acceptance criteria, tool ledger); a strategy adds it with `definition.result` |
 | `execute_tool` | – | `tool_call` → `tool_result` | execute a tool |
 | `llm_send_tool_result` | – | `tool_result` → `message` | send the result to the LLM |
 | `execute_multiple_tools` | `sequential` (bool, default `false`) | `tool_calls` → `tool_results` | execute several tools concurrently; with `sequential: true` one after another in call order |
@@ -381,6 +527,7 @@ and the result of the node.
 | `/strategy: …` | unknown template, invalid parameters, next to `graph`, or a reserved type name |
 | `` /tools/<i>: give exactly one of `code` and `code_file` `` | both given (without either: `/tools/<i>/code: missing required field`) |
 | `/tool_files/<i>: …`, `/tools/<i>/code_file: …` | file missing, not readable or not JSON |
+| `/definition_file: …` | the definition file is missing, not JSON, has a format error (`/definition_file: <file>:<pointer>: …`), or the spec also has an inline `definition` |
 | `` /graph/nodes/<i>/params: give exactly one of `code` and `code_file` ``, `…/params/code_file: …` | both given, or the file is missing; the same at `…/edges/<i>/when/params` and `…/edges/<i>/transform`, and in `/subgraphs/<name>/graph` (ADR-0102) |
 | `<spec>: <registry> …`, `<spec>: invalid tool package: …`, `<lockfile> is out of date: …` | errors of tool packages when a spec is loaded: registry unreachable or refusing, digest mismatch, not a ahornblatt package, unknown ABI version, a tool name that does not exist or clashes, a lockfile that disagrees (see [chapter 3](03-tools.md#tool-packages-from-a-registry-tool_packages)) |
 
@@ -425,9 +572,14 @@ and the result of the node.
 | `SpiffeMatch` | `` `auth.spiffe` needs exactly one of `id`, `ids` and `trust_domain` `` | `…/auth/spiffe` in mode `mtls` without or with more than one; in mode `jwt` more than one |
 | `SpiffeAudience` | `` `auth.spiffe` with mode `jwt` needs an `audience` `` | `…/auth/spiffe` |
 | `SpiffeAudienceWithMtls` | `` `audience` only applies to mode `jwt` `` | `…/auth/spiffe/audience` |
-| `AuthHostNotAllowed` | ``'<host>' is not in `allowed_hosts`: `auth` can only name an allowed host`` | a key of `builtin_tools.fetch.auth` that is not an entry of `allowed_hosts` (at `…/fetch/auth/<host>`) |
+| `AuthHostNotAllowed` | ``'<host>' is not in `allowed_hosts`: `auth` can only name an allowed host`` | a key of `auth` of a network grant that is not an entry of `allowed_hosts` (at `…/auth/<host>`) |
 | `AuthHostNotRepository` | ``'<host>' is not the host of `repo_url`: `auth` can only name the repository's host`` | a key of `builtin_tools.git.auth` that does not match the host of `repo_url` |
 | `GitTokenWithAuth` | `` `use_token` and `auth` exclude each other: the identity replaces `GIT_TOKEN` `` | `builtin_tools.git` with both |
+| `WorkerSpecNeedsWorkerUrl` | `` `worker_spec` needs `url: "harness:<worker>"` … and no `spec` `` | `worker_spec` on an entry without `url` or with a local `spec` (at `…/worker_spec`) |
+| `InvalidWorkerSpecPath` | `` `worker_spec` must be the path of a spec file `` | a blank `worker_spec` |
+| `EnvelopeWithoutWorkerSpec` | `` `envelope` names the envelope of a pool for a `worker_spec`; it needs `worker_spec` `` | `envelope` alone (at `…/envelope`) |
+| `InvalidEnvelopeName` | `invalid envelope name: …` | an `envelope` that is no harness name |
+| `InvalidTimeout` | `invalid \`timeout\`: '3h' is longer than the maximum of "2h"` | `timeout` of an `mcp_servers` or `agent_tools` entry that is no duration (`<number>s|m|h`), zero or over two hours (at `…/timeout`) |
 | `WorkloadApiWithoutStdio` | `` `workload_api` only applies to a local MCP server with `command` (stdio) `` | `mcp_servers.<id>.workload_api` on a server with `url` |
 | `WorkloadApiWithShell` | `` `workload_api` is refused in shell mode: … `` | `builtin_tools.command.workload_api` with `shell: true` |
 | `InvalidSpiffe` | `invalid SPIFFE value: …` | `…/auth/spiffe/id`, `…/ids/<i>`, `…/trust_domain` that is not a SPIFFE ID (`spiffe://<trust domain>/<path>`, path segments without `.`/`..`/empty) or a trust domain (`a-z 0-9 . - _`) |
@@ -437,12 +589,15 @@ and the result of the node.
 | `HarnessReferenceAuth` | `with a \`harness:\` reference \`auth.spiffe\` may only give the target's \`id\` (mTLS)…` | `jwt`, `ids`, `trust_domain` or `id_path` next to a `harness:` url (at `…/auth/spiffe`) |
 | `MissingAgentDescription` | `` local sub-agent needs a `description` `` | `agent_tools.<id>` with `spec` but without `description` |
 | `UnusedMemory` | `` memory without tools needs `auto_recall`, `auto_remember` or `remember_compressed` `` | `long_term_memory.tools: false` without automatic memory |
+| `InvalidDefinition` | `<reason>` | the rules of [`definition`](#definition) (blank text, unknown result field or status, missing `completed`, reserved type name `AgentResult`, `output` other than `string` or `AgentResult` with `result`, `acceptance_criteria` not an array of `string`) |
+| `UnknownApprovalTool` | `'<name>' is not a tool of this agent …` | an exact name in `approval.tools` that no tool has (`/approval/tools/<i>`) |
+| `EmptyApprovalTool` | `an entry of approval.tools must be …` | a blank entry in `approval.tools` |
 | `InvalidLimit` | `invalid limit: …` | `limits.max_steps`, `max_tokens` or `max_prompt_tokens` 0, or `max_cost` ≤ 0 |
 | `UnsupportedSchema` | `unsupported schema: …` | type schema outside the subset (object with fields of `string`, `integer`, `number`, `boolean`, `array` with `items`) |
 | `SaveWithoutToolsDir` | `` `save` needs a `tools_dir` to store the tools in `` | `self_tools.save` without `tools_dir` |
 | `SelfToolsNotConfigured` | `` `self_tools` in a subgraph needs `self_tools` at the top of the spec `` | a subgraph controls `self_tools`, but the spec does not allow it |
 | `MissingBuiltinRoot` | `` built-in file and key-value tools need `root` (directory relative to the spec) `` | file tools or key-value tools without `builtin_tools.root` |
-| `MissingBuiltinSection` | `` the tools of '<group>' need a `<group>` section in `builtin_tools` `` | a `git_*`, `fetch` or `run_command` tool without `builtin_tools.git`, `.fetch` or `.command` (at that path) |
+| `MissingBuiltinSection` | `` the tools of '<group>' need a `<group>` section in `builtin_tools` `` | a `git_*` or `run_command` tool without `builtin_tools.git` or `.command` (at that path) |
 | `EmptyAllowedCommands` | `allowed is empty: the command tool could not start any program` | `builtin_tools.command.allowed` is `[]` |
 | `WildcardWithoutShell` | `'*' is only allowed together with "shell": true` | `*` in `allowed` (`…/allowed/<i>`) without shell mode |
 | `InvalidAllowedProgram` | `'<program>' is not a program: …` | an entry that is empty, has spaces or is a relative path with a `/` |
@@ -450,9 +605,9 @@ and the result of the node.
 | `ShellNotAcknowledged` | `shell mode needs "i_understand_shell": true` | `shell: true` without the acknowledgement |
 | `CommandLimitOutOfRange` | `<field> is out of range` | `timeout_secs` or `max_output_bytes` is 0 or too large |
 | `InvalidUrl` | `invalid URL: …` | `base_url` or `repo_url` is not `https://`, has no host or contains user info (the message never repeats the URL) |
-| `HeadersHostNotAllowed` | `'<host>' is not in `allowed_hosts`: `headers` can only name an allowed host` | a key of `builtin_tools.fetch.headers` that is not an entry of `allowed_hosts` |
-| `InvalidHeaderName` | `'<name>' is not a valid HTTP header name` | a header name of `fetch.headers` (at `…/fetch/headers/<host>/<name>`) |
-| `AuthorizationHeaderWithAuth` | `'<host>' has `auth` (workload identity) and an `Authorization` header: they exclude each other` | `fetch.headers` sets `Authorization` for a host that overlaps a `fetch.auth` key |
+| `HeadersHostNotAllowed` | `'<host>' is not in `allowed_hosts`: `headers` can only name an allowed host` | a key of `headers` of a network grant that is not an entry of `allowed_hosts` |
+| `InvalidHeaderName` | `'<name>' is not a valid HTTP header name` | a header name of `headers` of a network grant (at `…/headers/<host>/<name>`) |
+| `AuthorizationHeaderWithAuth` | `'<host>' has `auth` (workload identity) and an `Authorization` header: they exclude each other` | `headers` of a grant sets `Authorization` for a host that has an `auth` entry |
 | `GrantWithoutHosts` | `allowed_hosts is empty: the tool could not call any host` | `network.allowed_hosts` is `[]` (`…/network/allowed_hosts`) |
 | `InvalidHttpMethod` | `'<m>' is not one of GET, POST, PUT, PATCH, DELETE, HEAD` | an entry of `network.methods` |
 | `ForbiddenGrantHeader` | `'<name>' is set by the HTTP client and cannot be configured` | `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `Proxy-*`, `TE`, `Trailer` or `Keep-Alive` in `network.headers` |
@@ -463,12 +618,11 @@ and the result of the node.
 | `InvalidInsecureHttpEntry` | `'<e>' is not host or host:port (no *.: plain http only for named hosts)` | `network.insecure_http/<j>` |
 | `NetworkLimitOutOfRange` | `<field> must be from 1 to <max>, not <n>` | `max_response_bytes` or `request_timeout_ms` |
 | (tool policy) | `'<host>' is not allowed by the tool policy: allowed_network_hosts lists …` | a grant outside the `[tool_packages]` network keys; at the pointer of the grant, found by `spec validate` and when loading, not by the single-spec check |
-| `EmptyAllowedHosts` | `allowed_hosts is empty: the fetch tool could not call any host` | `builtin_tools.fetch.allowed_hosts` is `[]` |
 | `InvalidAllowedHost` | `'<host>' is not a host: …` | an entry with scheme, path, port or a stray `*` (`…/allowed_hosts/<i>`) |
 | `DirectoryOutsideRoot` | ``the directory must be relative and inside the root, without `..` `` | `builtin_tools.git.directory` is absolute or contains `..` |
 | `NoKnowledgeSources` | `knowledge needs at least one source` | `knowledge.sources` and `knowledge.urls` are both empty |
 | `UnusedKnowledge` | `knowledge without the tool needs `inject: true`` | `knowledge.tool_enabled: false` without `inject` |
-| `InvalidUrl` | `invalid URL: <reason>` | a `knowledge.urls` entry that is not `https://` (or `http://` for localhost), has credentials or a fragment, or is listed twice (also used by `fetch` and git sources) |
+| `InvalidUrl` | `invalid URL: <reason>` | a `knowledge.urls` entry that is not `https://` (or `http://` for localhost), has credentials or a fragment, or is listed twice (also used by git sources) |
 | `InvalidLimit` | `invalid limit: <reason>` | also `knowledge.min_similarity` outside 0 to 1 |
 | `InvalidStore` | `invalid store: <reason>` | `knowledge.store` of kind `postgres` without `url_env` or with something that is not a variable name (the reason never repeats it), `url_env` on kind `file`, `knowledge.index` together with `postgres`; `long_term_memory` with none or both of `store` and `vector_store`, a `vector_store.url_env` that is not a variable name, `ttl_days` of 0, `min_similarity` outside 0 to 1 |
 | `MissingCode` | `the code is missing or empty` | a `code` node, an `on_code` condition or a `transform` without code (`…/params/code`, `…/transform/code`) |
@@ -491,4 +645,5 @@ Warnings point at specs that are valid but probably not what you want. They neve
 | Warning | Meaning and location |
 |---|---|
 | `shell mode gives the model a shell with the permissions of this process; …` | `builtin_tools.command.shell` is `true` (at `/builtin_tools/command/shell`) |
+| `` `budget_exceeded` is not listed, but the runtime still ends a run that hits a limit with this status `` | `definition.result.allowed_statuses` has `completed` but not `budget_exceeded` (at `/definition/result/allowed_statuses`) |
 | ``answers with several tool calls have no edge; add an `on_multiple_tool_calls` edge …`` | a node whose answer can carry tool calls (`llm_request`, `llm_send_tool_result`, `llm_continue`, `llm_request_streaming`, …) has an `on_tool_call` edge, which needs exactly one call, but no `on_multiple_tool_calls` edge; if the model sends two calls in one answer the run stops with `no matching edge`. At the node (`…/nodes/<i>`), in subgraphs too. The [strategies](04-flows.md) show the pattern. |

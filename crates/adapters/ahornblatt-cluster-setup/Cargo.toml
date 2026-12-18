@@ -64,3 +64,7 @@ required-features = ["testing"]
 tokio = { workspace = true, features = ["macros", "rt"] }
 ahornblatt-k8s = { workspace = true, features = ["testing"] }
 ahornblatt-test.workspace = true
+
+[[test]]
+name = "schedules"
+required-features = ["testing"]

@@ -5,21 +5,34 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::SpecError;
+use crate::{SpecError, WorkerEnvelope};
 
 /// Version of the harness format that this crate reads.
 pub const SUPPORTED_HARNESS_VERSION: u64 = 1;
 
 /// A harness: the boundary of one generated project around a root spec and its local sub-agents.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Harness {
     /// Version of the harness format.
     pub version: u64,
     /// DNS label naming the project, image, namespace and service.
     pub name: String,
-    /// The root spec, relative to the harness file.
+    /// The root spec, relative to the harness file. Empty for a worker harness (`mode: "worker"`):
+    /// its specs arrive with the tasks (ADR-0142).
+    #[serde(default)]
     pub spec: String,
+    /// `"worker"` makes this a worker harness (ADR-0142 D1): `worker` (an envelope) or `pool`
+    /// instead of `spec`. Absent: an agent with a root spec.
+    #[serde(default)]
+    pub mode: Option<HarnessMode>,
+    /// The envelope of a worker harness (`mode: "worker"`): what a task spec may use at most.
+    #[serde(default)]
+    pub worker: Option<WorkerEnvelope>,
+    /// A shared worker pool (`mode: "worker"`): the worker harnesses whose envelopes one
+    /// Deployment serves (ADR-0142 D4).
+    #[serde(default)]
+    pub pool: Option<WorkerPool>,
     /// What the agent is for, in one short sentence; shown on the agent's cards in the studio.
     #[serde(default)]
     pub description: Option<String>,
@@ -52,6 +65,11 @@ pub struct Harness {
     /// (`agent deploy --egress-strict`, ADR-0128 H16). A default that the flag does not undo.
     #[serde(default)]
     pub egress_strict: bool,
+    /// The agent uses the identity service (`agent deploy --identity`, ADR-0144 D7): its
+    /// `AHORNBLATT_IDENTITY_URL` and SPIFFE ID are set and, with `egress`, the policy reaches the
+    /// service. Off by default; deploying needs `identity install`.
+    #[serde(default)]
+    pub identity: bool,
     /// Traces and events of the deployed agent (`agent deploy --otel`, `--otel-endpoint`,
     /// `--otel-content`, `--events`; ADR-0128 H15). Everything is off without it.
     #[serde(default)]
@@ -63,6 +81,51 @@ pub struct Harness {
     /// The agent's namespace (`agent add --namespace`); the cluster name without it.
     #[serde(default)]
     pub namespace: Option<String>,
+    /// Runs of the deployed agent at times of their own (ADR-0148): `ahornblatt-k8-ops schedule
+    /// apply` makes the cluster match this list.
+    #[serde(default)]
+    pub schedules: Vec<HarnessSchedule>,
+}
+
+/// The values of `mode` in a harness file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HarnessMode {
+    /// A worker: the agent spec arrives with each task, inside an envelope (ADR-0142).
+    Worker,
+}
+
+/// `pool` of a worker harness (ADR-0142 D4): one Deployment of generic worker pods serves the
+/// envelopes of these worker harnesses; each task names its envelope.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerPool {
+    /// Names of worker harnesses (not pools themselves). Their `replicas` are ignored while the
+    /// pool serves them.
+    pub envelopes: Vec<String>,
+}
+
+/// One entry of `schedules` (ADR-0148): a CronJob that calls the agent with a fixed input. The
+/// file is versioned, so `input` holds no secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HarnessSchedule {
+    /// DNS label naming the CronJob and its identity; unique in the cluster's `schedules`
+    /// namespace.
+    pub name: String,
+    /// When to run: five cron fields or a macro such as `@daily`.
+    pub cron: String,
+    /// The IANA time zone of `cron`, e.g. `Europe/Berlin`; the cluster's own without it.
+    #[serde(default)]
+    pub time_zone: Option<String>,
+    /// The input of every run.
+    pub input: String,
+    /// The grant of a person (`grt_…`) the runs act for; without it they act for no person.
+    #[serde(default)]
+    pub grant: Option<String>,
+    /// No new runs start while this is on.
+    #[serde(default)]
+    pub suspend: bool,
 }
 
 /// `observability` of a harness (ADR-0128 H15): the same settings as `agent deploy`'s flags.
@@ -328,6 +391,7 @@ impl Harness {
                     .into(),
             });
         }
+        check_mode(&harness)?;
         for (pointer, value) in [
             ("/cluster_name", &harness.cluster_name),
             ("/namespace", &harness.namespace),
@@ -402,6 +466,7 @@ impl Harness {
                         .into(),
             });
         }
+        check_schedules(&harness.schedules)?;
         if let Some(image) = &harness.image {
             if let Some((scheme, rest)) = split_scheme(image) {
                 return Err(SpecError::Format {
@@ -414,6 +479,300 @@ impl Harness {
         }
         Ok(harness)
     }
+}
+
+fn mode_error(pointer: &str, message: impl Into<String>) -> SpecError {
+    SpecError::Format {
+        pointer: pointer.into(),
+        message: message.into(),
+    }
+}
+
+/// `mode`, `worker`, `pool` and `spec` belong together (ADR-0142 D1): a worker harness has an
+/// envelope or a pool and no root spec of its own.
+fn check_mode(harness: &Harness) -> Result<(), SpecError> {
+    let Some(HarnessMode::Worker) = harness.mode else {
+        for (pointer, present) in [
+            ("/worker", harness.worker.is_some()),
+            ("/pool", harness.pool.is_some()),
+        ] {
+            if present {
+                return Err(mode_error(
+                    pointer,
+                    "belongs to a worker harness: set `mode` to \"worker\"",
+                ));
+            }
+        }
+        if harness.spec.is_empty() {
+            return Err(mode_error("/spec", "missing required field"));
+        }
+        return Ok(());
+    };
+    if !harness.spec.is_empty() {
+        return Err(mode_error(
+            "/spec",
+            "a worker harness has no root spec: its agent specs arrive with the tasks (the \
+             bounds are the `worker` envelope)",
+        ));
+    }
+    match (&harness.worker, &harness.pool) {
+        (None, None) => {
+            return Err(mode_error(
+                "/worker",
+                "missing required field: a worker harness needs an envelope (`worker`) or a \
+                 `pool` of worker harnesses",
+            ));
+        }
+        (Some(_), Some(_)) => {
+            return Err(mode_error(
+                "/pool",
+                "a worker harness is either one envelope (`worker`) or a pool of other worker \
+                 harnesses (`pool`), not both",
+            ));
+        }
+        (Some(envelope), None) => {
+            if let Some(problem) = envelope.check().into_iter().next() {
+                return Err(mode_error(
+                    &format!("/worker{}", problem.pointer),
+                    problem.message,
+                ));
+            }
+        }
+        (None, Some(pool)) => check_pool_entries(&harness.name, pool)?,
+    }
+    if harness.data_size.is_some() {
+        return Err(mode_error(
+            "/data_size",
+            "a worker keeps nothing between tasks and has no data volume (its task directories \
+             are an emptyDir): leave `data_size` out",
+        ));
+    }
+    if !harness.schedules.is_empty() {
+        return Err(mode_error(
+            "/schedules",
+            "a worker task needs an agent spec, which the `input` of a schedule cannot carry: \
+             schedule the caller instead",
+        ));
+    }
+    Ok(())
+}
+
+fn check_pool_entries(name: &str, pool: &WorkerPool) -> Result<(), SpecError> {
+    if pool.envelopes.is_empty() {
+        return Err(mode_error(
+            "/pool/envelopes",
+            "a pool serves at least one envelope: name worker harnesses",
+        ));
+    }
+    for (index, entry) in pool.envelopes.iter().enumerate() {
+        let pointer = format!("/pool/envelopes/{index}");
+        if !is_dns_label(entry) {
+            return Err(mode_error(
+                &pointer,
+                format!("'{entry}' must be the name of a worker harness (a DNS label)"),
+            ));
+        }
+        if entry == name {
+            return Err(mode_error(&pointer, "a pool cannot serve itself"));
+        }
+        if pool.envelopes[..index].contains(entry) {
+            return Err(mode_error(
+                &pointer,
+                format!("the envelope '{entry}' is listed twice"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What `harness validate` finds across the files of a pool.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PoolReport {
+    /// Reasons to refuse the pool, `(pointer, message)`.
+    pub errors: Vec<(String, String)>,
+    /// Reasons to look again.
+    pub warnings: Vec<String>,
+}
+
+fn class_of(envelope: &WorkerEnvelope) -> Option<String> {
+    envelope
+        .sandbox
+        .as_ref()
+        .map(|sandbox| sandbox.runtime_class.trim().to_owned())
+}
+
+/// The rules of a pool that need the harnesses it names (ADR-0142 D4): `members` holds, per entry
+/// of `pool.envelopes`, the harness of that name (`None`: there is none). Every entry must be a
+/// worker harness with an envelope (no pool, no agent); envelopes that ask for different
+/// `sandbox.runtime_class` are refused (the pods have one class); envelopes with different
+/// `credentials` are a warning (the pod holds the union).
+pub fn check_pool(pool: &WorkerPool, members: &[Option<&Harness>]) -> PoolReport {
+    let mut report = PoolReport::default();
+    let mut envelopes: Vec<(&str, &WorkerEnvelope)> = Vec::new();
+    for (index, (entry, member)) in pool.envelopes.iter().zip(members).enumerate() {
+        let pointer = format!("/pool/envelopes/{index}");
+        let mut refuse = |message: String| report.errors.push((pointer.clone(), message));
+        match member {
+            None => refuse(format!(
+                "no harness named '{entry}' in the workspace: a pool serves worker harnesses"
+            )),
+            Some(harness) if harness.pool.is_some() => refuse(format!(
+                "'{entry}' is a pool itself: name the worker harnesses it serves instead"
+            )),
+            Some(Harness {
+                worker: Some(envelope),
+                mode: Some(HarnessMode::Worker),
+                ..
+            }) => envelopes.push((entry, envelope)),
+            Some(_) => refuse(format!(
+                "'{entry}' is not a worker harness (`mode`: \"worker\" with a `worker` envelope)"
+            )),
+        }
+    }
+    let Some((first, rest)) = envelopes.split_first() else {
+        return report;
+    };
+    if let Some((other, other_envelope)) = rest
+        .iter()
+        .find(|(_, envelope)| class_of(envelope) != class_of(first.1))
+    {
+        let show = |envelope: &WorkerEnvelope| {
+            class_of(envelope).map_or("none".to_owned(), |class| format!("'{class}'"))
+        };
+        report.errors.push((
+            "/pool/envelopes".to_owned(),
+            format!(
+                "the envelopes '{}' and '{other}' ask for different sandbox classes ({} and {}): \
+                 the pods of a pool have one `runtimeClassName`; serve them from separate pools",
+                first.0,
+                show(first.1),
+                show(other_envelope)
+            ),
+        ));
+    }
+    let set = |envelope: &WorkerEnvelope| {
+        envelope
+            .credentials
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    if rest
+        .iter()
+        .any(|(_, envelope)| set(envelope) != set(first.1))
+    {
+        let union: std::collections::BTreeSet<String> = envelopes
+            .iter()
+            .flat_map(|(_, envelope)| envelope.credentials.iter().cloned())
+            .collect();
+        report.warnings.push(format!(
+            "the envelopes of the pool differ in `credentials`: every pod of the pool holds the union ({}), so each envelope can reach secrets the others asked for; a pool is for envelopes of one trust level",
+            union.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    report
+}
+
+impl Harness {
+    /// Whether this is a worker harness (`mode: "worker"`, an envelope or a pool; ADR-0142).
+    pub fn is_worker(&self) -> bool {
+        self.mode == Some(HarnessMode::Worker)
+    }
+}
+
+/// Kubernetes appends a suffix to a CronJob's name for its Jobs, so the name is shorter than a
+/// label.
+const MAX_SCHEDULE_NAME: usize = 52;
+
+fn check_schedules(schedules: &[HarnessSchedule]) -> Result<(), SpecError> {
+    for (index, schedule) in schedules.iter().enumerate() {
+        let refuse = |field: &str, message: String| SpecError::Format {
+            pointer: format!("/schedules/{index}/{field}"),
+            message,
+        };
+        let name = &schedule.name;
+        if !is_dns_label(name) || name.len() > MAX_SCHEDULE_NAME {
+            return Err(refuse(
+                "name",
+                format!(
+                    "'{name}' must be a DNS label of at most {MAX_SCHEDULE_NAME} characters (a-z, \
+                     0-9 and '-', starting with a letter, not ending with '-'): it names the CronJob"
+                ),
+            ));
+        }
+        if let Some(first) = schedules[..index].iter().position(|s| s.name == *name) {
+            return Err(refuse(
+                "name",
+                format!(
+                    "the name '{name}' is taken by /schedules/{first}: give every schedule a name \
+                     of its own"
+                ),
+            ));
+        }
+        if !crate::cron::is_cron(&schedule.cron) {
+            return Err(refuse(
+                "cron",
+                format!(
+                    "'{}' is not a cron expression: write five fields (minute hour day month \
+                     weekday, e.g. \"0 6 * * 1-5\") or @hourly, @daily, @weekly, @monthly, @yearly",
+                    schedule.cron
+                ),
+            ));
+        }
+        if let Some(zone) = schedule
+            .time_zone
+            .as_deref()
+            .filter(|z| !is_time_zone_name(z))
+        {
+            return Err(refuse(
+                "time_zone",
+                format!(
+                    "'{zone}' is not a time zone: write an IANA name such as Europe/Berlin or UTC, \
+                     or leave it out for the cluster's own"
+                ),
+            ));
+        }
+        if schedule.input.trim().is_empty() {
+            return Err(refuse(
+                "input",
+                "is empty: write what every run asks the agent".into(),
+            ));
+        }
+        if let Some(grant) = schedule.grant.as_deref().filter(|g| !is_grant_id(g)) {
+            return Err(refuse(
+                "grant",
+                format!(
+                    "'{grant}' is not a grant ID (grt_ and 32 hex digits): take it from \
+                     `ahornblatt identity grant create`, or leave `grant` out for runs that act \
+                     for no person"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `grt_` and 32 lowercase hex digits: the identity service's grant IDs.
+pub fn is_grant_id(grant: &str) -> bool {
+    grant.strip_prefix("grt_").is_some_and(|rest| {
+        rest.len() == 32
+            && rest
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
+
+/// Shaped like a name of the IANA time zone database (`Area/Location`, `UTC`); `Local` is the
+/// one Kubernetes refuses. Whether the zone exists needs the database, which the domain does not
+/// take: `ahornblatt-agent-deploy` checks it before it writes a CronJob.
+fn is_time_zone_name(name: &str) -> bool {
+    name != "Local"
+        && name.split('/').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+'))
+        })
 }
 
 /// An OTLP/HTTP base URL: `http://` or `https://`, a host, no blanks (the SDK adds `/v1/traces`).
@@ -714,6 +1073,18 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn identity_is_a_switch_that_is_off_by_default() {
+        let parse = |extra: &str| {
+            Harness::parse(&format!(
+                r#"{{ "version": 1, "name": "bot", "spec": "bot.json"{extra} }}"#
+            ))
+        };
+        assert!(!parse("").unwrap().identity);
+        assert!(parse(r#", "identity": true"#).unwrap().identity);
+        assert!(parse(r#", "identity": "yes""#).is_err());
     }
 
     #[test]
@@ -1031,6 +1402,163 @@ mod tests {
     }
 
     #[test]
+    fn schedules_are_read_and_there_are_none_without_the_field() {
+        let harness = bot(r#", "schedules": [
+                { "name": "morning", "cron": "0 6 * * *", "time_zone": "Europe/Berlin",
+                  "input": "Report.", "grant": "grt_0123456789abcdef0123456789abcdef",
+                  "suspend": true },
+                { "name": "hourly", "cron": "@hourly", "input": "Check." } ]"#);
+
+        assert_eq!(bot("").schedules, vec![]);
+        let [morning, hourly] = harness.schedules.as_slice() else {
+            panic!("{:?}", harness.schedules)
+        };
+        assert_eq!(morning.name, "morning");
+        assert_eq!(morning.cron, "0 6 * * *");
+        assert_eq!(morning.time_zone.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(morning.input, "Report.");
+        assert!(morning.grant.is_some() && morning.suspend);
+        assert_eq!(
+            (&hourly.time_zone, &hourly.grant, hourly.suspend),
+            (&None, &None, false)
+        );
+    }
+
+    /// The refusal of a harness with these schedules (entries as JSON objects without braces);
+    /// empty if it is accepted.
+    fn refused_schedules(entries: &[&str]) -> String {
+        let list: Vec<String> = entries.iter().map(|e| format!("{{{e}}}")).collect();
+        Harness::parse(&format!(
+            r#"{{ "version": 1, "name": "bot", "spec": "bot.json", "schedules": [{}] }}"#,
+            list.join(",")
+        ))
+        .map(|_| String::new())
+        .unwrap_or_else(|error| error.to_string())
+    }
+
+    const REST: &str = r#""cron": "@daily", "input": "x""#;
+
+    #[test]
+    fn a_schedule_name_is_a_dns_label_that_fits_a_cron_job() {
+        let named = |name: &str| refused_schedules(&[&format!(r#""name": "{name}", {REST}"#)]);
+
+        assert_eq!(named(&"a".repeat(52)), "");
+        for bad in ["", "Morning", "2am", "a b", "ends-", &"a".repeat(53)] {
+            let error = named(bad);
+            assert!(
+                error.starts_with("/schedules/0/name: ") && error.contains("at most 52 characters"),
+                "{bad}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn two_schedules_of_one_name_are_refused_at_the_second() {
+        let one = format!(r#""name": "morning", {REST}"#);
+
+        assert_eq!(
+            refused_schedules(&[&one, &one]),
+            "/schedules/1/name: the name 'morning' is taken by /schedules/0: give every schedule \
+             a name of its own"
+        );
+    }
+
+    #[test]
+    fn a_cron_expression_of_a_schedule_is_checked_like_kubernetes_does() {
+        let cron = |cron: &str| {
+            refused_schedules(&[&format!(r#""name": "a", "cron": "{cron}", "input": "x""#)])
+        };
+
+        for good in [
+            "0 6 * * *",
+            "*/15 8-18 * * 1-5",
+            "0 0 1,15 JAN-jun ?",
+            "5/10 0 ? * sun,SAT",
+            "@yearly",
+            "@annually",
+            "@monthly",
+            "@weekly",
+            "@daily",
+            "@midnight",
+            "@hourly",
+        ] {
+            assert_eq!(cron(good), "", "{good}");
+        }
+        for bad in [
+            "",
+            "daily 06:00",
+            "* * * *",
+            "* * * * * *",
+            "60 * * * *",
+            "* 24 * * *",
+            "* * 0 * *",
+            "* * * 13 *",
+            "* * * * 7",
+            "5-1 * * * *",
+            "*/0 * * * *",
+            "1,,2 * * * *",
+            "? * * * *",
+            "@reboot",
+            "@ hourly",
+            "TZ=UTC 0 6 * * *",
+        ] {
+            let error = cron(bad);
+            assert!(
+                error.starts_with("/schedules/0/cron: ") && error.contains("five fields"),
+                "{bad}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_time_zone_of_a_schedule_is_shaped_like_an_iana_name() {
+        let zone = |zone: &str| {
+            refused_schedules(&[&format!(r#""name": "a", "time_zone": "{zone}", {REST}"#)])
+        };
+
+        for good in ["Europe/Berlin", "UTC", "Etc/UTC", "America/Argentina/Salta"] {
+            assert_eq!(zone(good), "", "{good}");
+        }
+        for bad in ["", "Local", "Europe/", "/Berlin", "Europe Berlin"] {
+            let error = zone(bad);
+            assert!(
+                error.starts_with("/schedules/0/time_zone: ") && error.contains("Europe/Berlin"),
+                "{bad}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_input_of_a_schedule_is_not_empty() {
+        for empty in ["", "  \\n "] {
+            assert_eq!(
+                refused_schedules(&[&format!(
+                    r#""name": "a", "cron": "@daily", "input": "{empty}""#
+                )]),
+                "/schedules/0/input: is empty: write what every run asks the agent"
+            );
+        }
+    }
+
+    #[test]
+    fn the_grant_of_a_schedule_is_a_grant_id() {
+        for bad in [
+            "",
+            "grt_x",
+            "0123456789abcdef0123456789abcdef",
+            "grt_0123456789ABCDEF0123456789abcdef",
+        ] {
+            let error = refused_schedules(&[&format!(r#""name": "a", "grant": "{bad}", {REST}"#)]);
+            assert!(
+                error.starts_with("/schedules/0/grant: ")
+                    && error.contains("ahornblatt identity grant create"),
+                "{bad}: {error}"
+            );
+        }
+        assert!(is_grant_id("grt_0123456789abcdef0123456789abcdef"));
+    }
+
+    #[test]
     fn a_cluster_name_or_namespace_that_is_no_dns_label_is_refused_at_its_field() {
         let name = Harness::parse(
             r#"{ "version": 1, "name": "bot", "spec": "bot.json", "cluster_name": "Bot_1" }"#,
@@ -1050,5 +1578,206 @@ mod tests {
                 .to_string()
                 .starts_with("/namespace: '-x' must be a DNS label")
         );
+    }
+
+    fn worker_file(extra: serde_json::Value) -> Result<Harness, SpecError> {
+        let mut document = serde_json::json!({
+            "version": 1, "name": "research", "mode": "worker",
+            "worker": { "models": ["anthropic:claude-sonnet-*"], "builtin_tools": ["think"] },
+            "replicas": 2
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            if value.is_null() {
+                document.as_object_mut().unwrap().remove(key);
+            } else {
+                document[key] = value.clone();
+            }
+        }
+        Harness::parse(&document.to_string())
+    }
+
+    #[test]
+    fn a_worker_harness_has_an_envelope_and_no_root_spec() {
+        let harness = worker_file(serde_json::json!({})).unwrap();
+
+        assert!(harness.is_worker());
+        assert_eq!(harness.spec, "");
+        assert_eq!(harness.replicas, Some(2));
+        assert_eq!(
+            harness.worker.unwrap().models,
+            ["anthropic:claude-sonnet-*"]
+        );
+    }
+
+    #[test]
+    fn the_rules_of_a_worker_harness_name_their_pointers() {
+        let cases = [
+            (
+                serde_json::json!({"spec": "a.json"}),
+                "/spec: a worker harness has no root spec",
+            ),
+            (
+                serde_json::json!({"worker": null}),
+                "/worker: missing required field",
+            ),
+            (
+                serde_json::json!({"pool": {"envelopes": ["a"]}}),
+                "/pool: a worker harness is either one envelope",
+            ),
+            (
+                serde_json::json!({"worker": {"models": ["nonsense"]}}),
+                "/worker/models/0: 'nonsense' is not a model pattern",
+            ),
+            (
+                serde_json::json!({"worker": {"sandbox": {"runtime_class": " "}}}),
+                "/worker/sandbox/runtime_class",
+            ),
+            (
+                serde_json::json!({"worker": {"nope": 1}}),
+                "/worker/nope: unknown field",
+            ),
+            (
+                serde_json::json!({"data_size": "1Gi"}),
+                "/data_size: a worker keeps nothing",
+            ),
+            (
+                serde_json::json!({"schedules": [{"name": "n", "cron": "@daily", "input": "x"}]}),
+                "/schedules: a worker task needs an agent spec",
+            ),
+            (serde_json::json!({"mode": "pod"}), "/mode: unknown value"),
+        ];
+        for (extra, expected) in cases {
+            let error = worker_file(extra.clone()).unwrap_err().to_string();
+            assert!(error.starts_with(expected), "{extra}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_worker_or_pool_section_needs_the_worker_mode_and_an_agent_needs_its_spec() {
+        let error =
+            Harness::parse(r#"{ "version": 1, "name": "bot", "spec": "bot.json", "worker": {} }"#)
+                .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .starts_with("/worker: belongs to a worker harness"),
+            "{error}"
+        );
+        let error = Harness::parse(r#"{ "version": 1, "name": "bot" }"#).unwrap_err();
+        assert_eq!(error.to_string(), "/spec: missing required field");
+    }
+
+    #[test]
+    fn a_pool_names_other_harnesses_once_each() {
+        let pool = |entries: serde_json::Value| {
+            Harness::parse(
+                &serde_json::json!({"version": 1, "name": "shared", "mode": "worker",
+                    "pool": {"envelopes": entries}})
+                .to_string(),
+            )
+        };
+        assert!(pool(serde_json::json!(["a", "b"])).is_ok());
+        for (entries, expected) in [
+            (
+                serde_json::json!([]),
+                "/pool/envelopes: a pool serves at least one",
+            ),
+            (
+                serde_json::json!(["a", "A"]),
+                "/pool/envelopes/1: 'A' must be the name",
+            ),
+            (
+                serde_json::json!(["a", "a"]),
+                "/pool/envelopes/1: the envelope 'a' is listed twice",
+            ),
+            (
+                serde_json::json!(["shared"]),
+                "/pool/envelopes/0: a pool cannot serve itself",
+            ),
+        ] {
+            let error = pool(entries.clone()).unwrap_err().to_string();
+            assert!(error.starts_with(expected), "{entries}: {error}");
+        }
+    }
+
+    fn member(name: &str, envelope: serde_json::Value) -> Harness {
+        Harness::parse(
+            &serde_json::json!({"version": 1, "name": name, "mode": "worker", "worker": envelope})
+                .to_string(),
+        )
+        .unwrap()
+    }
+
+    fn pool_of(names: &[&str]) -> WorkerPool {
+        WorkerPool {
+            envelopes: names.iter().map(|n| (*n).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_pool_needs_existing_worker_harnesses_that_are_no_pools() {
+        let a = member("a", serde_json::json!({}));
+        let agent = Harness::parse(r#"{ "version": 1, "name": "b", "spec": "b.json" }"#).unwrap();
+        let nested = Harness::parse(
+            r#"{ "version": 1, "name": "c", "mode": "worker", "pool": { "envelopes": ["a"] } }"#,
+        )
+        .unwrap();
+
+        let report = check_pool(
+            &pool_of(&["a", "b", "c", "d"]),
+            &[Some(&a), Some(&agent), Some(&nested), None],
+        );
+
+        let pointers: Vec<&str> = report.errors.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(
+            pointers,
+            [
+                "/pool/envelopes/1",
+                "/pool/envelopes/2",
+                "/pool/envelopes/3"
+            ]
+        );
+        assert!(report.errors[1].1.contains("pool itself"));
+        assert!(report.errors[2].1.contains("no harness named 'd'"));
+    }
+
+    #[test]
+    fn a_pool_with_different_sandbox_classes_is_refused() {
+        let plain = member("a", serde_json::json!({}));
+        let gvisor = member(
+            "b",
+            serde_json::json!({"sandbox": {"runtime_class": "gvisor"}}),
+        );
+        let kata = member(
+            "c",
+            serde_json::json!({"sandbox": {"runtime_class": "kata"}}),
+        );
+
+        let same = check_pool(&pool_of(&["b", "b"]), &[Some(&gvisor), Some(&gvisor)]);
+        let none_and_one = check_pool(&pool_of(&["a", "b"]), &[Some(&plain), Some(&gvisor)]);
+        let two = check_pool(&pool_of(&["b", "c"]), &[Some(&gvisor), Some(&kata)]);
+
+        assert_eq!(same, PoolReport::default());
+        assert_eq!(none_and_one.errors.len(), 1);
+        assert!(
+            none_and_one.errors[0].1.contains("none and 'gvisor'"),
+            "{none_and_one:?}"
+        );
+        assert!(two.errors[0].1.contains("'gvisor' and 'kata'"));
+    }
+
+    #[test]
+    fn a_pool_with_different_credentials_is_a_warning() {
+        let a = member("a", serde_json::json!({"credentials": ["A_KEY"]}));
+        let b = member("b", serde_json::json!({"credentials": ["B_KEY"]}));
+        let b2 = member("b", serde_json::json!({"credentials": ["A_KEY"]}));
+
+        let differ = check_pool(&pool_of(&["a", "b"]), &[Some(&a), Some(&b)]);
+        let equal = check_pool(&pool_of(&["a", "b"]), &[Some(&a), Some(&b2)]);
+
+        assert!(differ.errors.is_empty());
+        assert_eq!(differ.warnings.len(), 1);
+        assert!(differ.warnings[0].contains("A_KEY, B_KEY"));
+        assert!(equal.warnings.is_empty());
     }
 }

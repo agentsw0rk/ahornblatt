@@ -27,3 +27,5 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - TDD: one test case per cycle, test + implementation + docs in one commit.
 - `cargo test -p ahornblatt-test`; before the commit `cargo fmt --all` and `cargo xtask check --affected`; before a push `cargo xtask check --full`.
 - Update this file when purpose, API, dependencies, or invariants change.
+
+`MockLlmClient::echoing_prompt()` answers every request with the messages of its prompt as JSON text (equivalence tests that compare prompts, ADR-0143).

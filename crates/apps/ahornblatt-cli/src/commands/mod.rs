@@ -2,6 +2,7 @@
 
 pub mod call;
 pub mod credentials;
+pub mod delegation_probe;
 pub mod grant;
 pub mod harness;
 pub mod identity;
@@ -10,3 +11,4 @@ pub mod spec;
 pub mod token;
 pub mod tools;
 pub mod version;
+pub mod worker;

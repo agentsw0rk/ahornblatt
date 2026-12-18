@@ -649,6 +649,7 @@ async fn setup(services: &Services, report: &mut Report) {
     }
 
     identity_line(cluster, report, &agents).await;
+    pod_logs_line(cluster, report).await;
 
     // OpenBao side: needs a token.
     let token_hint = "set OPENBAO_TOKEN or pass --token-file";
@@ -1227,6 +1228,59 @@ async fn tracing_line(cluster: &Cluster, report: &mut Report, name: &str, endpoi
             format!("exports to {endpoint}; Service {namespace}/{service}: {error}"),
             "check the rights on services",
         ),
+    }
+}
+
+/// Pod logs in Grafana (ADR-0145 D1): a Grafana Alloy DaemonSet (upstream Helm chart, label
+/// `app.kubernetes.io/name=alloy`) is optional, so none is fine; one that is not ready is a warning.
+async fn pod_logs_line(cluster: &Cluster, report: &mut Report) {
+    let check = "pod logs";
+    let sets = match cluster.list(&kinds::DAEMON_SET, None, None).await {
+        Ok(sets) => sets,
+        Err(error) => {
+            report.warn(
+                SETUP,
+                check,
+                error.to_string(),
+                "check the rights on daemonsets",
+            );
+            return;
+        }
+    };
+    let alloy: Vec<_> = sets
+        .iter()
+        .filter(|set| set["metadata"]["labels"]["app.kubernetes.io/name"] == "alloy")
+        .collect();
+    if alloy.is_empty() {
+        report.ok(
+            SETUP,
+            check,
+            "no Alloy DaemonSet found (optional: pod logs in Grafana, user guide \"Logs in Grafana\")",
+        );
+    }
+    for set in alloy {
+        let (name, namespace) = (
+            set["metadata"]["name"].as_str().unwrap_or("?"),
+            set["metadata"]["namespace"].as_str().unwrap_or("?"),
+        );
+        let wanted = set["status"]["desiredNumberScheduled"]
+            .as_u64()
+            .unwrap_or(0);
+        let ready = set["status"]["numberReady"].as_u64().unwrap_or(0);
+        if wanted > 0 && ready == wanted {
+            report.ok(
+                SETUP,
+                check,
+                format!("Alloy DaemonSet {namespace}/{name} is running ({ready}/{wanted} ready)"),
+            );
+        } else {
+            report.warn(
+                SETUP,
+                check,
+                format!("Alloy DaemonSet {namespace}/{name}: {ready}/{wanted} ready, logs may be missing"),
+                "kubectl -n <namespace> describe daemonset <name>",
+            );
+        }
     }
 }
 

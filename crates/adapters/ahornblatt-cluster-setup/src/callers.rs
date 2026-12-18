@@ -191,6 +191,96 @@ pub async fn write_callers(
     Ok(outcome)
 }
 
+/// Writes the mapping after a person's change: the marks of the entries in `by_hand` go, the
+/// others stay.
+async fn write_by_hand(
+    cluster: &Cluster,
+    namespace: &str,
+    callers: &Callers,
+    by_hand: &[&str],
+) -> Result<ahornblatt_k8s::Outcome, String> {
+    let mut marks = read_marks(cluster, namespace).await?;
+    marks.retain(|id, _| !by_hand.contains(&id.as_str()));
+    write_callers(cluster, namespace, callers, &marks).await
+}
+
+fn outcome_word(outcome: ahornblatt_k8s::Outcome) -> &'static str {
+    match outcome {
+        ahornblatt_k8s::Outcome::Created => "created",
+        ahornblatt_k8s::Outcome::Updated => "updated",
+        ahornblatt_k8s::Outcome::Unchanged => "unchanged",
+    }
+}
+
+/// The lines of the mapping and of the policy after a change of `callers`.
+async fn written_lines(
+    cluster: &Cluster,
+    agent: &str,
+    namespace: &str,
+    callers: &Callers,
+    by_hand: &[&str],
+    on_line: &mut impl FnMut(&str),
+) -> Result<(), String> {
+    let outcome = write_by_hand(cluster, namespace, callers, by_hand).await?;
+    on_line(&format!(
+        "ConfigMap {namespace}/{CALLERS_MAP}: {}",
+        outcome_word(outcome)
+    ));
+    let (http, mtls) = ports_of(cluster, namespace, agent).await;
+    let outcome = ensure_policy(cluster, agent, namespace, callers, (http, mtls)).await?;
+    on_line(&format!(
+        "NetworkPolicy {namespace}/{NETWORK_POLICY} (port {mtls} from {}; port {http} from anywhere): {}",
+        describe_namespaces(callers),
+        outcome_word(outcome)
+    ));
+    Ok(())
+}
+
+/// Adds `id` as `user` to the callers of `agent` (namespace `namespace`) and makes its
+/// NetworkPolicy fit – for workloads that are not agents, such as schedules.
+pub async fn admit(
+    cluster: &Cluster,
+    agent: &str,
+    namespace: &str,
+    id: &str,
+    user: &str,
+    on_line: &mut impl FnMut(&str),
+) -> Result<(), String> {
+    let mut callers = read_callers(cluster, namespace).await?.unwrap_or_default();
+    let entry = match callers.insert(id.to_owned(), user.to_owned()) {
+        None => "created",
+        Some(old) if old != user => "updated",
+        Some(_) => "unchanged",
+    };
+    on_line(&format!(
+        "agent {agent} (namespace {namespace}) allows {id} as user {user}: {entry}"
+    ));
+    written_lines(cluster, agent, namespace, &callers, &[id], on_line).await
+}
+
+/// Removes `id` from the callers of `agent`, if it is there, and makes the NetworkPolicy fit.
+pub async fn release(
+    cluster: &Cluster,
+    agent: &str,
+    namespace: &str,
+    id: &str,
+    on_line: &mut impl FnMut(&str),
+) -> Result<(), String> {
+    let Some(mut callers) = read_callers(cluster, namespace).await? else {
+        return Ok(());
+    };
+    if callers.remove(id).is_none() {
+        on_line(&format!(
+            "agent {agent} does not list {id} as a caller: unchanged"
+        ));
+        return Ok(());
+    }
+    on_line(&format!(
+        "agent {agent} (namespace {namespace}) no longer allows {id}: removed"
+    ));
+    written_lines(cluster, agent, namespace, &callers, &[], on_line).await
+}
+
 /// Makes the NetworkPolicy of `agent` fit `callers` and the ports of its pod (`http`, `mtls`).
 pub async fn ensure_policy(
     cluster: &Cluster,

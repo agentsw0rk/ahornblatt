@@ -437,10 +437,24 @@ async fn check(State(auth): State<Arc<Auth>>, mut request: Request, next: Next) 
                 Ok(()) => next.run(request).await,
                 Err(refusal) => *refusal,
             },
-            Err(error) if error.is_invalid_token() => refuse(
-                StatusCode::UNAUTHORIZED,
-                "the JWT-SVID is not valid for this agent",
-            ),
+            Err(error) if error.is_invalid_token() => {
+                let foreign = match delegation {
+                    Some(client) => client.foreign_issuer(token).await,
+                    None => None,
+                };
+                match foreign {
+                    Some((issuer, expected)) => refuse(
+                        StatusCode::UNAUTHORIZED,
+                        &format!(
+                            "the token comes from issuer {issuer}, but the identity service expects {expected}; after changing the identity provider restart the agent"
+                        ),
+                    ),
+                    None => refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "the JWT-SVID is not valid for this agent",
+                    ),
+                }
+            }
             Err(_) => refuse(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "the workload identity service is not available",

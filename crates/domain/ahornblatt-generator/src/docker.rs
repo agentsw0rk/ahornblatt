@@ -38,6 +38,8 @@ pub enum CompanionKind {
     FilesRoot,
     /// A local skill directory (`skills[].dir`).
     SkillDir,
+    /// The spec a caller sends to a worker (`agent_tools.<name>.worker_spec`, ADR-0142).
+    WorkerSpec,
 }
 
 /// One file or directory the service reads at run time, with the JSON pointer of the spec field
@@ -111,6 +113,19 @@ pub fn companions(spec: &AgentSpec) -> Vec<Companion> {
     for (index, source) in spec.skills.iter().enumerate() {
         if let Some(dir) = &source.dir {
             add(format!("/skills/{index}/dir"), dir, CompanionKind::SkillDir);
+        }
+    }
+    // The spec a worker call ships (ADR-0142): read when the agent starts, so it travels along.
+    for (name, tool) in &spec.agent_tools {
+        if let Some(file) = &tool.worker_spec {
+            add(
+                format!(
+                    "/agent_tools/{}/worker_spec",
+                    ahornblatt_spec::escape_pointer_token(name)
+                ),
+                file,
+                CompanionKind::WorkerSpec,
+            );
         }
     }
     companions

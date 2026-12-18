@@ -9,6 +9,8 @@ mod grant;
 mod grant_store;
 mod jose;
 mod keys;
+pub mod log;
+mod login;
 mod people;
 mod policy;
 mod refresh;
@@ -31,6 +33,10 @@ pub use grant::{
 pub use grant_store::{GRANT_TOKENS_PATH, GRANTS_PATH, OpenBaoGrantStore};
 pub use jose::{Jwk, Jwks, peek_claims};
 pub use keys::MISS_COOLDOWN;
+pub use login::{
+    CACHE_FILE, DEFAULT_AUTHORITY, LoginSettings, PersonClaims, cached_settings,
+    default_config_dir, person_claims, request_scope,
+};
 pub use people::{CallAnswer, CallerCredential, GrantsClient, call_agent};
 pub use policy::{IdentityPolicy, POLICY_RELOAD_INTERVAL};
 pub use refresh::{PublicClientRefresh, Redeemed, RefreshRedeemer, TokenEndpoint};
@@ -39,7 +45,7 @@ pub use service_grants::CreateGrant;
 pub use signer::{MemorySigner, TRANSIT_KEYS_TTL, TokenSigner, TransitSigner};
 pub use txn::{
     ACCESS_TOKEN_TYPE, DEFAULT_LIFETIME, LEEWAY_SECS, MAX_CHAIN_LIFETIME, TXN_TOKEN_TYP,
-    TXN_TOKEN_TYPE, TxnClaims, TxnTokenVerifier, check, issue,
+    TXN_TOKEN_TYPE, TxnClaims, TxnTokenVerifier, check, issue, tampered,
 };
 
 /// Why a token was not issued or not accepted. The text never contains a token.

@@ -349,6 +349,25 @@ async fn the_token_goes_to_the_server_and_never_into_an_error() {
 }
 
 #[tokio::test]
+async fn a_token_bound_to_a_host_is_offered_only_to_that_host() {
+    let fixture = fixture("token-host");
+    let server = TestGitServer::start(&fixture.repository, Some("s3cret-token")).await;
+    let spec = spec(json!([{ "git": server.url("r"), "path": "text", "rev": &fixture.first }]));
+    let lock = fixture.work.join("ahornblatt.lock");
+    let builder = Fake::new("a");
+    let bound = |host: &str| {
+        resolver(&fixture.work, &builder, Some("s3cret-token"), false).with_git_token_host(host)
+    };
+    let error = bound("github.com").resolve(&spec, &lock).await.unwrap_err();
+    assert!(error.to_string().contains("401"), "{error}");
+    let authority = ahornblatt_git::origin_of(&server.url("r")).unwrap().1;
+    bound(&authority.to_uppercase())
+        .resolve(&spec, &lock)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn a_damaged_cache_entry_is_an_error() {
     let fixture = fixture("damaged");
     let server = TestGitServer::start(&fixture.repository, None).await;

@@ -54,34 +54,6 @@ async fn provides_the_think_tool_without_a_root() {
     assert_eq!(spec.external_tools(), ["think"]);
 }
 
-#[tokio::test]
-async fn provides_the_fetch_tool_for_the_hosts_of_the_spec() {
-    let spec = AgentSpec::from_json(
-        &serde_json::json!({
-            "name": "fetcher",
-            "spec_version": 1,
-            "model": { "provider": "ollama", "id": "q" },
-            "system_prompt": "Fetch.",
-            "builtin_tools": { "tools": ["fetch"], "fetch": { "allowed_hosts": ["example.com"] } },
-            "strategy": { "kind": "single_run" }
-        })
-        .to_string(),
-    )
-    .unwrap();
-
-    let tools = support::tools(&spec, &PathBuf::from(".")).await.unwrap();
-    let refused = tools[0]
-        .call_json(serde_json::json!({ "url": "https://other.example.net/" }))
-        .await
-        .unwrap_err();
-
-    assert_eq!(spec.validate(), Ok(()));
-    assert!(
-        refused.to_string().contains("not in allowed_hosts"),
-        "{refused}"
-    );
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn provides_the_command_tool_in_the_root_with_the_programs_of_the_spec() {

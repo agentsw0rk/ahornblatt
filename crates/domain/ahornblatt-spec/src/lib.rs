@@ -8,6 +8,9 @@
 //! `use ahornblatt_spec::AgentSpecExt;`.
 
 mod validate;
+mod worker;
+
+pub use worker::{Violation, admit, catalog_of, host_covered};
 
 use ahornblatt_graph::Catalogs;
 pub use ahornblatt_spec_model::*;
@@ -66,6 +69,8 @@ impl AgentSpecExt for AgentSpec {
                 spec.types.insert(name, schema);
             }
             spec.graph = expansion.graph;
+            add_result_report(&mut spec);
+            add_goal_step(&mut spec);
         }
         Ok(spec)
     }
@@ -96,4 +101,68 @@ impl AgentSpecExt for AgentSpec {
     fn warnings_with(&self, catalogs: &Catalogs) -> Vec<SpecWarning> {
         validate::warnings_with(self, catalogs)
     }
+}
+
+/// With `definition.result` the strategy ends with a checked `AgentResult` (ADR-0143 D6, F13.19):
+/// every answer goes through the node `report` (`report_result`), the type `AgentResult` is added
+/// (a type of that name already there is left for the validation to refuse) and the output of
+/// the spec, if it is the default text, becomes that type.
+fn add_result_report(spec: &mut AgentSpec) {
+    let Some(result) = spec
+        .definition
+        .as_ref()
+        .and_then(|definition| definition.result.clone())
+    else {
+        return;
+    };
+    spec.graph = ahornblatt_strategies::report_result(std::mem::take(&mut spec.graph), &result);
+    spec.types
+        .entry(AGENT_RESULT_TYPE.to_owned())
+        .or_insert_with(|| result.agent_result_schema());
+    if spec.output == STRING_TYPE {
+        spec.output = AGENT_RESULT_TYPE.to_owned();
+    }
+}
+
+/// Node that gives a strategy the goal of a work order as its text input (ADR-0143 D5).
+const GOAL_NODE: &str = "task";
+
+/// A strategy starts with a text request. With a `definition` and a work order (a named input
+/// type with a text field `goal`) the model gets the whole work order as its pinned task, and
+/// the first user message is its goal: this puts a `get_field goal` step between `start` and the
+/// first node of the strategy.
+fn add_goal_step(spec: &mut AgentSpec) {
+    let has_goal = spec.definition.is_some()
+        && spec
+            .types
+            .get(&spec.input)
+            .is_some_and(|schema| schema["properties"]["goal"]["type"] == "string");
+    if !has_goal || spec.graph.nodes.iter().any(|node| node.id == GOAL_NODE) {
+        return;
+    }
+    for edge in spec
+        .graph
+        .edges
+        .iter_mut()
+        .filter(|edge| edge.from == START)
+    {
+        edge.from = GOAL_NODE.to_owned();
+    }
+    spec.graph.edges.insert(
+        0,
+        ahornblatt_spec_model::EdgeSpec {
+            from: START.to_owned(),
+            to: GOAL_NODE.to_owned(),
+            when: None,
+            transform: None,
+        },
+    );
+    spec.graph.nodes.insert(
+        0,
+        ahornblatt_spec_model::NodeSpec {
+            id: GOAL_NODE.to_owned(),
+            kind: "get_field".to_owned(),
+            params: Some(serde_json::json!({ "type": spec.input, "field": "goal" })),
+        },
+    );
 }

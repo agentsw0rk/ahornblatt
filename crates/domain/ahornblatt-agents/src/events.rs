@@ -4,6 +4,7 @@
 //! OpenTelemetry); export targets live in adapters.
 
 use ahornblatt_prompt::{LlModel, Message, Prompt, ToolCall, ToolDescriptor, ToolResult};
+pub use ahornblatt_tools::WorkerInfo;
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -39,6 +40,26 @@ pub struct OnBehalfOf {
     pub grant: Option<String>,
 }
 
+/// The agent definition a run follows (ADR-0143 D9): its `id` and `version` and the SHA-256 of
+/// the canonical JSON of the section, so a changed definition under the same version shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefinitionInfo {
+    pub id: String,
+    pub version: String,
+    /// Hex SHA-256 of the definition as canonical JSON.
+    pub sha256: String,
+}
+
+/// Who produced the result a `result_checked` event reports (ADR-0143 D6, D7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResultSource {
+    /// The model reported it with `report_result`.
+    Model,
+    /// The runtime built it, e.g. after a budget stop.
+    Runtime,
+}
+
 /// An event in an agent's run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -59,6 +80,22 @@ pub enum AgentEvent {
         /// (ADR-0111); never the token.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_behalf_of: Option<OnBehalfOf>,
+        /// The agent definition the run follows, if the spec has one (ADR-0143 D9).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        definition: Option<DefinitionInfo>,
+        /// The worker task the run belongs to (task ID, envelope, spec hash; ADR-0142).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worker: Option<WorkerInfo>,
+    },
+    /// The result contract of the run was checked (ADR-0143 D6): `problems` is empty when the
+    /// result is valid; with problems the model is asked again or, after the last retry, the
+    /// run fails.
+    ResultChecked {
+        /// The status of the checked result, if it has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<String>,
+        source: ResultSource,
+        problems: Vec<String>,
     },
     /// The agent finished with `output`.
     AgentCompleted {
@@ -109,6 +146,17 @@ pub enum AgentEvent {
     },
     /// A tool call starts.
     ToolCallStarting { call: ToolCall },
+    /// A run paused at tool calls that need an approval and waits in its checkpoint
+    /// (ADR-0149).
+    ToolApprovalPending { calls: Vec<ToolCall> },
+    /// A decision on a call was applied after the continuation (ADR-0149).
+    ToolApprovalDecided {
+        id: String,
+        tool: String,
+        approved: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
     /// A tool call finished; errors are in the result as text.
     ToolCallCompleted { result: ToolResult },
     /// A moderation with `model` starts (ADR-0066); the checked text is not in the event.

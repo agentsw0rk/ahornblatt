@@ -42,6 +42,36 @@ fn a_declaration_lists_the_variables_of_its_templates() {
     assert_eq!(declaration.problem(), None);
 }
 
+#[test]
+fn hosts_from_grant_replaces_the_host_list_and_excludes_it() {
+    let parse = |text: &str| serde_json::from_str::<NetworkDeclaration>(text).unwrap();
+    let open = parse(r#"{ "hosts_from_grant": true, "methods": ["GET"] }"#);
+    assert_eq!(open.problem(), None);
+    assert!(open.hosts.is_empty());
+    let json = serde_json::to_value(&open).unwrap();
+    assert_eq!(json["hosts_from_grant"], true);
+    assert!(json.get("hosts").is_none());
+    assert!(
+        parse(r#"{ "hosts_from_grant": true, "hosts": ["a.example"] }"#)
+            .problem()
+            .unwrap()
+            .contains("exclude")
+    );
+    assert!(
+        parse(r#"{ "hosts_from_grant": true, "headers": { "a.example": {} } }"#)
+            .problem()
+            .is_some()
+    );
+    assert!(
+        parse(r#"{ "methods": ["GET"] }"#)
+            .problem()
+            .unwrap()
+            .contains("hosts_from_grant")
+    );
+    let plain = serde_json::to_value(parse(r#"{ "hosts": ["a.example"] }"#)).unwrap();
+    assert!(plain.get("hosts_from_grant").is_none());
+}
+
 mod narrowing {
     use ahornblatt_spec_model::NetworkGrantSpec;
     use ahornblatt_tools::NetworkDeclaration;
@@ -127,6 +157,22 @@ mod narrowing {
                 .methods,
             ["GET", "POST"]
         );
+    }
+
+    #[test]
+    fn hosts_from_grant_keeps_every_granted_host_but_still_limits_methods() {
+        let declared = declaration(json!({ "hosts_from_grant": true, "methods": ["GET", "HEAD"] }));
+        let spiffe = json!({ "spiffe": { "trust_domain": "agentswork.de" } });
+        let given = grant(json!({ "allowed_hosts": ["a.example", "*.b.example"],
+            "methods": ["GET", "POST"], "insecure_http": ["a.example:8080"],
+            "headers": { "a.example": { "X": "1" } }, "auth": { "*.b.example": spiffe } }));
+        let narrowed = declared.narrow(&given);
+        assert_eq!(narrowed.grant.allowed_hosts, ["a.example", "*.b.example"]);
+        assert_eq!(narrowed.grant.insecure_http, ["a.example:8080"]);
+        assert_eq!(narrowed.grant.methods, ["GET"]);
+        assert!(narrowed.grant.headers.contains_key("a.example"));
+        assert!(narrowed.grant.auth.contains_key("*.b.example"));
+        assert_eq!(narrowed.notes.len(), 1, "{:?}", narrowed.notes);
     }
 
     #[test]

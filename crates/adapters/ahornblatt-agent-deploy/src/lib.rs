@@ -10,6 +10,7 @@ pub mod egress;
 pub mod env;
 pub mod gather;
 pub mod harness;
+pub mod identity;
 pub mod names;
 pub mod objects;
 pub mod ollama;
@@ -17,8 +18,10 @@ pub mod owner;
 mod render;
 pub mod rights;
 pub mod rollout;
+pub mod schedules;
 pub mod studio;
 pub mod users;
+pub mod worker;
 pub mod yaml;
 
 pub use render::{DeployInput, DeploySettings, OtelSettings, render};

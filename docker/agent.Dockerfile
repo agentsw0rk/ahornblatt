@@ -16,7 +16,7 @@
 # long-term memory.
 #
 # The Rust version is pinned; keep it in step with docker/cli.Dockerfile.
-FROM rust:1.99-slim-bookworm AS build
+FROM docker.io/library/rust:1.99-slim-bookworm AS build
 RUN rustup target add wasm32-unknown-unknown
 WORKDIR /src
 COPY . .

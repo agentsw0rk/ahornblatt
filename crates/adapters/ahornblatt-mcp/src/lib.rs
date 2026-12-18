@@ -269,6 +269,17 @@ impl McpClient {
         args: &[String],
         env: &[(String, String)],
     ) -> Result<Self, McpError> {
+        Self::spawn_with_read_timeout(command, args, env, DEFAULT_READ_TIMEOUT).await
+    }
+
+    /// Like [`McpClient::spawn_with_env`], but waits at most `read_timeout` for each line of the
+    /// server (the `timeout` of the spec, ADR-0147).
+    pub async fn spawn_with_read_timeout(
+        command: &str,
+        args: &[String],
+        env: &[(String, String)],
+        read_timeout: Duration,
+    ) -> Result<Self, McpError> {
         let mut child = Command::new(command)
             .args(args)
             .env_remove(ahornblatt_spiffe::ENDPOINT_VARIABLE)
@@ -281,7 +292,7 @@ impl McpClient {
             .spawn()?;
         let stdout = child.stdout.take().ok_or(McpError::Closed)?;
         let stdin = child.stdin.take().ok_or(McpError::Closed)?;
-        let client = Self::connect(stdout, stdin).await?;
+        let client = Self::connect_with_read_timeout(stdout, stdin, read_timeout).await?;
         Ok(Self {
             _process: Some(child),
             ..client
@@ -313,12 +324,12 @@ impl McpClient {
 
     /// Calls the tool `name` with `arguments`; text contents are joined with line breaks.
     pub async fn call_tool(&self, name: &str, arguments: Value) -> Result<String, McpError> {
-        let result = self
-            .request(
-                "tools/call",
-                json!({ "name": name, "arguments": arguments }),
-            )
-            .await?;
+        let mut params = json!({ "name": name, "arguments": arguments });
+        // The run context (ADR-0147): lets the server correlate the call with a run and its trace.
+        if let Some(meta) = ahornblatt_tools::tool_call_meta() {
+            params["_meta"] = meta;
+        }
+        let result = self.request("tools/call", params).await?;
         let content = result["content"]
             .as_array()
             .into_iter()

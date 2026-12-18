@@ -306,6 +306,21 @@ asks them one after another when a request still fails after the retries:
 - The `model` of a subgraph, `set_model` and a custom moderation model in `llm_moderate` can also
   have `fallbacks`.
 
+## Models a caller may pick: `allowed`
+
+A served agent (chapter 8) can let its caller choose the model per message. List the choices in the main model:
+
+```json
+"model": { "provider": "anthropic", "id": "claude-sonnet-4-5",
+           "allowed": ["anthropic/claude-opus-4-5", "openai/gpt-4o"] }
+```
+
+- A run over A2A whose message metadata has `"ahornblatt.io/model": "openai/gpt-4o"` uses that model for the whole run. The model of the spec is always allowed; without the metadata it runs.
+- Any other value is refused: the task fails with `model 'openai/gpt-5' is not allowed for this agent (allowed: anthropic/claude-sonnet-4-5, anthropic/claude-opus-4-5, openai/gpt-4o)`.
+- A spec without `allowed` ignores the metadata. Sub-agents are not switched; only the model of the called agent is. Fallbacks of the spec model do not apply to the chosen model; temperature does.
+- The keys of all listed providers must be in the agent's environment, like those of the model. `spec validate` reports an empty list, an entry that is not `provider/id` and unknown providers; `allowed` is only for the main model.
+- Not supported by generated crates (`spec generate`): they run the model of the spec.
+
 ## Temperature and thinking: `temperature`, `think`
 
 Two optional fields tune how a model answers:

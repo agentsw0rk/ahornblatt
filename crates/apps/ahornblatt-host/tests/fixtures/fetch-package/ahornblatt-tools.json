@@ -1,0 +1,48 @@
+{
+  "name": "fetch",
+  "version": "0.1.0",
+  "description": "Makes HTTP requests to the hosts the spec's network grant names and returns the status, a few headers and the body as text (HTML reduced to its text)",
+  "license": "Apache-2.0",
+  "authors": [
+    "ahornblatt contributors"
+  ],
+  "source": "https://github.com/agentsw0rk/ahornblatt-tool-packages",
+  "abi": 2,
+  "tools": [
+    {
+      "name": "fetch",
+      "description": "Makes an HTTP request and returns the status line, a few headers and the body as text (HTML is reduced to its text; at most the response size of the grant, 1 MiB by default). Only the hosts the agent's network grant lists may be called.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The URL to fetch"
+          },
+          "method": {
+            "type": "string",
+            "description": "HTTP method (default GET)"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Request headers"
+          },
+          "body": {
+            "type": "string",
+            "description": "Request body"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "capabilities": [],
+      "network": {
+        "hosts_from_grant": true
+      }
+    }
+  ]
+}

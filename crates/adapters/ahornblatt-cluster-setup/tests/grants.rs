@@ -379,3 +379,53 @@ async fn an_entry_made_by_hand_is_never_withdrawn() {
     assert!(object["metadata"]["annotations"].get(GRANTED_BY).is_none());
     let _ = NETWORK_POLICY;
 }
+
+fn write_worker_caller(workspace: &Workspace) {
+    std::fs::write(
+        workspace.file("caller"),
+        r#"{ "version": 1, "name": "caller", "mode": "worker",
+             "worker": { "agent_tools": ["harness:billing"] } }"#,
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_worker_harness_is_admitted_at_the_harnesses_its_envelope_calls() {
+    let env = common::env();
+    let workspace = Workspace::new("grants-worker-caller", &[]);
+    write_worker_caller(&workspace);
+    prepare(&env, "caller", None).await;
+    prepare(&env, "billing", None).await;
+
+    let grants = deploy_caller(&env, &workspace).await;
+
+    assert_eq!(grants.len(), 1, "{grants:?}");
+    assert_eq!(grants[0].target, "billing");
+    assert_eq!(grants[0].outcome, GrantOutcome::Granted);
+    let callers = read_callers(&env.services.cluster, "billing")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(callers[&caller_id("caller")], "caller");
+}
+
+#[tokio::test]
+async fn preparing_a_target_admits_the_worker_harness_that_calls_it() {
+    let env = common::env();
+    let workspace = Workspace::new("grants-worker-reverse", &[]);
+    write_worker_caller(&workspace);
+    prepare(&env, "caller", None).await;
+    prepare(&env, "billing", None).await;
+
+    let grants = admit_callers(
+        &env.services.cluster,
+        &env.services.settings,
+        &workspace.file("billing"),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(grants.len(), 1, "{grants:?}");
+    assert_eq!(grants[0].outcome, GrantOutcome::Granted);
+}

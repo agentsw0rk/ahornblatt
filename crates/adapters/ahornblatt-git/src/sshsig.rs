@@ -62,6 +62,15 @@ impl AllowedSigners {
         Ok(Self { entries })
     }
 
+    /// The signers of `other` as well.
+    pub fn extend(&mut self, other: AllowedSigners) {
+        for entry in other.entries {
+            if !self.entries.contains(&entry) {
+                self.entries.push(entry);
+            }
+        }
+    }
+
     /// No signer at all?
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -73,6 +82,29 @@ impl AllowedSigners {
             .iter()
             .map(|entry| entry.key.fingerprint(HashAlg::Sha256).to_string())
             .collect()
+    }
+
+    /// The entries whose principal list names one of `names` (a principal here is the *name of a
+    /// key* such as `owner-tags`, not an e-mail), with the principal widened to `*`: the name
+    /// selects the key, the tagger's e-mail does not matter (ADR-0142 D5 catalogs).
+    pub fn named(&self, names: &[String]) -> AllowedSigners {
+        AllowedSigners {
+            entries: self
+                .entries
+                .iter()
+                .filter(|entry| {
+                    entry
+                        .principals
+                        .iter()
+                        .any(|principal| names.contains(principal))
+                })
+                .map(|entry| Entry {
+                    principals: vec!["*".to_owned()],
+                    namespaces: entry.namespaces.clone(),
+                    key: entry.key.clone(),
+                })
+                .collect(),
+        }
     }
 
     fn allows(&self, key: &KeyData, identity: Option<&str>) -> bool {
@@ -353,6 +385,64 @@ pub fn verify_objects(
             .map_err(|error| failure.take().unwrap_or(error)),
         None => Err(failure.unwrap_or(SignatureError::Unsigned)),
     }
+}
+
+/// A tag that passed [`verify_tag`]: who signed and what the signed message says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedTag {
+    /// The signer.
+    pub verified: Verified,
+    /// The message of the tag (what the signature covers), without the signature block.
+    pub message: String,
+}
+
+/// Checks that `objects` are the commit `commit_id` and the **annotated** tag `tag_name` that
+/// points to it, and that the tag itself carries a valid SSH signature of an allowed signer. In
+/// contrast to [`verify_objects`] a signed commit is never enough: a lightweight tag or an
+/// unsigned tag is [`SignatureError::Unsigned`]. The message is returned so that what it says
+/// (for example a module digest) is exactly what was signed.
+pub fn verify_tag(
+    objects: &SignedObjects,
+    commit_id: &str,
+    tag_name: &str,
+    signers: &AllowedSigners,
+) -> Result<VerifiedTag, SignatureError> {
+    let invalid = |reason: String| SignatureError::Invalid(reason);
+    match Oid::hash_object(ObjectType::Commit, &objects.commit) {
+        Ok(id) if id.to_string() == commit_id => {}
+        _ => {
+            return Err(invalid(
+                "the fetched commit object does not match the commit".into(),
+            ));
+        }
+    }
+    let raw = objects.tag.as_ref().ok_or(SignatureError::Unsigned)?;
+    let head = String::from_utf8_lossy(raw);
+    let has = |line: String| {
+        head.lines()
+            .take_while(|l| !l.is_empty())
+            .any(|l| l == line)
+    };
+    if !has(format!("object {commit_id}")) || !has(format!("tag {tag_name}")) {
+        return Err(invalid(format!(
+            "the fetched tag object is not the tag `{tag_name}` of the commit"
+        )));
+    }
+    let signed = tag_signature(raw).ok_or(SignatureError::Unsigned)?;
+    let fingerprint = verify_signed(&signed, signers)?;
+    let payload = String::from_utf8_lossy(&signed.payload);
+    let message = payload
+        .split_once("\n\n")
+        .map(|(_, message)| message.to_owned())
+        .unwrap_or_default();
+    Ok(VerifiedTag {
+        verified: Verified {
+            fingerprint,
+            identity: signed.identity,
+            signed: "tag",
+        },
+        message,
+    })
 }
 
 fn verify_signed(signed: &Signed, signers: &AllowedSigners) -> Result<String, SignatureError> {

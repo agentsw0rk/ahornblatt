@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-default = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials", "tool-network"]
+default = ["ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "knowledge-urls", "command", "sql", "pgvector", "otel", "a2a", "systemone", "packages", "credentials", "tool-network"]
 ollama = ["dep:ahornblatt-ollama"]
 openai = ["dep:ahornblatt-openai"]
 anthropic = ["dep:ahornblatt-anthropic"]
@@ -19,7 +19,7 @@ packages = ["sandbox", "dep:ahornblatt-toolpkg", "ahornblatt-agent-tree/packages
 mcp = ["dep:ahornblatt-mcp"]
 builtin = ["dep:ahornblatt-builtin-tools"]
 git = ["dep:ahornblatt-tools-git"]
-fetch = ["dep:ahornblatt-tools-web"]
+knowledge-urls = ["dep:ahornblatt-tools-web"]
 command = ["dep:ahornblatt-tools-command"]
 sql = ["dep:ahornblatt-store-sql"]
 pgvector = ["dep:ahornblatt-store-pgvector"]
@@ -73,7 +73,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "sync"] }
+tokio = { workspace = true, features = ["fs", "sync", "time"] }
 
 
 [dev-dependencies]
@@ -111,12 +111,8 @@ name = "package_network"
 required-features = ["sandbox", "tool-network", "packages"]
 
 [[test]]
-name = "fetch_headers"
-required-features = ["builtin", "fetch"]
-
-[[test]]
 name = "workload_identity"
-required-features = ["mcp", "builtin", "git", "fetch", "command"]
+required-features = ["mcp", "builtin", "git", "command"]
 
 [[test]]
 name = "code_files"
@@ -137,6 +133,10 @@ required-features = ["packages"]
 [[test]]
 name = "loader"
 required-features = ["mcp", "builtin", "sandbox", "a2a"]
+
+[[test]]
+name = "mcp_fresh_tools"
+required-features = ["mcp"]
 
 [[test]]
 name = "mcp_server"

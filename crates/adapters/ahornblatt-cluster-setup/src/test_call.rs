@@ -74,6 +74,18 @@ pub async fn endpoint(
     scope: &Scope,
     agent: &str,
 ) -> Result<Endpoint, EndpointError> {
+    let mut found = endpoint_without_token(services, scope, agent).await?;
+    found.token = server_token::reveal(services, scope, agent).await?;
+    Ok(found)
+}
+
+/// The same without reading the server token (it stays empty): for a call that carries the
+/// bearer token of a signed-in person, so OpenBao is not touched.
+pub async fn endpoint_without_token(
+    services: &Services,
+    scope: &Scope,
+    agent: &str,
+) -> Result<Endpoint, EndpointError> {
     let namespace = secrets::guard(services, scope, agent, true)
         .await?
         .ok_or_else(|| {
@@ -94,11 +106,10 @@ pub async fn endpoint(
             ))
         })?;
     let (port, _) = ports_of(&services.cluster, &namespace, agent).await;
-    let token = server_token::reveal(services, scope, agent).await?;
     Ok(Endpoint {
         namespace,
         pod: pod.name,
         port,
-        token,
+        token: String::new(),
     })
 }

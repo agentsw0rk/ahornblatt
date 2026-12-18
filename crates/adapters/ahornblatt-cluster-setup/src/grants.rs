@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use ahornblatt_agent_deploy::gather::find_agent_namespace;
-use ahornblatt_agent_tree::{HarnessLinks, harness_references};
+use ahornblatt_agent_tree::{HarnessLinks, harness_references, worker_source};
 use ahornblatt_k8s::{Cluster, Outcome};
 use ahornblatt_spec::Harness;
 
@@ -138,6 +138,35 @@ fn spec_file_of(harness_file: &Path, harness: &Harness) -> std::path::PathBuf {
         .join(&harness.spec)
 }
 
+/// The harnesses `harness` calls: those its spec tree references, or for a worker (it has no
+/// spec) the `harness:` targets in `agent_tools` of its envelope, a pool's members included
+/// (ADR-0142 stage 5). `None`: there is no spec to read.
+fn references_of(
+    file: &Path,
+    harness: &Harness,
+    links: &HarnessLinks,
+) -> Result<Option<Vec<String>>, String> {
+    if harness.is_worker() {
+        let source = worker_source(file, harness, links)?;
+        let mut names = Vec::new();
+        for member in &source.members {
+            for target in &member.envelope.agent_tools {
+                if let Some(name) = target.strip_prefix("harness:")
+                    && !names.iter().any(|known| known == name)
+                {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+        return Ok(Some(names));
+    }
+    let spec_file = spec_file_of(file, harness);
+    if !spec_file.is_file() {
+        return Ok(None);
+    }
+    Ok(Some(harness_references(&spec_file)?))
+}
+
 /// Admits `id` (user `user`) at `target`: the entry, the mark if the entry is new, the policy.
 async fn admit(
     cluster: &Cluster,
@@ -229,12 +258,10 @@ pub async fn grant_callees(
     let Some(caller) = caller_of(cluster, harness_file).await? else {
         return Ok(Vec::new());
     };
-    let spec_file = spec_file_of(harness_file, &caller.harness);
     // Without the spec nothing is known about the references: grant nothing, withdraw nothing.
-    if !spec_file.is_file() {
+    let Some(references) = references_of(harness_file, &caller.harness, &caller.links)? else {
         return Ok(Vec::new());
-    }
-    let references = harness_references(&spec_file)?;
+    };
     let identities = references
         .iter()
         .map(|name| caller.links.resolve_identity(name))
@@ -327,7 +354,7 @@ pub async fn admit_callers(
         if harness.name == target_caller.harness.name {
             continue;
         }
-        let Ok(references) = harness_references(&spec_file_of(file, harness)) else {
+        let Ok(Some(references)) = references_of(file, harness, links) else {
             continue;
         };
         if !references.contains(&target_caller.harness.name) {

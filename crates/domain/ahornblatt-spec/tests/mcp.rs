@@ -194,3 +194,70 @@ fn spec_with_tool_named(name: &str) -> AgentSpec {
     )
     .unwrap()
 }
+
+fn timeout_errors(server: Value) -> Vec<(String, ValidationErrorKind)> {
+    spec(json!({ "remote": server }), json!([]))
+        .validate()
+        .err()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|error| (error.path, error.kind))
+        .collect()
+}
+
+#[test]
+fn accepts_a_timeout_of_seconds_minutes_or_hours_up_to_two_hours() {
+    for timeout in ["90s", "30m", "2h", "120m"] {
+        let server =
+            json!({ "url": "https://mcp.example.com/mcp", "tools": [], "timeout": timeout });
+        assert_eq!(timeout_errors(server), [], "{timeout}");
+    }
+}
+
+#[test]
+fn refuses_a_timeout_that_is_no_duration_zero_or_too_long_with_a_pointer() {
+    for timeout in ["30", "0s", "-5m", "1.5h", "2h1s", "3h", "", "m", "10 m"] {
+        let server =
+            json!({ "url": "https://mcp.example.com/mcp", "tools": [], "timeout": timeout });
+        let errors = timeout_errors(server);
+        assert!(
+            matches!(errors.as_slice(), [(path, ValidationErrorKind::InvalidTimeout { .. })]
+                if path == "/mcp_servers/remote/timeout"),
+            "{timeout}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn a_server_without_tools_or_with_a_star_offers_all_its_tools() {
+    let spec = spec(
+        json!({ "all": { "url": "http://x/mcp" }, "star": { "url": "http://y/mcp", "tools": "*" },
+                "some": { "url": "http://z/mcp", "tools": ["a"] } }),
+        json!(["add"]),
+    );
+
+    assert!(spec.mcp_servers["all"].all_tools());
+    assert!(spec.mcp_servers["star"].all_tools());
+    assert!(!spec.mcp_servers["some"].all_tools());
+    assert_eq!(spec.validate(), Ok(()));
+    assert_eq!(spec.external_tools(), ["a"]);
+    let written: Value = serde_json::from_str(&spec.to_json()).unwrap();
+    assert_eq!(written["mcp_servers"]["all"]["tools"], "*");
+    assert_eq!(written["mcp_servers"]["some"]["tools"], json!(["a"]));
+}
+
+#[test]
+fn a_star_inside_a_list_or_any_other_text_is_refused() {
+    for tools in [json!(["*", "a"]), json!("all"), json!(3)] {
+        let error = AgentSpec::from_json(
+            &json!({ "spec_version": 1, "name": "agent", "model": { "provider": "ollama", "id": "m" },
+                     "mcp_servers": { "s": { "url": "http://x/mcp", "tools": tools } },
+                     "strategy": { "kind": "single_run" } })
+            .to_string(),
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(error.starts_with("/mcp_servers/s/tools: "), "{error}");
+    }
+}

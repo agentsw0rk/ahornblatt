@@ -343,3 +343,50 @@ async fn a_pod_log_can_be_streamed_in_lines_and_a_crash_loop_has_a_waiting_reaso
         .unwrap_err();
     assert_eq!(error.status, Some(404));
 }
+
+#[tokio::test]
+async fn a_strategic_patch_changes_one_container_of_a_deployment_by_name() {
+    let fake = FakeCluster::new();
+    let path = "/apis/apps/v1/namespaces/a/deployments/d";
+    fake.insert(
+        path,
+        json!({"kind": "Deployment", "metadata": {"name": "d", "namespace": "a",
+            "annotations": {"old": "x"}},
+            "spec": {"template": {"spec": {"containers": [
+                {"name": "main", "image": "one", "env": [{"name": "K", "value": "v"}]},
+                {"name": "side", "image": "two"}]}}}}),
+    );
+    fake.cluster()
+        .patch_strategic(
+            &kinds::DEPLOYMENT,
+            Some("a"),
+            "d",
+            &json!({"metadata": {"annotations": {"mark": "yes", "old": null}},
+                "spec": {"template": {"spec": {"containers": [{"name": "main", "image": "new"}]}}}}),
+        )
+        .await
+        .unwrap();
+    let after = fake.object(path).unwrap();
+    assert_eq!(after["metadata"]["annotations"], json!({"mark": "yes"}));
+    assert_eq!(
+        after["spec"]["template"]["spec"]["containers"],
+        json!([{"name": "main", "image": "new", "env": [{"name": "K", "value": "v"}]},
+            {"name": "side", "image": "two"}])
+    );
+    let missing = fake
+        .cluster()
+        .patch_strategic(&kinds::DEPLOYMENT, Some("a"), "gone", &json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(missing.status, Some(404));
+}
+
+#[tokio::test]
+async fn a_cluster_names_the_namespace_it_works_in_by_default() {
+    let fake = FakeCluster::new();
+    assert_eq!(fake.cluster().default_namespace(), "default");
+    assert_eq!(
+        fake.cluster_in("studio-ns").default_namespace(),
+        "studio-ns"
+    );
+}

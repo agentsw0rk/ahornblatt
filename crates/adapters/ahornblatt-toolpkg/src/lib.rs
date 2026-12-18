@@ -13,6 +13,7 @@ mod metadata;
 pub mod network;
 mod pack;
 mod policy;
+pub mod release;
 mod resolve;
 pub mod scaffold;
 pub mod setup;

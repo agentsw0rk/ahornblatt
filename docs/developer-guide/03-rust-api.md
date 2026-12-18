@@ -32,10 +32,10 @@ Most programs need only `use ahornblatt::prelude::*;`. Without it, `AgentSpec::f
 By default, everything is enabled:
 
 ```toml
-default = ["macros", "ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "fetch", "command", "sql", "otel", "a2a"]
+default = ["macros", "ollama", "openai", "anthropic", "gemini", "bedrock", "sandbox", "mcp", "builtin", "git", "knowledge-urls", "command", "sql", "otel", "a2a"]
 ```
 
-The built-in tools are split by dependency (ADR-0108): `builtin` brings the light tools (files, key-value, to-do, think, user I/O), `git` the git tools (libgit2), `fetch` the `fetch` tool (HTTP client), `command` the `run_command` tool (process spawning, Unix only) tool. A spec that uses a group whose feature is off fails before the run with `this build has no git tools (feature `git`)` (likewise `fetch`, `command`).
+The built-in tools are split by dependency (ADR-0108): `builtin` brings the light tools (files, key-value, to-do, think, user I/O), `git` the git tools (libgit2), `knowledge-urls` the page loader of knowledge URLs (HTTP client), `command` the `run_command` tool (process spawning, Unix only) tool. A spec that uses a group whose feature is off fails before the run with `this build has no git tools (feature `git`)` (likewise `fetch`, `command`).
 
 If you want a leaner build, you turn off the default features and pick what you need. Note: the
 `ahornblatt::loader` module only exists with `mcp`, `builtin`, `sandbox` and `a2a` together,

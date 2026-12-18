@@ -16,7 +16,12 @@ use crate::policy::covers;
 #[serde(deny_unknown_fields)]
 pub struct NetworkDeclaration {
     /// Hosts the tool calls: an exact host or `*.domain`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
+    /// The hosts are the ones the spec's grant lists (ADR-0141 stage 4): no host list here, the
+    /// grant is the review; it stays explicit hosts, bounded by the workspace policy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hosts_from_grant: bool,
     /// Names of the environment variables (secrets) the tool's requests need; a grant has to
     /// provide them through its headers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -36,8 +41,17 @@ pub struct NetworkDeclaration {
 impl NetworkDeclaration {
     /// Why the declaration cannot be used, if it cannot.
     pub fn problem(&self) -> Option<String> {
-        if self.hosts.is_empty() {
-            return Some("`network` needs at least one host".into());
+        if self.hosts_from_grant {
+            if !self.hosts.is_empty() {
+                return Some("`hosts` and `hosts_from_grant` exclude each other".into());
+            }
+            if !self.headers.is_empty() {
+                return Some(
+                    "header templates need declared `hosts`; with `hosts_from_grant` the grant sets the headers".into(),
+                );
+            }
+        } else if self.hosts.is_empty() {
+            return Some("`network` needs at least one host (or `hosts_from_grant`: true)".into());
         }
         if let Some(host) = self.hosts.iter().find(|host| bad_host(host)) {
             return Some(format!("'{host}' is not a host name (exact or `*.domain`)"));
@@ -103,6 +117,12 @@ impl NetworkDeclaration {
         let mut notes = Vec::new();
         let mut hosts: Vec<String> = Vec::new();
         for host in &grant.allowed_hosts {
+            if self.hosts_from_grant {
+                if !hosts.contains(host) {
+                    hosts.push(host.clone());
+                }
+                continue;
+            }
             let kept = self.hosts.iter().find_map(|declared| {
                 if covers(declared, host) {
                     Some(host.clone())
@@ -150,12 +170,13 @@ impl NetworkDeclaration {
             .insecure_http
             .iter()
             .filter(|entry| {
-                let keep = self.insecure_http.iter().any(|declared| {
-                    declared.eq_ignore_ascii_case(entry)
-                        || entry
-                            .rsplit_once(':')
-                            .is_some_and(|(host, _)| declared.eq_ignore_ascii_case(host))
-                });
+                let keep = self.hosts_from_grant
+                    || self.insecure_http.iter().any(|declared| {
+                        declared.eq_ignore_ascii_case(entry)
+                            || entry
+                                .rsplit_once(':')
+                                .is_some_and(|(host, _)| declared.eq_ignore_ascii_case(host))
+                    });
                 if !keep {
                     notes.push(format!(
                         "plain http to '{entry}' is not declared by the package and was removed"
@@ -169,6 +190,9 @@ impl NetworkDeclaration {
             .headers
             .iter()
             .filter_map(|(host, values)| {
+                if self.hosts_from_grant {
+                    return Some((host.clone(), values.clone()));
+                }
                 let key = hosts.iter().find(|kept| {
                     kept.eq_ignore_ascii_case(host)
                         || grant.allowed_hosts.iter().zip(std::iter::repeat(())).any(
@@ -190,6 +214,9 @@ impl NetworkDeclaration {
             .auth
             .iter()
             .filter_map(|(host, auth)| {
+                if self.hosts_from_grant {
+                    return Some((host.clone(), auth.clone()));
+                }
                 let kept = hosts.iter().find(|kept| kept.eq_ignore_ascii_case(host));
                 if kept.is_none() {
                     notes.push(format!("auth for '{host}' was removed with the host"));

@@ -124,6 +124,19 @@ pub fn node(kind: &str, params: &Value) -> Option<String> {
                 params.get("type")?.as_str()?
             ));
         }
+        "report_result" => {
+            let allowed: Option<Vec<String>> = params
+                .get("allowed_statuses")?
+                .as_array()?
+                .iter()
+                .map(|status| status.as_str().map(|status| format!("{status:?}")))
+                .collect();
+            return Some(format!(
+                "ahornblatt_agents::nodes::report_result::<{}>(&[{}])",
+                params.get("type")?.as_str()?,
+                allowed?.join(", ")
+            ));
+        }
         "llm_moderate" => {
             let model = match (params.get("provider"), params.get("id")) {
                 (Some(_), Some(_)) => format!("Some({})", model_from_params(params)?),

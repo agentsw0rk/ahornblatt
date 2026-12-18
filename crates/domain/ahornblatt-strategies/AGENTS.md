@@ -3,7 +3,7 @@
 **Layer:** `domain` · **Status:** the strategy templates, split off from `ahornblatt-spec` in ADR-0108 stage 6.
 
 ## Purpose
-`expand(&StrategySpec) -> Result<Expansion, String>` turns `strategy { kind, params }` (ADR-0041) into an ordinary graph plus the types it needs (`Expansion { graph, types }`): the templates `single_run` (with `parallel_tools`, `moderate`), `react`, `verified` and `chat` (F05.12, ADR-0066, ADR-0076). The parameters are checked with `check_params` from `ahornblatt-graph`; errors are plain messages that `ahornblatt-spec` wraps into `SpecError::Strategy`. `VERIFICATION_TYPE` and `MODERATION_TYPE` name the types a template adds.
+`expand(&StrategySpec) -> Result<Expansion, String>` turns `strategy { kind, params }` (ADR-0041) into an ordinary graph plus the types it needs (`Expansion { graph, types }`): the templates `single_run` (with `parallel_tools`, `moderate`), `react`, `verified` and `chat` (F05.12, ADR-0066, ADR-0076). The parameters are checked with `check_params` from `ahornblatt-graph`; errors are plain messages that `ahornblatt-spec` wraps into `SpecError::Strategy`. `VERIFICATION_TYPE` and `MODERATION_TYPE` name the types a template adds. `report_result(graph, &ResultSpec)` (ADR-0143 D6, F13.19) redirects every edge into `finish` to the node `report` (`report_result`, params `type` = `AgentResult`, `allowed_statuses`) followed by `report -> finish`; `from_json` calls it for a spec with `definition.result`.
 
 Not here: merging the expansion into an `AgentSpec` (user type collisions, "strategy next to graph") – that is `AgentSpecExt::from_json` in `ahornblatt-spec`.
 

@@ -113,26 +113,12 @@ fn http_mcp_servers_and_remote_agents_are_destinations_but_stdio_is_not() {
 }
 
 #[test]
-fn fetch_hosts_are_listed_as_given_with_443_and_80_when_http_is_allowed() {
-    let all = derive(json!({"builtin_tools": {"tools": ["fetch"], "fetch": {
-        "allowed_hosts": ["*.Example.com", "10.0.0.5"], "allow_http": true}}}));
-    let pattern: Vec<_> = all
-        .iter()
-        .filter(|d| d.host.as_deref() == Some("*.example.com"))
-        .map(|d| d.port)
-        .collect();
-    assert_eq!(pattern, [Some(80), Some(443)]);
-    assert_eq!(
-        find(&all, "10.0.0.5").pointer,
-        "/builtin_tools/fetch/allowed_hosts/1"
-    );
-}
-
-#[test]
-fn a_fetch_host_inside_the_cluster_has_no_fixed_port() {
-    let all = derive(json!({"builtin_tools": {"tools": ["fetch"], "fetch": {
-        "allowed_hosts": ["target.target.svc", "*.team.svc", "api.example.com"],
-        "allow_http": true}}}));
+fn a_granted_host_inside_the_cluster_has_no_fixed_port() {
+    let all = derive(json!({"tool_packages": [{
+        "git": "https://github.com/agentsw0rk/ahornblatt-tool-packages.git", "path": "fetch", "tag": "fetch-v0.1.0",
+        "network": {"fetch": {
+            "allowed_hosts": ["target.target.svc", "*.team.svc", "api.example.com"],
+            "insecure_http": ["target.target.svc", "*.team.svc"]}}}]}));
     for host in ["target.target.svc", "*.team.svc"] {
         let entries: Vec<_> = all
             .iter()
@@ -168,8 +154,9 @@ fn a_fetch_host_inside_the_cluster_has_no_fixed_port() {
 
 #[test]
 fn a_cluster_host_survives_resolving_and_shows_in_the_text_format() {
-    let all = derive(json!({"builtin_tools": {"tools": ["fetch"], "fetch": {
-        "allowed_hosts": ["target.target.svc"]}}}));
+    let all = derive(json!({"tool_packages": [{
+        "git": "https://github.com/agentsw0rk/ahornblatt-tool-packages.git", "path": "fetch", "tag": "fetch-v0.1.0",
+        "network": {"fetch": {"allowed_hosts": ["target.target.svc"]}}}]}));
     let resolved = resolve_all(&all, &|_| None);
     assert_eq!(resolved, all);
     let line = ahornblatt_egress::to_text(&resolved);
@@ -373,4 +360,17 @@ fn insecure_http_entries_are_listed_with_their_port_or_80() {
         .find(|d| d.host.as_deref() == Some("svc.team.svc"))
         .unwrap();
     assert!(svc.any_port && svc.port.is_none());
+}
+
+#[test]
+fn an_mcp_url_with_a_placeholder_names_its_variable() {
+    let all = derive(json!({"mcp_servers": {"studio": {
+        "url": "${AHORNBLATT_STUDIO_URL}/mcp", "tools": "*" }}}));
+
+    let studio = all
+        .iter()
+        .find(|destination| destination.pointer == "/mcp_servers/studio/url")
+        .unwrap_or_else(|| panic!("no studio in {all:#?}"));
+    assert_eq!(studio.host, None);
+    assert_eq!(studio.from_env.as_deref(), Some("AHORNBLATT_STUDIO_URL"));
 }

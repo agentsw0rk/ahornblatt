@@ -1,6 +1,6 @@
 //! Spans from agent events (F06.10, ADR-0049).
 
-use ahornblatt_agents::events::{AgentEvent, Feature, OnBehalfOf, TraceParent};
+use ahornblatt_agents::events::{AgentEvent, Feature, OnBehalfOf, ResultSource, TraceParent};
 use ahornblatt_otel::OtelFeature;
 use ahornblatt_prompt::{LlModel, Message, ToolCall, ToolResult};
 use opentelemetry::global::BoxedTracer;
@@ -15,6 +15,8 @@ fn run(feature: &OtelFeature) {
             caller: None,
             trace_parent: None,
             on_behalf_of: None,
+            definition: None,
+            worker: None,
         },
         AgentEvent::NodeStarting {
             path: vec!["call_llm".into()],
@@ -202,6 +204,8 @@ fn turns_moderations_into_spans_with_their_verdict() {
             caller: None,
             trace_parent: None,
             on_behalf_of: None,
+            definition: None,
+            worker: None,
         },
         AgentEvent::NodeStarting {
             path: vec!["moderate".into()],
@@ -281,6 +285,8 @@ fn turns_decisions_into_spans_with_their_verdict() {
             caller: None,
             trace_parent: None,
             on_behalf_of: None,
+            definition: None,
+            worker: None,
         },
         AgentEvent::NodeStarting {
             path: vec!["route".into()],
@@ -373,6 +379,8 @@ fn records_token_usage_on_chat_spans() {
             caller: None,
             trace_parent: None,
             on_behalf_of: None,
+            definition: None,
+            worker: None,
         },
         AgentEvent::LlmCallStarting {
             model: LlModel::new("anthropic", "claude-haiku-5-5"),
@@ -433,6 +441,8 @@ fn records_the_reported_model_on_chat_spans() {
             caller: None,
             trace_parent: None,
             on_behalf_of: None,
+            definition: None,
+            worker: None,
         },
         AgentEvent::LlmCallStarting {
             model: LlModel::new("anthropic", "claude-haiku-5-5"),
@@ -475,6 +485,8 @@ fn records_the_total_usage_on_the_agent_span() {
         caller: None,
         trace_parent: None,
         on_behalf_of: None,
+        definition: None,
+        worker: None,
     });
     feature.on_event(&AgentEvent::AgentCompleted {
         output: json!("Hi"),
@@ -518,6 +530,8 @@ fn records_the_caller_on_the_agent_span_when_there_is_one() {
             caller: caller.map(str::to_owned),
             trace_parent: None,
             on_behalf_of: None,
+            definition: None,
+            worker: None,
         });
         feature.on_event(&AgentEvent::AgentCompleted {
             output: json!("Hi"),
@@ -561,6 +575,8 @@ fn records_the_person_on_the_agent_span_when_there_is_one() {
             caller: None,
             trace_parent: None,
             on_behalf_of,
+            definition: None,
+            worker: None,
         });
         feature.on_event(&AgentEvent::AgentCompleted {
             output: json!("Hi"),
@@ -601,6 +617,8 @@ fn records_costs_on_chat_and_agent_spans() {
             caller: None,
             trace_parent: None,
             on_behalf_of: None,
+            definition: None,
+            worker: None,
         },
         AgentEvent::LlmCallStarting {
             model: LlModel::new("anthropic", "claude-haiku-5-5"),
@@ -642,6 +660,8 @@ fn records_for_each_elements_as_span_events() {
         caller: None,
         trace_parent: None,
         on_behalf_of: None,
+        definition: None,
+        worker: None,
     });
     feature.on_event(&AgentEvent::ForEachItemStarting {
         node: "each".into(),
@@ -707,6 +727,8 @@ fn gives_the_headers_of_the_tool_call_span_for_a_call_out_of_the_run() {
         caller: None,
         trace_parent: None,
         on_behalf_of: None,
+        definition: None,
+        worker: None,
     });
     start_tool_call(&feature, "a", "reviewer");
     start_tool_call(&feature, "b", "other");
@@ -751,6 +773,8 @@ fn gives_the_innermost_open_node_for_a_call_without_a_tool_call_id() {
         caller: None,
         trace_parent: None,
         on_behalf_of: None,
+        definition: None,
+        worker: None,
     });
     feature.on_event(&AgentEvent::NodeStarting {
         path: vec!["review".into()],
@@ -796,6 +820,8 @@ fn spans_of_run_with(trace_parent: Option<TraceParent>) -> (Vec<SpanData>, Vec<(
         caller: None,
         trace_parent,
         on_behalf_of: None,
+        definition: None,
+        worker: None,
     });
     let headers = feature.trace_headers(None);
     feature.on_event(&AgentEvent::AgentCompleted {
@@ -857,4 +883,53 @@ fn without_a_trace_parent_the_agent_span_is_a_root() {
 
     let agent = span(&spans, "invoke_agent calculator");
     assert_eq!(agent.parent_span_id, opentelemetry::trace::SpanId::INVALID);
+}
+
+#[test]
+fn records_result_checks_as_span_events() {
+    let (exporter, provider) = setup();
+    let feature = OtelFeature::new(BoxedTracer::new(Box::new(provider.tracer("test"))), "flow");
+    feature.on_event(&AgentEvent::AgentStarting {
+        input: json!("Hello"),
+        caller: None,
+        trace_parent: None,
+        on_behalf_of: None,
+        definition: None,
+        worker: None,
+    });
+    feature.on_event(&AgentEvent::ResultChecked {
+        status: Some("completed".into()),
+        source: ResultSource::Model,
+        problems: vec!["/criteria_met: criterion 2 is not met".into()],
+    });
+    feature.on_event(&AgentEvent::AgentCompleted {
+        output: json!("Hi"),
+        usage: None,
+        cost: None,
+    });
+
+    let spans = exporter.get_finished_spans().unwrap();
+    let agent = span(&spans, "invoke_agent flow");
+    let event = &agent.events.events[0];
+    let attribute = |key: &str| {
+        event
+            .attributes
+            .iter()
+            .find(|attribute| attribute.key.as_str() == key)
+            .map(|attribute| attribute.value.to_string())
+    };
+
+    assert_eq!(event.name.as_ref(), "result_checked");
+    assert_eq!(
+        attribute("ahornblatt.result.status").as_deref(),
+        Some("completed")
+    );
+    assert_eq!(
+        attribute("ahornblatt.result.source").as_deref(),
+        Some("model")
+    );
+    assert_eq!(
+        attribute("ahornblatt.result.problems").as_deref(),
+        Some("1")
+    );
 }

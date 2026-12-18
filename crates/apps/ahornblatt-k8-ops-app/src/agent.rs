@@ -117,6 +117,7 @@ pub async fn run(
             crate::build::run(services, io, options).await
         }
         AgentCommand::Deploy {
+            schedule_image,
             name,
             harness,
             image,
@@ -149,6 +150,7 @@ pub async fn run(
                 .map(|file| crate::harness::read(&file).map(|read| (file, read)))
                 .transpose()?;
             let mut placement = None;
+            let mut worker = None;
             let harness_file = harness.as_ref().map(|(file, _)| file.clone());
             // The harness's `egress` is the one source of the switch (decision 6).
             let harness_egress = harness.as_ref().is_some_and(|(_, harness)| harness.egress);
@@ -159,6 +161,17 @@ pub async fn run(
                 );
             }
             let egress = egress || harness_egress;
+            // Likewise `identity` (ADR-0144 D7).
+            let harness_identity = harness
+                .as_ref()
+                .is_some_and(|(_, harness)| harness.identity);
+            if harness_identity && identity {
+                return Err(
+                    "--identity: the harness file sets `identity` already; change it there or leave the flag out"
+                        .to_owned(),
+                );
+            }
+            let identity = identity || harness_identity;
             let egress_defaults = match &harness {
                 Some((file, harness)) => ahornblatt_agent_deploy::harness::egress_options(
                     harness,
@@ -180,7 +193,19 @@ pub async fn run(
                     Ok(flag_given || in_file)
                 }
             };
-            let otel_on = refuse_twice("--otel", "observability.otel", otel, in_harness.otel)?;
+            // A harness without `observability` takes the workspace's trace default (ADR-0145 D4).
+            let (workspace_otel, workspace_endpoint) = match &harness {
+                Some((file, harness)) => {
+                    let config = ahornblatt_agent_tree::harness_config(file)?;
+                    (
+                        config.otel && harness.observability.is_none(),
+                        config.otel_endpoint,
+                    )
+                }
+                None => (false, None),
+            };
+            let otel_on = refuse_twice("--otel", "observability.otel", otel, in_harness.otel)?
+                || workspace_otel;
             let otel_content = refuse_twice(
                 "--otel-content",
                 "observability.otel_content",
@@ -251,10 +276,23 @@ pub async fn run(
                 ),
                 (None, Some((file, harness))) => {
                     let placed = crate::harness::place(&file, &harness)?;
+                    // A worker has no spec tree: its envelopes are the input (ADR-0142).
+                    if harness.is_worker() {
+                        let links = ahornblatt_agent_tree::HarnessLinks::for_harness_file(&file)?;
+                        worker = Some(ahornblatt_agent_tree::worker_source(
+                            &file, &harness, &links,
+                        )?);
+                    }
                     // The workspace's Ollama address joins the env of a spec tree that uses
                     // Ollama (ADR-0128 H14).
-                    let (harness, ollama) =
-                        ahornblatt_agent_deploy::ollama::for_harness_file(&harness, &file)?;
+                    let (harness, ollama) = if worker.is_some() {
+                        (
+                            harness,
+                            ahornblatt_agent_deploy::ollama::OllamaHost::NotUsed,
+                        )
+                    } else {
+                        ahornblatt_agent_deploy::ollama::for_harness_file(&harness, &file)?
+                    };
                     if ollama == ahornblatt_agent_deploy::ollama::OllamaHost::Missing {
                         io.error(&format!(
                             "warning: {}",
@@ -342,6 +380,7 @@ pub async fn run(
                 pull_secret,
                 otel: otel_on.then(|| deploy::OtelOptions {
                     endpoint: otel_endpoint
+                        .or(workspace_endpoint)
                         .unwrap_or_else(|| deploy::DEFAULT_OTEL_ENDPOINT.to_owned()),
                     content: otel_content,
                 }),
@@ -368,6 +407,8 @@ pub async fn run(
                 owner: placement.as_ref().and_then(|p| p.owner.clone()),
                 namespace: placement.map(|p| p.identity.namespace),
                 harness: harness_file,
+                schedule_image,
+                worker,
             };
             deploy::deploy(services, io, options).await
         }

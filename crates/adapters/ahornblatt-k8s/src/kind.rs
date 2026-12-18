@@ -87,6 +87,9 @@ pub mod kinds {
         true,
     );
     pub const NODE: Kind = kind("", "v1", "Node", "nodes", false);
+    /// The sandbox classes of the cluster (`runtimeClassName` of a pod, ADR-0142).
+    pub const RUNTIME_CLASS: Kind =
+        kind("node.k8s.io", "v1", "RuntimeClass", "runtimeclasses", false);
     pub const DEPLOYMENT: Kind = kind("apps", "v1", "Deployment", "deployments", true);
     pub const STATEFUL_SET: Kind = kind("apps", "v1", "StatefulSet", "statefulsets", true);
     pub const DAEMON_SET: Kind = kind("apps", "v1", "DaemonSet", "daemonsets", true);

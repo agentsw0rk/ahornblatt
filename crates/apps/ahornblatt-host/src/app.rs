@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ahornblatt_agents::approval::ToolApprover;
+use ahornblatt_agents::approval::{ApprovalAnswer, ToolApprover};
 use ahornblatt_agents::checkpoints::CheckpointStore;
 use ahornblatt_agents::events::{Feature, OnBehalfOf, TraceParent};
 use ahornblatt_agents::memory::ChatHistoryStore;
@@ -10,6 +10,7 @@ use ahornblatt_agents::run_handles::RunHandles;
 use ahornblatt_agents::{Budget, FrameSink};
 use ahornblatt_prompt::{Attachment, Prices};
 use ahornblatt_spec::AgentSpec;
+use ahornblatt_tools::DynTool;
 
 /// Features per agent, e.g. a tracing feature with the name of the spec.
 pub type AgentFeatures = Arc<dyn Fn(&AgentSpec) -> Vec<Arc<dyn Feature>> + Send + Sync>;
@@ -39,6 +40,12 @@ pub struct RunOptions {
     /// Continue the run in `checkpoints` instead of starting one (ADR-0034); see
     /// [`RunOptions::resuming`].
     pub resume: bool,
+    /// Continue the run in `checkpoints`, which ended `blocked`, with this decision (ADR-0143
+    /// D8); see [`RunOptions::continuing`].
+    pub continue_with: Option<String>,
+    /// Continue the run in `checkpoints`, which paused at tool calls that need an approval,
+    /// with this decision (ADR-0149); see [`RunOptions::approving`].
+    pub approval: Option<ApprovalAnswer>,
     /// The SPIFFE ID of the calling workload, reported as `caller` in `agent_starting`
     /// (ADR-0109).
     pub caller: Option<String>,
@@ -47,6 +54,10 @@ pub struct RunOptions {
     pub trace_parent: Option<TraceParent>,
     /// The person the run acts for, reported as `on_behalf_of` in `agent_starting` (ADR-0111).
     pub on_behalf_of: Option<OnBehalfOf>,
+    /// Further tools of this run, like `RunExtras.tools`: they replace same-named ones. The tools
+    /// of `"*"` MCP servers need not be among them, `ProvisionedAgent::run_handles` lists them for
+    /// every run (ADR-0147 Q27).
+    pub tools: Vec<Arc<dyn DynTool>>,
 }
 
 impl RunOptions {
@@ -55,6 +66,34 @@ impl RunOptions {
     pub fn resuming(mut self, store: Arc<dyn CheckpointStore>, run_id: &str) -> Self {
         self.checkpoints = Some((store, run_id.to_owned()));
         self.resume = true;
+        self
+    }
+
+    /// Options that continue run `run_id`, which ended `blocked`, from its last checkpoint in
+    /// `store` with `decision` (the entry point `continue_provisioned` of a generated crate with
+    /// `definition.result` sets this itself).
+    pub fn continuing(
+        mut self,
+        store: Arc<dyn CheckpointStore>,
+        run_id: &str,
+        decision: &str,
+    ) -> Self {
+        self.checkpoints = Some((store, run_id.to_owned()));
+        self.continue_with = Some(decision.to_owned());
+        self
+    }
+
+    /// Options that continue run `run_id`, which paused at tool calls that need an approval,
+    /// from its last checkpoint in `store` with `answer` (ADR-0149); every entry point of a
+    /// generated crate (`run_provisioned`, `resume_provisioned`) can run them.
+    pub fn approving(
+        mut self,
+        store: Arc<dyn CheckpointStore>,
+        run_id: &str,
+        answer: ApprovalAnswer,
+    ) -> Self {
+        self.checkpoints = Some((store, run_id.to_owned()));
+        self.approval = Some(answer);
         self
     }
 
@@ -70,9 +109,12 @@ impl RunOptions {
             attachments: self.attachments.clone(),
             checkpoints: self.checkpoints.clone(),
             resume: self.resume,
+            continue_with: self.continue_with.clone(),
+            approval: self.approval.clone(),
             caller: self.caller.clone(),
             trace_parent: self.trace_parent.clone(),
             on_behalf_of: self.on_behalf_of.clone(),
+            tools: self.tools.clone(),
         }
     }
 }
@@ -89,6 +131,19 @@ mod tests {
             RunOptions::default().resuming(Arc::new(MemoryCheckpointStore::default()), "r1");
         let handles = options.handles(None);
         assert!(handles.resume);
+        assert_eq!(handles.checkpoints.map(|(_, id)| id).as_deref(), Some("r1"));
+    }
+
+    #[test]
+    fn continuing_options_name_the_checkpoints_and_the_decision() {
+        let options = RunOptions::default().continuing(
+            Arc::new(MemoryCheckpointStore::default()),
+            "r1",
+            "Use serde.",
+        );
+        let handles = options.handles(None);
+        assert!(!handles.resume);
+        assert_eq!(handles.continue_with.as_deref(), Some("Use serde."));
         assert_eq!(handles.checkpoints.map(|(_, id)| id).as_deref(), Some("r1"));
     }
 

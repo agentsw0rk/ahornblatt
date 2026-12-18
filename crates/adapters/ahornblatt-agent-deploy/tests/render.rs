@@ -22,6 +22,7 @@ fn input() -> DeployInput {
             ingress_class: Some("traefik".to_owned()),
             otel: None,
             events: false,
+            checkpoints: false,
         },
         env: vec![("LOG_LEVEL".to_owned(), "info".to_owned())],
         config: "[credentials.variables]\nAHORNBLATT_SERVER_TOKEN = \"openbao:kv/agents/reviewer/server-token#value\"\n".to_owned(),
@@ -31,6 +32,7 @@ fn input() -> DeployInput {
         users: None,
         pull_secret: None,
         egress_policy: None,
+        worker: None,
     }
 }
 
@@ -283,4 +285,92 @@ fn a_service_started_from_a_tree_gets_the_users_file_as_a_flag() {
         .collect();
     let at = words.iter().position(|w| *w == "--users").expect("--users");
     assert_eq!(words[at + 1], "/etc/ahornblatt/users/users.json");
+}
+
+fn env_value(container: &serde_json::Value, name: &str) -> Option<String> {
+    container["env"]
+        .as_array()?
+        .iter()
+        .find(|var| var["name"] == name)
+        .and_then(|var| var["value"].as_str().map(str::to_owned))
+}
+
+#[test]
+fn an_agent_with_approval_tools_gets_a_checkpoint_directory_in_the_data_volume() {
+    let mut with = input();
+    with.settings.checkpoints = true;
+    let container = container_of(&render(&with));
+    assert_eq!(
+        env_value(&container, "AHORNBLATT_RUNS_DIR").as_deref(),
+        Some("/data/runs")
+    );
+    assert!(
+        container["volumeMounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|mount| mount["name"] == "data" && mount["mountPath"] == "/data"),
+        "/data/runs lies in the data volume"
+    );
+}
+
+#[test]
+fn an_agent_without_approval_tools_renders_byte_for_byte_as_before() {
+    let plain = to_yaml(&render(&input()));
+    assert!(!plain.contains("RUNS_DIR") && !plain.contains("runs-dir"));
+    let mut with = input();
+    with.settings.checkpoints = true;
+    assert_ne!(plain, to_yaml(&render(&with)));
+}
+
+#[test]
+fn a_service_started_from_a_tree_gets_the_runs_directory_as_a_flag() {
+    let mut with_tree = input();
+    with_tree.settings.checkpoints = true;
+    with_tree.tree = Some(ahornblatt_agent_deploy::agent_files::TreeMap {
+        object: serde_json::json!({"apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"name": "ahornblatt-agent", "namespace": "reviewer"}}),
+        root_path: "/agent/root.json".to_owned(),
+        mounts: vec![],
+        size: 0,
+        files: 1,
+        writable: vec![],
+    });
+    let container = container_of(&render(&with_tree));
+    let words: Vec<&str> = container["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|w| w.as_str())
+        .collect();
+    let at = words
+        .iter()
+        .position(|w| *w == "--runs-dir")
+        .expect("--runs-dir");
+    assert_eq!(words[at + 1], "/data/runs");
+    assert_eq!(env_value(&container, "AHORNBLATT_RUNS_DIR"), None);
+}
+
+#[test]
+fn a_spec_file_with_approval_tools_needs_checkpoints() {
+    use ahornblatt_agent_deploy::harness::needs_checkpoints;
+    let dir = std::env::temp_dir().join(format!("needs-checkpoints-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let plain = write(
+        "plain.json",
+        r#"{"spec_version":1,"name":"a","model":{"provider":"ollama","id":"m"},"strategy":{"kind":"single_run"}}"#,
+    );
+    let gated = write(
+        "gated.json",
+        r#"{"spec_version":1,"name":"a","model":{"provider":"ollama","id":"m"},"strategy":{"kind":"single_run"},"approval":{"tools":["*"]}}"#,
+    );
+    assert!(!needs_checkpoints(&plain));
+    assert!(needs_checkpoints(&gated));
+    assert!(!needs_checkpoints(&dir.join("missing.json")));
+    std::fs::remove_dir_all(&dir).ok();
 }

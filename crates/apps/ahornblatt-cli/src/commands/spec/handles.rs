@@ -15,13 +15,21 @@ use serde_json::Value;
 /// tool in shell mode (ADR-0099). It shows what is about to happen on stderr and reads
 /// `j`/`ja`/`y`/`yes`.
 pub fn console_approver(spec: &AgentSpec) -> Option<ToolApprover> {
+    use std::io::IsTerminal as _;
+    // The tools of `approval.tools` are asked on a terminal only; a run without one pauses at
+    // them when it has checkpoints (ADR-0149).
+    let listed = spec
+        .approval
+        .as_ref()
+        .is_some_and(|approval| !approval.tools.is_empty())
+        && std::io::stdin().is_terminal();
     let builds = spec.self_tools.as_ref().is_some_and(|tools| tools.confirm);
     let commands = spec
         .builtin_tools
         .as_ref()
         .and_then(|builtin| builtin.command.as_ref())
         .is_some_and(|command| command.needs_approval());
-    if !builds && !commands {
+    if !builds && !commands && !listed {
         return None;
     }
     Some(Arc::new(|call: &ToolCall| {
@@ -56,18 +64,32 @@ fn approval_question(call: &ToolCall) -> String {
             call.args["command"].as_str().unwrap_or("?")
         );
     }
+    if builds_a_tool(call) {
+        return format!(
+            "The agent wants to build the tool '{}': {}\n---\n{}\n---\nBuild? [y/N] ",
+            call.args["name"].as_str().unwrap_or("?"),
+            call.args["description"].as_str().unwrap_or(""),
+            call.args["code"].as_str().unwrap_or(""),
+        );
+    }
     format!(
-        "The agent wants to build the tool '{}': {}\n---\n{}\n---\nBuild? [y/N] ",
-        call.args["name"].as_str().unwrap_or("?"),
-        call.args["description"].as_str().unwrap_or(""),
-        call.args["code"].as_str().unwrap_or(""),
+        "The agent wants to call '{}' with:\n---\n{:#}\n---\nRun? [y/N] ",
+        call.tool, call.args
     )
+}
+
+/// Is `call` the tool that builds tools (`self_tools`)? Its arguments are a name and code.
+fn builds_a_tool(call: &ToolCall) -> bool {
+    call.args.get("name").is_some() && call.args.get("code").is_some()
 }
 
 /// The tool result when the user says no.
 fn refusal_text(call: &ToolCall) -> String {
     if call.tool == "run_command" {
         return "The user refused to run the command.".to_owned();
+    }
+    if !builds_a_tool(call) {
+        return format!("The user refused to call '{}'.", call.tool);
     }
     format!(
         "The user refused to build the tool '{}'.",

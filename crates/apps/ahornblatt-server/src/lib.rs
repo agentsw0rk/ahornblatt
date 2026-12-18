@@ -6,10 +6,14 @@ mod auth;
 pub mod chat_api;
 pub mod identity;
 pub mod observations;
+pub mod probe;
 #[cfg(feature = "service")]
 pub mod service;
 pub mod spiffe;
+#[cfg(feature = "worker")]
+pub mod worker;
 
+pub use ahornblatt_identity::log;
 pub use approvals::DEFAULT_APPROVAL_TIMEOUT;
 pub use auth::{Users, new_user_token, token_hash, with_auth, with_spiffe_auth};
 pub use identity::identity_router;
@@ -18,6 +22,7 @@ pub use spiffe::{CallerMap, CallerSpiffe, PeerSpiffe, SpiffeGate, SpiffeInbound}
 use std::convert::Infallible;
 use std::sync::Arc;
 
+use ahornblatt_agents::checkpoints::CheckpointStore;
 use ahornblatt_agents::events::{AgentEvent, Feature, TraceParent};
 use ahornblatt_agents::memory::{ChatHistoryStore, FactMemory, conversation_key};
 use ahornblatt_host::provisioning::ProvisionedAgent;
@@ -64,6 +69,63 @@ pub trait ServedAgent: Send + Sync {
         extras: RunExtras,
         user: Option<String>,
     ) -> BoxFuture<'_, Result<Value, String>>;
+
+    /// Does the agent end with a checked `AgentResult` (`definition.result`)? Then A2A maps its
+    /// status to the task state (ADR-0143 D8).
+    fn result_contract(&self) -> bool {
+        false
+    }
+
+    /// Does the agent list tools that need an approval (`approval.tools`, ADR-0149)? Then A2A
+    /// keeps checkpoints for its tasks, and a task that reaches such a tool waits in
+    /// `TASK_STATE_INPUT_REQUIRED`.
+    fn has_approval_tools(&self) -> bool {
+        false
+    }
+
+    /// Continues the run `run_id` that paused at tool calls that need an approval with
+    /// `answer` (ADR-0149); `input` is the input the run started with (generated code only needs
+    /// a value that fits its input type, the run takes the real one from the checkpoint). The
+    /// default does not support it.
+    fn approve_run(
+        &self,
+        _input: Value,
+        _store: Arc<dyn CheckpointStore>,
+        _run_id: String,
+        _answer: ahornblatt_agents::approval::ApprovalAnswer,
+        _extras: RunExtras,
+        _user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        Box::pin(async { Err("this agent cannot continue a run with an approval".to_owned()) })
+    }
+
+    /// Like [`ServedAgent::run`], saving checkpoints of the run `run_id` in `store`, so that a
+    /// run that ends `blocked` can be continued ([`ServedAgent::continue_run`]). The default
+    /// does not support it.
+    fn run_checkpointed(
+        &self,
+        _input: Value,
+        _store: Arc<dyn CheckpointStore>,
+        _run_id: String,
+        _extras: RunExtras,
+        _user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        Box::pin(async { Err("this agent cannot save checkpoints".to_owned()) })
+    }
+
+    /// Continues the run `run_id` that ended `blocked` with `decision` (ADR-0143 D8); `input` is
+    /// the input the run started with. The default does not support it.
+    fn continue_run(
+        &self,
+        _input: Value,
+        _store: Arc<dyn CheckpointStore>,
+        _run_id: String,
+        _decision: String,
+        _extras: RunExtras,
+        _user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        Box::pin(async { Err("this agent cannot be continued with a decision".to_owned()) })
+    }
 }
 
 impl ServedAgent for InterpretedAgent {
@@ -79,6 +141,61 @@ impl ServedAgent for InterpretedAgent {
     ) -> BoxFuture<'_, Result<Value, String>> {
         Box::pin(async move {
             self.run_with(input, extras)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn result_contract(&self) -> bool {
+        InterpretedAgent::result_contract(self)
+    }
+
+    fn has_approval_tools(&self) -> bool {
+        InterpretedAgent::has_approval_tools(self)
+    }
+
+    fn approve_run(
+        &self,
+        _input: Value,
+        store: Arc<dyn CheckpointStore>,
+        run_id: String,
+        answer: ahornblatt_agents::approval::ApprovalAnswer,
+        extras: RunExtras,
+        _user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        Box::pin(async move {
+            self.approve_with(store, &run_id, answer, extras)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn run_checkpointed(
+        &self,
+        input: Value,
+        store: Arc<dyn CheckpointStore>,
+        run_id: String,
+        extras: RunExtras,
+        _user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        Box::pin(async move {
+            self.run_checkpointed_with(input, store, &run_id, extras)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn continue_run(
+        &self,
+        _input: Value,
+        store: Arc<dyn CheckpointStore>,
+        run_id: String,
+        decision: String,
+        extras: RunExtras,
+        _user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        Box::pin(async move {
+            self.continue_with_extras(store, &run_id, &decision, extras)
                 .await
                 .map_err(|error| error.to_string())
         })
@@ -171,7 +288,7 @@ struct RunRequest {
 }
 
 /// Attachment in a request: content as Base64 in `data` or a reference in `url`.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct RequestAttachment {
     media_type: String,
     #[serde(default)]
@@ -227,6 +344,12 @@ pub struct ServiceOptions {
     /// Memory per user for automatic recall/storing, if the spec requires it
     /// (ADR-0069).
     pub facts: Option<UserFacts>,
+    /// Where A2A saves the checkpoints of tasks of an agent with a result contract or with
+    /// `approval.tools`: a task that ends `blocked` or reaches a tool that needs an approval then
+    /// waits in `TASK_STATE_INPUT_REQUIRED` and a message with its `taskId` continues it
+    /// (ADR-0143 D8, ADR-0149). Without it `blocked` is a completed task with the result and
+    /// the listed tools are rejected.
+    pub checkpoints: Option<Arc<dyn CheckpointStore>>,
     /// Switches on `POST /api/chat` and `GET /api/signature` (ADR-0094).
     pub chat_api: Option<ChatApiOptions>,
 }
@@ -268,7 +391,7 @@ impl ServiceOptions {
                 let directory = Arc::clone(&directory);
                 Box::pin(async move {
                     match directory.run(None) {
-                        Ok(run) => run.directory_tools().await,
+                        Ok(run) => run.run_time_tools().await,
                         Err(_) => Vec::new(),
                     }
                 })
@@ -618,15 +741,63 @@ async fn run_stream(
 pub(crate) async fn run_agent(
     agent: &dyn ServedAgent,
     input: Value,
+    extras: RunExtras,
+    user: Option<String>,
+    delegated: Option<&Delegated>,
+) -> Result<Value, String> {
+    run_agent_as(agent, input, extras, user, delegated, RunMode::Plain).await
+}
+
+/// How a route runs the agent (ADR-0143 D8): plainly, with checkpoints of a run ID, or as the
+/// continuation of a blocked run with a decision.
+pub(crate) enum RunMode {
+    Plain,
+    Checkpointed(Arc<dyn CheckpointStore>, String),
+    Continued(Arc<dyn CheckpointStore>, String, String),
+    /// The continuation of a task that paused at tools that need an approval (ADR-0149).
+    Approved(
+        Arc<dyn CheckpointStore>,
+        String,
+        ahornblatt_agents::approval::ApprovalAnswer,
+    ),
+}
+
+/// [`run_agent`] in the given mode.
+pub(crate) async fn run_agent_as(
+    agent: &dyn ServedAgent,
+    input: Value,
     mut extras: RunExtras,
     user: Option<String>,
     delegated: Option<&Delegated>,
+    mode: RunMode,
 ) -> Result<Value, String> {
     let delegation = delegated.map(|delegated| {
         extras.on_behalf_of = Some(delegated.on_behalf_of());
         delegated.delegation()
     });
-    ahornblatt_tools::with_delegation(delegation, agent.run(input, extras, user)).await
+    // Every route gives its run an id; A2A has set the whole context already (ADR-0147).
+    let context = ahornblatt_tools::current_run_context()
+        .is_none()
+        .then(|| ahornblatt_tools::RunContext::new(format!("run-{}", approvals::new_id())));
+    ahornblatt_tools::with_run_context(
+        context,
+        ahornblatt_tools::with_delegation(
+            delegation,
+            match mode {
+                RunMode::Plain => agent.run(input, extras, user),
+                RunMode::Checkpointed(store, id) => {
+                    agent.run_checkpointed(input, store, id, extras, user)
+                }
+                RunMode::Continued(store, id, decision) => {
+                    agent.continue_run(input, store, id, decision, extras, user)
+                }
+                RunMode::Approved(store, id, answer) => {
+                    agent.approve_run(input, store, id, answer, extras, user)
+                }
+            },
+        ),
+    )
+    .await
 }
 
 /// The verified delegation of a request (ADR-0111), set by the authentication layer.

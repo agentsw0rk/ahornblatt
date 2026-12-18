@@ -867,3 +867,51 @@ fn inspect_and_catalog_show_the_declared_network_access() {
         "{shown}"
     );
 }
+
+#[test]
+fn release_needs_the_path_of_the_package_in_the_repository() {
+    let dir = work("release-nopath");
+    write_package_folder(&dir, ADD_CODE);
+
+    let output = tools(&["release", "pkg"], &dir);
+
+    assert!(!output.status.success());
+    assert!(text(&output.stderr).contains("--path"), "{output:?}");
+}
+
+#[test]
+fn release_workflow_prints_the_ci_template_for_package_repositories() {
+    let dir = work("release-workflow");
+
+    let output = tools(&["release", "--workflow"], &dir);
+
+    assert!(output.status.success(), "{output:?}");
+    let workflow = text(&output.stdout);
+    assert!(workflow.contains("ahornblatt-tools release"), "{workflow}");
+    assert!(workflow.contains("gpg.format ssh"), "{workflow}");
+}
+
+#[test]
+#[ignore = "slow: builds tool code for WASM with cargo"]
+fn release_writes_the_assets_and_the_tag_message_with_the_digest_of_every_module() {
+    let dir = work("release");
+    write_package_folder(&dir, ADD_CODE);
+    let epoch = [("SOURCE_DATE_EPOCH", "1700000000")];
+
+    let output = tools_with_env(
+        &["release", "pkg", "--path", "tools/math", "--cache", "cache"],
+        &dir,
+        &epoch,
+    );
+
+    assert!(output.status.success(), "{output:?}");
+    let release = dir.join("pkg/release");
+    let asset = std::fs::read(release.join("assets/math-add.wasm")).unwrap();
+    let message = std::fs::read_to_string(release.join("tag-message.txt")).unwrap();
+    let digest = ahornblatt_toolpkg::sha256_digest(&asset);
+    assert!(
+        message.contains(&format!("ahornblatt-module: tools/math/add.wasm {digest}")),
+        "{message}"
+    );
+    assert!(message.starts_with("math 1.0.0\n"), "{message}");
+}

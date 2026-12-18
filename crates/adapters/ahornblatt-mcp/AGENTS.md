@@ -34,3 +34,7 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - Update this file when purpose, API, dependencies, or invariants change.
 
 ADR-0110 stage 1: `McpClient::spawn_with_env(command, args, env)`; `spawn` never passes the agent's `SPIFFE_ENDPOINT_SOCKET`/`SPIFFE_FETCH_TIMEOUT` on to the child (they are removed from the inherited environment), only `env` can set them (`mcp_servers.<n>.workload_api: true` in the host). Test: `tests/stdio.rs` with `tests/fixtures/env_mcp_server.py`.
+
+Run context (ADR-0147, F09.19): `call_tool` puts `ahornblatt_tools::tool_call_meta()` into `params._meta` of `tools/call` on every transport (none when it is `None`; the handshake and listings carry none). Test `tests/run_context.rs`.
+
+ADR-0147 (F09.20): `McpClient::spawn_with_read_timeout(command, args, env, read_timeout)` (`spawn_with_env` uses the default). A call is one future without a spawned task, so dropping it (a stopped run) ends the wait at once; test `tests/cancel.rs`.

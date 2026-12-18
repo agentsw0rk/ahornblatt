@@ -355,6 +355,16 @@ The router offers:
   `SendStreamingMessage` (SSE: task in the state `WORKING`, one `artifactUpdate` per text delta,
   finally `statusUpdate`), `GetTask` and `CancelTask`.
 
+With a served agent that has a result contract (`ServedAgent::result_contract`, ADR-0143 D8) the
+status of its `AgentResult` sets the state: `blocked` is `TASK_STATE_INPUT_REQUIRED` when
+`ServiceOptions.checkpoints` is set (`spec serve --runs-dir`/`--runs-db`; the task runs with
+`run_checkpointed` under its task ID, without a conversation), `budget_exceeded` is
+`TASK_STATE_FAILED`; the result is the artifact in every case. A `SendMessage` with the `taskId`
+of a waiting task calls `ServedAgent::continue_run` (the interpreter's `continue_with_extras`, a
+generated agent's `RunOptions::continuing`) with the text of the message as the decision; the task
+keeps its ID, context and history. The `TaskStore` keeps the input of each waiting task and takes
+it out when the task is continued, so a second decision finds nothing (`-32602`).
+
 Errors follow the A2A codes: `-32001` unknown task, `-32002` task not cancelable, `-32004`
 protocol method not offered (e.g. `ListTasks`, push notifications), `-32601` unknown
 method, `-32602` invalid parameters, `-32009` unsupported `A2A-Version`. The `contextId`

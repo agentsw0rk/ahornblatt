@@ -107,3 +107,26 @@ fn accepts_remote_agents_by_url_and_requires_exactly_one_source() {
         }]
     );
 }
+
+#[test]
+fn checks_the_timeout_of_a_remote_agent_with_a_pointer() {
+    let ok = spec(
+        json!({ "remote": { "url": "https://a.example", "timeout": "45m" } }),
+        json!([]),
+    );
+    assert_eq!(ok.validate(), Ok(()));
+    assert_eq!(
+        ok.agent_tools["remote"].timeout_duration(),
+        Some(std::time::Duration::from_secs(45 * 60))
+    );
+    let bad = spec(
+        json!({ "remote": { "url": "https://a.example", "timeout": "3h" } }),
+        json!([]),
+    );
+    let errors = bad.validate().unwrap_err();
+    assert!(matches!(
+        errors.as_slice(),
+        [ValidationError { path, kind: ValidationErrorKind::InvalidTimeout { .. } }]
+            if path == "/agent_tools/remote/timeout"
+    ));
+}

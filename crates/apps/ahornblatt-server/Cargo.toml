@@ -6,10 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-default = ["ollama", "service", "otel"]
+default = ["ollama", "service", "otel", "worker"]
 ollama = ["dep:ahornblatt-ollama", "ahornblatt-host/ollama"]
 sql = ["ahornblatt-host/sql"]
 otel = ["ahornblatt-host/otel"]
+worker = ["ahornblatt-host/mcp", "ahornblatt-host/builtin", "ahornblatt-host/sandbox", "ahornblatt-host/a2a"]
 service = ["ahornblatt-host/mcp", "tokio/net", "tokio/signal", "tokio/rt-multi-thread"]
 
 [dependencies]
@@ -26,6 +27,7 @@ ahornblatt-ollama = { workspace = true, optional = true }
 ahornblatt-prompt.workspace = true
 ahornblatt-spiffe.workspace = true
 ahornblatt-spec.workspace = true
+ahornblatt-toolpkg.workspace = true
 ahornblatt-tools.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -44,6 +46,10 @@ futures-executor.workspace = true
 ahornblatt-host = { workspace = true, features = ["mcp", "builtin", "command"] }
 wiremock.workspace = true
 ahornblatt-test.workspace = true
+ahornblatt-git = { workspace = true, features = ["test-git-server"] }
+git2.workspace = true
+ahornblatt-toolbuild.workspace = true
+ahornblatt-toolpkg = { workspace = true, features = ["test-registry"] }
 reqwest = { workspace = true }
 tokio = { workspace = true, features = ["net"] }
 
@@ -52,3 +58,11 @@ tokio = { workspace = true, features = ["net"] }
 [[test]]
 name = "chat_api_models"
 required-features = ["ollama"]
+
+[[test]]
+name = "worker"
+required-features = ["worker"]
+
+[[test]]
+name = "worker_packages"
+required-features = ["worker"]

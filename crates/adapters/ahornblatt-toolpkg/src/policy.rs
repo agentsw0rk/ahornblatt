@@ -81,6 +81,35 @@ impl Policy {
         })
     }
 
+    /// The policy with the studio-wide trusted keys added (ADR-0141 stage 3, technical decision 9):
+    /// `oci_keys` are PEM public keys, `git_signers` lines of an allowed-signers file. The merge
+    /// rule: the effective keys are the inherited ones plus the policy's own, so a workspace policy
+    /// can add keys but never drops an inherited one (there is no way to remove one here).
+    pub fn with_inherited(
+        mut self,
+        oci_keys: &[String],
+        git_signers: &[String],
+    ) -> Result<Self, String> {
+        for pem in oci_keys {
+            for block in pem_blocks(pem) {
+                let key = PublicKey::from_pem(&block)
+                    .map_err(|error| format!("studio trusted key: {error}"))?;
+                if !self.oci_keys.contains(&key) {
+                    self.oci_keys.push(key);
+                }
+            }
+        }
+        if !git_signers.is_empty() {
+            let inherited = AllowedSigners::parse(&git_signers.join("\n"))
+                .map_err(|error| format!("studio trusted signer: {error}"))?;
+            match self.git_signers.as_mut() {
+                Some(own) => own.extend(inherited),
+                None => self.git_signers = Some(inherited),
+            }
+        }
+        Ok(self)
+    }
+
     /// The parsed rules.
     pub fn rules(&self) -> &ToolPolicy {
         &self.rules

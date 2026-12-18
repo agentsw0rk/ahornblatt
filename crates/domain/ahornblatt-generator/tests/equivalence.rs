@@ -26,6 +26,9 @@ enum Rule {
     CallTool(&'static str, &'static str, &'static str),
     /// … call several tools in one answer (tool, JSON arguments).
     CallTools(&'static str, &'static [(&'static str, &'static str)]),
+    /// Answer every request with the messages it was sent as JSON text, so the output holds
+    /// the prompt of the model.
+    EchoPrompt,
 }
 
 /// A case: spec, input (as JSON) and rules of the mock.
@@ -38,6 +41,53 @@ struct Case {
 }
 
 const CASES: &[Case] = &[
+    // A runtime stop (ADR-0143 D7): the step limit ends the run, which still ends with a
+    // `budget_exceeded` result built by the runtime. Output and events must match in both modes.
+    Case {
+        spec: "definition_budget_stop.json",
+        expect: Some(
+            r#"{ "status": "budget_exceeded", "summary": "Stopped by the runtime: more than 1 node executions – probably an endless loop", "changes": [], "verification": [], "verification_calls": [], "criteria_met": [], "open_issues": [], "escalation": "", "progress": ["0 tool calls ended without error"] }"#,
+        ),
+        input: r#"{ "goal": "Fix it.", "acceptance_criteria": ["It works."] }"#,
+        mock: &[Rule::Answer("Fix it", "I am working on it.")],
+    },
+    // A spec that requires `escalation` in its result: the runtime-built `budget_exceeded`
+    // result fills it, so the typed struct of the generated code deserializes (ADR-0143 D7).
+    Case {
+        spec: "definition_budget_stop_escalation.json",
+        expect: Some(
+            r#"{ "status": "budget_exceeded", "summary": "Stopped by the runtime: more than 1 node executions – probably an endless loop", "changes": [], "verification": [], "verification_calls": [], "criteria_met": [], "open_issues": [], "escalation": "", "progress": ["0 tool calls ended without error"] }"#,
+        ),
+        input: r#"{ "goal": "Fix it.", "acceptance_criteria": ["It works."] }"#,
+        mock: &[Rule::Answer("Fix it", "I am working on it.")],
+    },
+    // The result contract (ADR-0143 D6): the first report misses a criterion, the check sends
+    // the problem back, the second report is valid. Output and the `result_checked` events must
+    // match in both modes.
+    Case {
+        spec: "definition_result.json",
+        expect: Some(r#"{ "status": "completed", "summary": "Done.", "criteria_met": [1, 2] }"#),
+        input: r#"{ "goal": "Fix it.", "acceptance_criteria": ["It works.", "It is fast."] }"#,
+        mock: &[
+            Rule::Answer(
+                "Your result is rejected",
+                r#"{ "status": "completed", "summary": "Done.", "criteria_met": [1, 2] }"#,
+            ),
+            Rule::Answer(
+                "Report the result of your work now",
+                r#"{ "status": "completed", "summary": "Done.", "criteria_met": [1] }"#,
+            ),
+        ],
+    },
+    // A definition (ADR-0143): rules, definition and task as system messages and the running
+    // status with the request. The output is the prompt the model was sent, so both modes must
+    // build byte-equal messages.
+    Case {
+        spec: "definition_developer.json",
+        expect: None,
+        input: r#"{ "goal": "Fix it.", "acceptance_criteria": ["It works."], "constraints": ["No new dependencies."], "priority": 2 }"#,
+        mock: &[Rule::EchoPrompt],
+    },
     // Code in graphs (ADR-0102): a `code` node, an `on_code` condition and edge transformations
     // run as embedded WASM modules in the sandbox, in both modes.
     Case {
@@ -404,6 +454,7 @@ fn mock(rules: &[Rule]) -> MockLlmClient {
             Rule::CallTool(needle, tool, args) => {
                 mock.call_tool_when_contains(*needle, *tool, serde_json::from_str(args).unwrap())
             }
+            Rule::EchoPrompt => mock.echoing_prompt(),
             Rule::CallTools(needle, calls) => mock.call_tools_when_contains(
                 *needle,
                 calls
@@ -422,6 +473,7 @@ fn mock_source(rules: &[Rule]) -> String {
             Rule::CallTool(needle, tool, args) => format!(
                 ".call_tool_when_contains({needle:?}, {tool:?}, serde_json::from_str({args:?}).unwrap())"
             ),
+            Rule::EchoPrompt => ".echoing_prompt()".to_owned(),
             Rule::CallTools(needle, calls) => {
                 let calls: String = calls
                     .iter()
@@ -695,6 +747,261 @@ fn generated_crates_behave_like_the_interpreter() {
         write_test(&dir, &equivalence_test(&spec, case, &expected));
         run_generated_tests(case.spec, &dir);
     }
+    if only.as_deref().is_none_or(|only| only == CONTINUATION_SPEC) {
+        continuation_equivalence();
+    }
+    if only.as_deref().is_none_or(|only| only == APPROVAL_SPEC) {
+        approval_equivalence();
+    }
+}
+
+/// A run that pauses at a tool of `approval.tools` and is continued with a decision (ADR-0149):
+/// the spec lists `a*`, so the `add` tool needs an approval. The mock answers once the tool
+/// result (or the rejection) is in the history.
+const APPROVAL_SPEC: &str = "approval_calculator.json";
+const APPROVAL_INPUT: &str = r#""What is 2+3?""#;
+const APPROVAL_MOCK: &[Rule] = &[
+    Rule::Answer("rejected: not today", "I may not add."),
+    Rule::Answer("5", "The result is 5."),
+    Rule::CallTool("2+3", "add", r#"{ "a": 2, "b": 3 }"#),
+];
+
+/// Interpreter and generated code pause the same run, approve it once and reject it once: the
+/// errors, outputs and events of all runs must match.
+fn approval_equivalence() {
+    use ahornblatt_agents::approval::ApprovalAnswer;
+    use ahornblatt_agents::checkpoints::MemoryCheckpointStore;
+    let spec = load(APPROVAL_SPEC);
+    let artifacts = build_tools(&spec);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let answers = [
+        ApprovalAnswer {
+            approved: true,
+            reason: None,
+            call_id: None,
+        },
+        ApprovalAnswer {
+            approved: false,
+            reason: Some("not today".into()),
+            call_id: None,
+        },
+    ];
+    let executor = PromptExecutor::builder()
+        .client(spec.model.provider.clone(), Arc::new(mock(APPROVAL_MOCK)))
+        .build();
+    let log = Arc::new(event_log::EventLog::default());
+    let agent = Interpreter::new(Arc::new(executor))
+        .with_tool_runtime(Arc::new(SandboxRuntime::new().unwrap()))
+        .with_feature(log.clone())
+        .load_with_artifacts(&spec, &artifacts)
+        .unwrap();
+    let mut outputs = Vec::new();
+    for (index, answer) in answers.iter().enumerate() {
+        let store = Arc::new(MemoryCheckpointStore::default());
+        let run_id = format!("r{index}");
+        let paused = runtime
+            .block_on(agent.run_checkpointed(
+                serde_json::from_str(APPROVAL_INPUT).unwrap(),
+                store.clone(),
+                &run_id,
+            ))
+            .unwrap_err();
+        assert!(
+            matches!(
+                paused,
+                ahornblatt_interpreter::InterpreterError::ApprovalPending(_)
+            ),
+            "{paused}"
+        );
+        outputs.push(serde_json::json!(paused.to_string()));
+        let done = runtime
+            .block_on(agent.approve_with(
+                store,
+                &run_id,
+                answer.clone(),
+                ahornblatt_interpreter::RunExtras::default(),
+            ))
+            .unwrap();
+        outputs.push(done);
+    }
+    let expected = serde_json::json!({ "outputs": outputs, "events": log.events() });
+    assert_eq!(expected["outputs"][1], "The result is 5.");
+    assert_eq!(expected["outputs"][3], "I may not add.");
+
+    let dir = equivalence_dir().join(format!("{}_approval", spec.name));
+    write_crate(&spec, &artifacts, &dir);
+    let krate = spec.name.replace('-', "_");
+    write_test(
+        &dir,
+        &format!(
+            r#"use std::sync::Arc;
+
+{event_log}
+
+#[test]
+fn pauses_and_continues_like_the_interpreter() {{
+    use ahornblatt_agents::approval::ApprovalAnswer;
+    use ahornblatt_agents::checkpoints::{{CheckpointStore, MemoryCheckpointStore}};
+    use ahornblatt_agents::run_handles::RunHandles;
+    let executor = Arc::new(
+        ahornblatt_llm::PromptExecutor::builder()
+            .client({provider:?}, Arc::new({mock}))
+            .build(),
+    );
+    let log = Arc::new(EventLog::default());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let answers = [
+        ApprovalAnswer {{ approved: true, reason: None, call_id: None }},
+        ApprovalAnswer {{ approved: false, reason: Some("not today".to_owned()), call_id: None }},
+    ];
+    let mut outputs = Vec::new();
+    for (index, answer) in answers.into_iter().enumerate() {{
+        let store: Arc<dyn CheckpointStore> = Arc::new(MemoryCheckpointStore::default());
+        let run_id = format!("r{{index}}");
+        let first = RunHandles {{
+            checkpoints: Some((store.clone(), run_id.clone())),
+            ..RunHandles::default()
+        }};
+        let input = serde_json::from_str({input:?}).unwrap();
+        let paused = runtime
+            .block_on({krate}::run_handled(executor.clone(), Some(input), vec![log.clone()], first))
+            .unwrap_err();
+        // The cause is the same pause as the interpreter's `ApprovalPending`.
+        let paused = ahornblatt_agents::approval::find_pending(&*paused)
+            .expect("the run ends with a pause")
+            .to_string();
+        assert!(paused.contains("approval pending"), "{{paused}}");
+        outputs.push(serde_json::json!(paused));
+        let second = RunHandles {{
+            checkpoints: Some((store, run_id)),
+            approval: Some(answer),
+            ..RunHandles::default()
+        }};
+        let done = runtime
+            .block_on({krate}::run_handled(executor.clone(), None, vec![log.clone()], second))
+            .unwrap();
+        outputs.push(serde_json::json!(done));
+    }}
+    let actual = serde_json::json!({{ "outputs": outputs, "events": log.events() }});
+    let expected: serde_json::Value = serde_json::from_str({expected:?}).unwrap();
+    assert_eq!(actual, expected);
+}}
+"#,
+            event_log = include_str!("support/event_log.rs"),
+            provider = spec.model.provider,
+            mock = mock_source(APPROVAL_MOCK),
+            input = APPROVAL_INPUT,
+            expected = expected.to_string(),
+        ),
+    );
+    run_generated_tests(APPROVAL_SPEC, &dir);
+}
+
+/// A run that ends `blocked` and is continued with a decision (ADR-0143 D8): the spec, the input,
+/// the decision and the mock. The mock reports `blocked` until the decision is in the history.
+const CONTINUATION_SPEC: &str = "definition_blocked.json";
+const CONTINUATION_INPUT: &str = r#"{ "goal": "Fix it.", "acceptance_criteria": ["It works."] }"#;
+const CONTINUATION_DECISION: &str = "Use serde.";
+const CONTINUATION_MOCK: &[Rule] = &[
+    Rule::Answer(
+        "Decided to use serde.",
+        r#"{ "status": "completed", "summary": "Done.", "criteria_met": [1] }"#,
+    ),
+    Rule::Answer("Use serde.", "Decided to use serde."),
+    Rule::Answer(
+        "Report the result of your work now",
+        r#"{ "status": "blocked", "summary": "Stuck.", "escalation": "Needs a new dependency." }"#,
+    ),
+];
+
+/// Interpreter and generated code run the same blocked run and continue it with the same
+/// decision: both outputs and the events of both runs must match.
+fn continuation_equivalence() {
+    use ahornblatt_agents::checkpoints::MemoryCheckpointStore;
+    let spec = load(CONTINUATION_SPEC);
+    let artifacts = build_tools(&spec);
+    let executor = PromptExecutor::builder()
+        .client(
+            spec.model.provider.clone(),
+            Arc::new(mock(CONTINUATION_MOCK)),
+        )
+        .build();
+    let log = Arc::new(event_log::EventLog::default());
+    let agent = Interpreter::new(Arc::new(executor))
+        .with_feature(log.clone())
+        .load_with_artifacts(&spec, &artifacts)
+        .unwrap();
+    let store = Arc::new(MemoryCheckpointStore::default());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let blocked = runtime
+        .block_on(agent.run_checkpointed(
+            serde_json::from_str(CONTINUATION_INPUT).unwrap(),
+            store.clone(),
+            "r1",
+        ))
+        .unwrap();
+    assert_eq!(blocked["status"], "blocked");
+    let completed = runtime
+        .block_on(agent.continue_with(store, "r1", CONTINUATION_DECISION))
+        .unwrap();
+    assert_eq!(completed["status"], "completed");
+    let expected = serde_json::json!({ "outputs": [blocked, completed], "events": log.events() });
+
+    let dir = equivalence_dir().join(format!("{}_continued", spec.name));
+    write_crate(&spec, &artifacts, &dir);
+    let krate = spec.name.replace('-', "_");
+    write_test(
+        &dir,
+        &format!(
+            r#"use std::sync::Arc;
+
+{event_log}
+
+#[test]
+fn continues_like_the_interpreter() {{
+    use ahornblatt_agents::checkpoints::{{CheckpointStore, MemoryCheckpointStore}};
+    use ahornblatt_agents::run_handles::RunHandles;
+    let executor = Arc::new(
+        ahornblatt_llm::PromptExecutor::builder()
+            .client({provider:?}, Arc::new({mock}))
+            .build(),
+    );
+    let log = Arc::new(EventLog::default());
+    let store: Arc<dyn CheckpointStore> = Arc::new(MemoryCheckpointStore::default());
+    let input = serde_json::from_str({input:?}).unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let first = RunHandles {{
+        checkpoints: Some((store.clone(), "r1".to_owned())),
+        ..RunHandles::default()
+    }};
+    let blocked = runtime
+        .block_on({krate}::run_handled(executor.clone(), Some(input), vec![log.clone()], first))
+        .unwrap();
+    let second = RunHandles {{
+        checkpoints: Some((store, "r1".to_owned())),
+        continue_with: Some({decision:?}.to_owned()),
+        ..RunHandles::default()
+    }};
+    let completed = runtime
+        .block_on({krate}::run_handled(executor, None, vec![log.clone()], second))
+        .unwrap();
+    let actual = serde_json::json!({{
+        "outputs": [blocked, completed],
+        "events": log.events()
+    }});
+    let expected: serde_json::Value = serde_json::from_str({expected:?}).unwrap();
+    assert_eq!(actual, expected);
+}}
+"#,
+            event_log = include_str!("support/event_log.rs"),
+            provider = spec.model.provider,
+            mock = mock_source(CONTINUATION_MOCK),
+            input = CONTINUATION_INPUT,
+            decision = CONTINUATION_DECISION,
+            expected = expected.to_string(),
+        ),
+    );
+    run_generated_tests(CONTINUATION_SPEC, &dir);
 }
 
 /// A decision node with the `system_one` decider (ADR-0100): the generated crate takes the
@@ -1141,6 +1448,377 @@ fn sub_agents_get_the_features_for_their_own_spec() {{
     .unwrap();
 }
 
+/// An MCP server whose one tool is named `<name>_<n>`, `n` counting the `tools/list` calls: a
+/// run that sees a higher number listed the tools anew.
+async fn counting_mcp_server(name: &'static str) -> wiremock::MockServer {
+    counting_mcp_server_on(name, None).await
+}
+
+/// Like [`counting_mcp_server`], on the given listener (an address the agent already has).
+async fn counting_mcp_server_on(
+    name: &'static str,
+    listener: Option<std::net::TcpListener>,
+) -> wiremock::MockServer {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wiremock::matchers::{body_partial_json, method};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = match listener {
+        Some(listener) => MockServer::builder().listener(listener).start().await,
+        None => MockServer::start().await,
+    };
+    let init = serde_json::json!({ "protocolVersion": "2025-06-18",
+        "capabilities": { "tools": {} }, "serverInfo": { "name": name, "version": "1" } });
+    Mock::given(method("POST"))
+        .and(body_partial_json(
+            serde_json::json!({ "method": "initialize" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "result": init })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(
+            serde_json::json!({ "method": "notifications/initialized" }),
+        ))
+        .respond_with(ResponseTemplate::new(202))
+        .mount(&server)
+        .await;
+    let listed = AtomicUsize::new(0);
+    Mock::given(method("POST"))
+        .and(body_partial_json(
+            serde_json::json!({ "method": "tools/list" }),
+        ))
+        .respond_with(move |request: &wiremock::Request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+            let n = listed.fetch_add(1, Ordering::SeqCst) + 1;
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "jsonrpc": "2.0", "id": body["id"], "result": { "tools": [ {
+                    "name": format!("{name}_{n}"), "description": "d",
+                    "inputSchema": { "type": "object" } } ] } }))
+        })
+        .mount(&server)
+        .await;
+    server
+}
+
+/// The names of the tools of every chat request `ollama` got, sorted per request.
+async fn offered_tools(ollama: &wiremock::MockServer) -> Vec<Vec<String>> {
+    ollama
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+            let mut names: Vec<String> = body["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|tool| tool["function"]["name"].as_str().unwrap().to_owned())
+                .collect();
+            names.sort();
+            names
+        })
+        .collect()
+}
+
+/// `"tools": "*"` and an MCP server without `tools` (ADR-0147 Q27): the tool names are unknown
+/// when the crate is generated, yet the model gets them, listed anew for every run – like in the
+/// interpreter (`ahornblatt-host/tests/mcp_fresh_tools.rs`), both for a generated app
+/// (`run_provisioned`) and for the generated service, which the assistant image is.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "slow: compiles generated crates with cargo and runs them"]
+async fn generated_agents_offer_all_tools_of_a_server_listed_for_every_run() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let ollama = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "model": "m", "message": { "role": "assistant", "content": "ok" }, "done": true
+        })))
+        .mount(&ollama)
+        .await;
+    let studio = counting_mcp_server("studio").await;
+    let extra = counting_mcp_server("extra").await;
+    let spec = AgentSpec::from_json(
+        &serde_json::json!({
+            "spec_version": 1, "name": "star_servers",
+            "model": { "provider": "ollama", "id": "m" },
+            "mcp_servers": {
+                "studio": { "url": "${STUDIO_URL}/mcp", "tools": "*" },
+                "extra": { "url": "${EXTRA_URL}/mcp" }
+            },
+            "strategy": { "kind": "chat" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let dir = equivalence_dir().join(&spec.name);
+    let base = equivalence_dir().join("star_servers_base");
+    std::fs::create_dir_all(&base).unwrap();
+    write_crate_with(
+        &spec,
+        &[],
+        &dir,
+        &ahornblatt_generator::GenerateOptions {
+            service: true,
+            ..Default::default()
+        },
+    );
+    write_test(
+        &dir,
+        &format!(
+            r#"#[test]
+fn runs_twice() {{
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let provisioned = runtime
+        .block_on(star_servers::provision(
+            std::path::Path::new({base:?}),
+            ahornblatt::provisioning::ProvisionOptions::new(std::sync::Arc::new(ahornblatt::config::ProcessEnv)),
+        ))
+        .unwrap();
+    for _ in 0..2 {{
+        runtime
+            .block_on(star_servers::run_provisioned(&provisioned, "Hello".to_owned(), Default::default()))
+            .unwrap();
+    }}
+}}
+"#,
+            base = base.display().to_string(),
+        ),
+    );
+    let envs = [
+        ("OLLAMA_HOST", ollama.uri()),
+        ("STUDIO_URL", studio.uri()),
+        ("EXTRA_URL", extra.uri()),
+    ];
+    let app_envs = envs.clone();
+    let app_dir = dir.clone();
+    tokio::task::spawn_blocking(move || {
+        let envs: Vec<(&str, &str)> = app_envs
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        run_generated_tests_with("star_servers", &app_dir, &["--features", "app"], &envs);
+    })
+    .await
+    .unwrap();
+    // The start listed once, then every run lists again.
+    assert_eq!(
+        offered_tools(&ollama).await,
+        [["extra_2", "studio_2"], ["extra_3", "studio_3"]]
+    );
+
+    let _lock = SERVICE_BUILD.lock().await;
+    build_service(&dir).await;
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut service = Command::new(equivalence_dir().join("target/debug/agent"))
+        .envs(envs.iter().map(|(name, value)| (*name, value.as_str())))
+        .env("SERVER_PORT", port.to_string())
+        .env("AHORNBLATT_ALLOW_ANONYMOUS", "true")
+        .env("AHORNBLATT_DATA_DIR", &base)
+        .spawn()
+        .unwrap();
+    let url = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    for _ in 0..100 {
+        if client.get(format!("{url}/health")).send().await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let mut statuses = Vec::new();
+    for _ in 0..2 {
+        let response = client
+            .post(format!("{url}/run"))
+            .json(&serde_json::json!({ "input": "Hello" }))
+            .send()
+            .await
+            .unwrap();
+        statuses.push(response.status().as_u16());
+    }
+    service.kill().unwrap();
+    let _ = service.wait();
+    assert_eq!(statuses, [200, 200]);
+    assert_eq!(
+        offered_tools(&ollama).await[2..],
+        [["extra_5", "studio_5"], ["extra_6", "studio_6"]]
+    );
+}
+
+/// An address nothing listens on (yet).
+fn free_address() -> std::net::SocketAddr {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+}
+
+/// An `"*"` MCP server that is down when the agent starts and up later (the studio and its
+/// assistant restart together, ADR-0147 Q27): the agent starts without its tools and every run
+/// lists them anew, so they appear without a restart – in a generated app and in the generated
+/// service, like in the interpreter (`ahornblatt-host/tests/mcp_fresh_tools.rs`).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "slow: compiles generated crates with cargo and runs them"]
+async fn generated_agents_find_a_server_that_was_down_at_the_start_when_it_is_up() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let ollama = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "model": "m", "message": { "role": "assistant", "content": "ok" }, "done": true
+        })))
+        .mount(&ollama)
+        .await;
+    let spec = AgentSpec::from_json(
+        &serde_json::json!({
+            "spec_version": 1, "name": "late_star",
+            "model": { "provider": "ollama", "id": "m" },
+            "mcp_servers": { "studio": { "url": "${STUDIO_URL}/mcp", "tools": "*" } },
+            "strategy": { "kind": "chat" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let dir = equivalence_dir().join(&spec.name);
+    let base = equivalence_dir().join("late_star_base");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    write_crate_with(
+        &spec,
+        &[],
+        &dir,
+        &ahornblatt_generator::GenerateOptions {
+            service: true,
+            ..Default::default()
+        },
+    );
+    // The generated test runs once, tells the outer test, waits until the server is up and runs
+    // again.
+    write_test(
+        &dir,
+        &format!(
+            r#"#[test]
+fn runs_before_and_after_the_server_is_up() {{
+    let base = std::path::Path::new({base:?});
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let provisioned = runtime
+        .block_on(late_star::provision(
+            base,
+            ahornblatt::provisioning::ProvisionOptions::new(std::sync::Arc::new(ahornblatt::config::ProcessEnv)),
+        ))
+        .unwrap();
+    runtime
+        .block_on(late_star::run_provisioned(&provisioned, "Hello".to_owned(), Default::default()))
+        .unwrap();
+    std::fs::write(base.join("first-run-done"), "").unwrap();
+    for _ in 0..1200 {{
+        if base.join("server-is-up").exists() {{
+            break;
+        }}
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }}
+    runtime
+        .block_on(late_star::run_provisioned(&provisioned, "Hello".to_owned(), Default::default()))
+        .unwrap();
+}}
+"#,
+            base = base.display().to_string(),
+        ),
+    );
+    let app_address = free_address();
+    let app_envs = [
+        ("OLLAMA_HOST", ollama.uri()),
+        ("STUDIO_URL", format!("http://{app_address}")),
+    ];
+    let app_dir = dir.clone();
+    let app = tokio::task::spawn_blocking(move || {
+        let envs: Vec<(&str, &str)> = app_envs
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        run_generated_tests_with("late_star", &app_dir, &["--features", "app"], &envs);
+    });
+    for _ in 0..6000 {
+        if base.join("first-run-done").exists() || app.is_finished() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let studio = counting_mcp_server_on(
+        "studio",
+        Some(std::net::TcpListener::bind(app_address).unwrap()),
+    )
+    .await;
+    std::fs::write(base.join("server-is-up"), "").unwrap();
+    app.await.unwrap();
+    drop(studio);
+    // The first run had no tools of the server, the second lists them.
+    assert_eq!(
+        offered_tools(&ollama).await,
+        [Vec::<String>::new(), vec!["studio_1".to_owned()]]
+    );
+
+    let _lock = SERVICE_BUILD.lock().await;
+    build_service(&dir).await;
+    let studio_address = free_address();
+    let port = free_address().port();
+    let mut service = Command::new(equivalence_dir().join("target/debug/agent"))
+        .env("OLLAMA_HOST", ollama.uri())
+        .env("STUDIO_URL", format!("http://{studio_address}"))
+        .env("SERVER_PORT", port.to_string())
+        .env("AHORNBLATT_ALLOW_ANONYMOUS", "true")
+        .env("AHORNBLATT_DATA_DIR", &base)
+        .spawn()
+        .unwrap();
+    let url = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+    let mut up = false;
+    for _ in 0..100 {
+        if client.get(format!("{url}/health")).send().await.is_ok() {
+            up = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let run = |client: &reqwest::Client| {
+        client
+            .post(format!("{url}/run"))
+            .json(&serde_json::json!({ "input": "Hello" }))
+            .send()
+    };
+    let mut statuses = Vec::new();
+    if up {
+        statuses.push(run(&client).await.unwrap().status().as_u16());
+    }
+    let studio = counting_mcp_server_on(
+        "studio",
+        Some(std::net::TcpListener::bind(studio_address).unwrap()),
+    )
+    .await;
+    if up {
+        statuses.push(run(&client).await.unwrap().status().as_u16());
+    }
+    service.kill().unwrap();
+    let _ = service.wait();
+    drop(studio);
+    assert!(up, "the service does not start while the server is down");
+    assert_eq!(statuses, [200, 200]);
+    assert_eq!(
+        offered_tools(&ollama).await[2..],
+        [Vec::<String>::new(), vec!["studio_1".to_owned()]]
+    );
+}
+
 /// The echo service is built in one directory, so the tests that use it take turns.
 static SERVICE_BUILD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -1157,7 +1835,12 @@ async fn build_echo_service() {
             ..Default::default()
         },
     );
-    let build_dir = dir.clone();
+    build_service(&dir).await;
+}
+
+/// Builds the binary `agent` of the generated service crate in `dir`.
+async fn build_service(dir: &Path) {
+    let build_dir = dir.to_owned();
     tokio::task::spawn_blocking(move || {
         let output = Command::new(env!("CARGO"))
             .args([

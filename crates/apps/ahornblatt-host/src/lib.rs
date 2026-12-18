@@ -2,7 +2,7 @@
 //! tool provisioning, memory, knowledge, packages, MCP, telemetry). The facade `ahornblatt` re-exports
 //! every module under the same path (ADR-0108, stage 4a).
 //! Cargo features: `ollama`, `openai`, `anthropic`, `gemini`, `bedrock`, `sandbox`, `packages` (implies
-//! `sandbox`), `mcp`, `builtin`, `git`, `fetch`, `sql`, `pgvector`, `otel`, `a2a`, `systemone`;
+//! `sandbox`), `mcp`, `builtin`, `git`, `knowledge-urls`, `sql`, `pgvector`, `otel`, `a2a`, `systemone`;
 //! `loader` needs `mcp`, `builtin`, `sandbox` and `a2a` (tool packages in it need `packages`).
 
 #[cfg(all(
@@ -67,10 +67,10 @@ pub mod tools_dir;
 /// The tests that need crate-private building blocks (the stores behind provisioning).
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "fetch")]
+    #[cfg(feature = "knowledge-urls")]
     mod knowledge;
     mod long_term_memory;
-    #[cfg(all(feature = "pgvector", feature = "fetch"))]
+    #[cfg(all(feature = "pgvector", feature = "knowledge-urls"))]
     mod pgvector_stores;
     #[cfg(feature = "systemone")]
     mod systemone;

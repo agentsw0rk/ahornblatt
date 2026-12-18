@@ -14,12 +14,19 @@ pub struct HarnessConfig {
     pub registry: Option<String>,
     /// `builder_image`: the `FROM` of the generated Dockerfile instead of the default builder image.
     pub builder_image: Option<String>,
+    /// `schedule_image`: the ahornblatt CLI image the CronJobs of schedules run (ADR-0148).
+    pub schedule_image: Option<String>,
     /// `name_prefix`: put in front of a harness's `name` to give its name in the cluster
     /// (ADR-0128 H12); checked by `ahornblatt_spec::check_name_prefix`.
     pub name_prefix: Option<String>,
     /// `ollama_host`: the address of the Ollama server for deployed agents (ADR-0128 H14), a URL;
     /// checked by `ahornblatt_spec::check_ollama_host`.
     pub ollama_host: Option<String>,
+    /// `otel`: traces for every harness without an `observability` section (ADR-0145 D4).
+    pub otel: bool,
+    /// `otel_endpoint`: the OTLP/HTTP collector of the workspace instead of
+    /// `ahornblatt_spec::DEFAULT_OTEL_ENDPOINT`; checked by `ahornblatt_spec::check_otel_endpoint`.
+    pub otel_endpoint: Option<String>,
     /// `egress_cluster_cidr`: the pod and service ranges of the cluster that the egress policy
     /// excludes from "all addresses" (ADR-0128 H16); a list of CIDR ranges, empty without it.
     pub egress_cluster_cidr: Vec<String>,
@@ -108,6 +115,24 @@ pub fn harness_config(harness_file: &Path) -> Result<HarnessConfig, String> {
         }
         Some(_) => return Err(fail("[harness] ollama_host must be text".to_owned())),
     };
+    let otel = match section.and_then(|section| section.get("otel")) {
+        None => false,
+        Some(toml::Value::Boolean(value)) => *value,
+        Some(_) => return Err(fail("[harness] otel must be true or false".to_owned())),
+    };
+    let otel_endpoint = match section.and_then(|section| section.get("otel_endpoint")) {
+        None => None,
+        Some(toml::Value::String(value)) => Some(value.clone()),
+        Some(_) => return Err(fail("[harness] otel_endpoint must be text".to_owned())),
+    };
+    if let Some(endpoint) = &otel_endpoint {
+        if !ahornblatt_spec::check_otel_endpoint(endpoint) {
+            return Err(fail(format!(
+                "[harness] otel_endpoint '{endpoint}' is not an http(s) URL with a host (example: {})",
+                ahornblatt_spec::DEFAULT_OTEL_ENDPOINT
+            )));
+        }
+    }
     let egress_cluster_cidr = match section.and_then(|section| section.get("egress_cluster_cidr")) {
         None => Vec::new(),
         Some(toml::Value::Array(items)) => items
@@ -163,8 +188,11 @@ pub fn harness_config(harness_file: &Path) -> Result<HarnessConfig, String> {
         egress_dns_namespace,
         egress_dns_selector,
         ollama_host,
+        otel,
+        otel_endpoint,
         registry: read("registry")?,
         builder_image: read("builder_image")?,
+        schedule_image: read("schedule_image")?,
         name_prefix,
         root: config.parent().map(Path::to_path_buf),
     })

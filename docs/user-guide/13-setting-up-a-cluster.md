@@ -133,7 +133,7 @@ agent reviewer: resolved ATLASSIAN_API_TOKEN from openbao (32 bytes)
    one Job, and prints one line per variable; `--variable <NAME>` (repeatable) narrows it. If a
    variable fails with `permission denied`, a hint names the agent's policy (it reads only
    `kv/data/agents/<name>/*`) and the path that was tried. The exit code is 1 when any variable fails.
-6. **`agent remove <name>`** deletes the namespace and the OpenBao role and policy, and with
+6. **`agent remove <name>`** removes every schedule that calls the agent, deletes the namespace and the OpenBao role and policy, and with
    `--purge-secrets` the secrets under `kv/agents/<name>/`. It prints what it removes and asks for
    confirmation unless `--yes` is given.
 
@@ -257,6 +257,12 @@ What it makes, in the agent's namespace:
 - **Data.** `/data` is an `emptyDir` by default (lost with the pod); `--data-size 1Gi` makes it a
   PersistentVolumeClaim `<name>-data`, and a generated service then keeps its conversations there
   (`AHORNBLATT_CONVERSATIONS_DIR`).
+- **Paused runs (`approval.tools`).** A spec that lists tools needing an approval gets a checkpoint
+  directory `/data/runs` in the data volume (`--runs-dir` with `--spec`, `AHORNBLATT_RUNS_DIR` for an
+  image of a harness deploy), so that a run waits there for a decision over A2A (ADR-0149). Without
+  `--data-size` the volume is an `emptyDir`: a pod restart loses the paused runs; with `--data-size` they
+  survive it. Agents without `approval.tools` get neither the directory nor the variable. Keep such an
+  agent at one replica: a paused task and its checkpoint live in one pod.
 - **Writable folders (`--spec`).** The spec folder is read-only, but an agent writes into some of its
   folders. For every **relative** folder of the tree (the root spec and its sub-agents, each relative to
   its own spec) that the agent writes, `deploy` mounts a directory of the data volume at exactly that place
@@ -295,7 +301,8 @@ not otherwise. Then it waits (`--timeout`, default 300 s) until the rollout is d
 answers through the API server's service proxy. If the pod crashes, cannot pull its image or does not
 become ready in time, it prints the reason and the last 20 lines of the log and exits with 1; `agent
 logs` and `agent status` look further. `agent undeploy` removes the Deployment, Service, Ingress and the
-spec ConfigMap and keeps the identity, the role, the secrets, the callers (ConfigMap and NetworkPolicy) and the data volume (`--purge-data` deletes
+spec ConfigMap and the CronJobs made from the harness's [`schedules`](14-acting-on-behalf-of-people.md#schedules-in-the-harness-file)
+(hand-made ones stay and are named); it keeps the identity, the role, the secrets, the callers (ConfigMap and NetworkPolicy) and the data volume (`--purge-data` deletes
 the volume after a confirmation); `agent remove` still removes everything, deployed or not.
 `doctor` has a line per deployed agent (ready or not, with its image) and, for an agent with tracing on,
 one that says whether the Service of the collector exists.
@@ -335,6 +342,9 @@ with `[harness] registry` of the nearest `ahornblatt.toml`; without `port`: 8080
 A flag for a setting the harness file sets is refused (`--image: the harness file sets `image`
 already; …`), so every value has one source. All other flags (`--otel`, `--egress`, …)
 work as before. The agent needs its identity first (`agent add reviewer`), as without a harness.
+
+A harness can also list `schedules`, runs of the agent at times of their own; the deploy applies them
+(`--schedule-image`), see [schedules in the harness file](14-acting-on-behalf-of-people.md#schedules-in-the-harness-file).
 
 ### The agent's name in the cluster and its owner
 
@@ -422,6 +432,10 @@ its KUBERNETES tab (chapter 16). It applies exactly what `agent deploy` applies 
 missing, a hand-edited NetworkPolicy put back) and refuses an agent that `agent add` has not prepared, naming that
 command. The same tab lists, per agent, who may call it (the entries of `ahornblatt-callers`, as `agent callers` shows them).
 
+### A worker harness: `"mode": "worker"`
+
+A harness file of mode `worker` has the envelope of a [worker](18-worker-agents.md#deploying-a-worker) instead of a root spec. `agent deploy --harness` runs `ahornblatt worker serve` of its `image` (the CLI image) with the envelope in the ConfigMap `ahornblatt-worker`, a size-limited `emptyDir` for the task directories, the egress policy of the envelope and, with `sandbox.runtime_class`, a `runtimeClassName` (the deploy checks the RuntimeClass exists). `--spec` and `--data-size` are refused; `agent undeploy` removes the ConfigMap too; `ahornblatt harness validate <file>` checks the file and a pool's members.
+
 ### Calling another harness: `harness:<name>`
 
 An `agent_tools` entry `{ "url": "harness:billing" }` in a spec of this harness calls the harness named `billing` of the same workspace (the `*.harness.json` files below the folder of the nearest `ahornblatt.toml`). `ahornblatt harness generate` writes the resolved entry into the project: `https://<cluster name>.<namespace>.svc:8443` of the target (H12 identity, so `[harness] name_prefix`, `cluster_name` and `namespace` count; 8443 is the mTLS port every agent deployment uses) and `auth.spiffe` with the target's `/ns/<namespace>/sa/<cluster name>`, completed at start with the trust domain of the caller's own SVID – it is the same cluster, so no trust domain has to be configured. The egress policy of a caller with `egress: true` includes the target's Service. Deploying the caller allows the call automatically (below); see [chapter 8](08-external-tools-and-agents.md#another-harness-of-the-workspace-harnessname).
@@ -475,7 +489,7 @@ one you built into your own registry:
 ```toml
 [harness]
 registry = "registry.example.com"
-builder_image = "registry.example.com/ahornblatt-builder:0.3.4"
+builder_image = "registry.example.com/ahornblatt-builder:0.3.5"
 ```
 
 `ahornblatt harness generate` and the studio's generate both read it. `registry` and `builder_image` are
@@ -604,14 +618,63 @@ reach from one to the other:
 `ahornblatt.caller` is still on `invoke_agent reviewer`, so the search above works as before. An agent
 without `--otel` neither sends nor continues a trace; its callees then start traces of their own.
 
+#### A default for the whole workspace
+
+Instead of switching traces on harness by harness, set them once in `ahornblatt.toml`:
+
+```toml
+[harness]
+otel = true
+otel_endpoint = "http://lgtm.lgtm.svc:4318"   # optional, this is the default
+```
+
+Every harness **without** an `observability` section then deploys with `--otel` (studio Deploy, the `k8s/`
+folder of a build and `agent deploy --harness`; the egress policy lets the collector through). A harness
+with its own `observability` is taken as it is – `"otel": false` keeps traces off – and one that turns
+`otel` on without an endpoint uses `otel_endpoint`. Prompts and answers (`otel_content`) are never a
+workspace default; `agent deploy --harness … --otel` stays valid and does not conflict with the default.
+
+### Logs in Grafana
+
+Traces show what an agent did; the **pod logs** show why a start, a call or a deploy failed – the
+studio's error lines, the identity service's refusals, the delegation probe's calls, a panic. Without a
+collector they are gone when the pod goes. Install Grafana Alloy next to the LGTM stack once; it reads the
+logs of every namespace that carries the label `ahornblatt.io/agent` or `ahornblatt.io/component` (the agents,
+the studio, the identity service, the probe; `ahornblatt-k8-ops` sets the labels) and of `ahornblatt-builds`,
+and sends them as OTLP to `http://lgtm.lgtm.svc:4318`. The values file is [alloy-values.yaml](alloy-values.yaml)
+(change the endpoint in it if your Service is named differently):
+
+```console
+$ helm repo add grafana https://grafana.github.io/helm-charts
+$ helm install alloy grafana/alloy -n lgtm -f docs/user-guide/alloy-values.yaml
+$ kubectl -n lgtm rollout status daemonset/alloy
+$ ahornblatt-k8-ops doctor | grep "pod logs"
+ok    pod logs: Alloy DaemonSet lgtm/alloy is running (3/3 ready)
+```
+
+Check it in Grafana: *Explore*, data source *Loki*, query `{k8s_namespace_name="ahornblatt-studio"}` (or the
+namespace of an agent). Lines have the labels `k8s_namespace_name`, `k8s_pod_name`, `k8s_container_name` and `service_name` (the agent or component). The studio, the
+identity service and the probe write one JSON object per line, so you can filter by field:
+
+```
+{k8s_namespace_name="ahornblatt-studio"} | json | level="error"
+{service_name="identity"} | json | event="token_refused"
+```
+
+An error box in the studio shows `request r-7f3a9c`: search for that id (`{k8s_namespace_name="ahornblatt-studio"} |= "r-7f3a9c"`).
+Lines never hold tokens, names or e-mail addresses; a person appears as the `oid` only. Without Alloy the
+rest keeps working: `kubectl logs` and `ahornblatt-k8-ops agent logs` are unchanged, and `doctor` says
+`no Alloy DaemonSet found`. The collector is the upstream chart, so its upgrades follow Grafana's
+release notes, not ours.
+
 ## Limiting what an agent may reach (egress)
 
 A harness switches the policy on with `egress: true`: `agent deploy --harness` then behaves as with `--egress` (the flag next to the
 field is refused), and the studio's Deploy and `build/<name>/k8s/` include the policy. Without the field nothing changes.
 
 Everything an agent may reach follows from its spec: the model hosts, the MCP servers and remote
-agents, the `fetch` hosts, Jira, git, OpenBao. `ahornblatt spec egress` lists these destinations, and
-`agent deploy --egress` turns them into a NetworkPolicy `ahornblatt-egress`, so that a `fetch` to a
+agents, the hosts of tool grants, git, OpenBao. `ahornblatt spec egress` lists these destinations, and
+`agent deploy --egress` turns them into a NetworkPolicy `ahornblatt-egress`, so that a request of a tool to a
 host that is not in the spec, or a direct connection attempt, is blocked by the cluster.
 
 ```sh
@@ -633,8 +696,8 @@ spec file for a sub-agent), `phase` and `from_env`; `spec generate --dockerfile`
   provider's: `api.openai.com`, `localhost:11434` for Ollama, the default region of `bedrock`) has the
   default, and `from_env` names the variable that may replace it (`OPENAI_BASE_URL`, `OLLAMA_HOST`,
   `AWS_REGION`, …).
-- **A `fetch` host inside the cluster has no fixed port.** `fetch.allowed_hosts` names hosts without
-  ports, so for an external host the list assumes 443 (and 80 with `allow_http`). A cluster host
+- **A granted host inside the cluster has no fixed port.** `allowed_hosts` of a network grant names hosts without
+  ports, so for an external host the list assumes 443 (and the port of an `insecure_http` entry, else 80). A cluster host
   (`<service>.<namespace>.svc`, `*.<namespace>.svc`) may be reached on any port its Service has, for
   example the mTLS port of another agent: its entry has `"port": null` and `"any_port": true`, and the text
   format shows `https://target.target.svc:*`.
@@ -670,6 +733,7 @@ Where each option lives:
 |---|---|---|---|
 | Egress on | `"egress": true` | | `--egress` (refused next to the file) |
 | Strict | `"egress_strict": true` (needs `egress`) | | `--egress-strict` |
+| Identity service | `"identity": true` (ADR-0144; needs `identity install`) | | `--identity` (refused next to the file) |
 | Cluster ranges | | `egress_cluster_cidr = ["10.0.0.0/8"]` | `--cluster-cidr` (repeatable) |
 | DNS pods | | `egress_dns_namespace`, `egress_dns_selector` | `--egress-dns-namespace`, `--egress-dns-selector` |
 
@@ -680,8 +744,8 @@ Older tools reject a harness file with `egress_strict` (`unknown field`); they i
 
 More limits:
 
-- **Ports of external `fetch` hosts.** The list and the policy assume 443 (and 80 with `allow_http`) for
-  an external `fetch` host, because `allowed_hosts` has no ports. A `fetch` to an external host on another
+- **Ports of external granted hosts.** The list and the policy assume 443 (and the port of an `insecure_http` entry, else 80) for
+  an external host, because `allowed_hosts` has no ports. A request to an external host on another
   port is not covered and is blocked.
 - **The first seconds of a pod.** NetworkPolicies are applied asynchronously by the network plugin or
   policy controller. On k3s, a new pod was unrestricted for a few seconds after it started, until the
@@ -1081,7 +1145,7 @@ deployed, or a NetworkPolicy keeps the caller out (`ahornblatt-k8-ops agent call
 - `trust-domain restore` restores only what a backup of `trust-domain set` holds (ConfigMap data, roles); it cannot bring back the SPIRE server's old database and CA.
 - The program is not part of the container images yet.
 - `trust-domain set` and `restore` rewrite the roles of agents, not the role `ahornblatt-identity` of the identity service: run `identity install` again afterwards (it binds the role to the current trust domain).
-- What an agent may use its identity for besides calling agents and MCP servers (`fetch.auth`, `git.auth`, `workload_api`) is configured in the spec ([chapter 3](03-tools.md)); `agent deploy` does not change for it, but the pod needs the SPIFFE socket as for every identity use. [`examples/test-git-server/`](../../examples/test-git-server/README.md) has a test git server to try `git.auth` on your cluster.
+- What an agent may use its identity for besides calling agents and MCP servers (`auth` of a network grant, `git.auth`, `workload_api`) is configured in the spec ([chapter 3](03-tools.md)); `agent deploy` does not change for it, but the pod needs the SPIFFE socket as for every identity use. [`examples/test-git-server/`](../../examples/test-git-server/README.md) has a test git server to try `git.auth` on your cluster.
 - One replica only; `agent deploy` does not scale, set up autoscaling or manage TLS.
 - A repeated run compares with what the tool applied last (the annotation `ahornblatt.io/applied-hash`
   on each object), so it does not notice an edit made by hand to an object it manages; `doctor`

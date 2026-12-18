@@ -37,6 +37,10 @@ pub struct HarnessTypeProblem {
 pub fn check_harness_types(spec: &AgentSpec, links: &HarnessLinks) -> Vec<HarnessTypeProblem> {
     let mut problems = Vec::new();
     for (tool, entry) in &spec.agent_tools {
+        // A worker has no root spec of its own: the entry ships a spec and takes text.
+        if entry.worker_spec.is_some() {
+            continue;
+        }
         let Some(Ok(harness)) = entry
             .url
             .as_deref()

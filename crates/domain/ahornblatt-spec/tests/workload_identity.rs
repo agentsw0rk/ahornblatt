@@ -1,4 +1,4 @@
-//! SPIFFE for `fetch`, the git tools, stdio MCP servers and `run_command` (ADR-0110, stage 1).
+//! SPIFFE for the git tools, stdio MCP servers and `run_command` (ADR-0110, stage 1).
 
 use ahornblatt_spec::{AgentSpec, AgentSpecExt, ValidationErrorKind};
 use serde_json::{Value, json};
@@ -26,56 +26,6 @@ fn errors(spec: &AgentSpec) -> Vec<(String, ValidationErrorKind)> {
         .into_iter()
         .map(|e| (e.path, e.kind))
         .collect()
-}
-
-fn fetch(auth: Value) -> Vec<(String, ValidationErrorKind)> {
-    errors(&spec(
-        json!({ "tools": ["fetch"], "fetch": {
-            "allowed_hosts": ["git.svc", "*.internal", "example.com"], "auth": auth } }),
-        json!({}),
-    ))
-}
-
-#[test]
-fn fetch_auth_accepts_allowed_hosts_and_patterns_in_both_modes() {
-    assert_eq!(
-        fetch(json!({
-            "git.svc": { "spiffe": { "id": ID } },
-            "*.internal": { "spiffe": { "mode": "jwt", "audience": "internal" } }
-        })),
-        []
-    );
-}
-
-#[test]
-fn fetch_auth_for_a_host_that_is_not_allowed_is_an_error() {
-    assert_eq!(
-        fetch(json!({ "other.svc": { "spiffe": { "id": ID } } })),
-        [(
-            "/builtin_tools/fetch/auth/other.svc".to_owned(),
-            ValidationErrorKind::AuthHostNotAllowed {
-                host: "other.svc".into()
-            }
-        )]
-    );
-}
-
-#[test]
-fn fetch_auth_follows_the_spiffe_rules_of_adr_0109() {
-    assert_eq!(
-        fetch(json!({ "git.svc": { "spiffe": { "mode": "jwt" } } })),
-        [(
-            "/builtin_tools/fetch/auth/git.svc/spiffe".to_owned(),
-            ValidationErrorKind::SpiffeAudience
-        )]
-    );
-    assert_eq!(
-        fetch(json!({ "git.svc": { "spiffe": {} } })),
-        [(
-            "/builtin_tools/fetch/auth/git.svc/spiffe".to_owned(),
-            ValidationErrorKind::SpiffeMatch
-        )]
-    );
 }
 
 fn git(extra: Value) -> Vec<(String, ValidationErrorKind)> {

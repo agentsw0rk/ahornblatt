@@ -65,6 +65,13 @@ pub enum Command {
         #[command(subcommand)]
         command: IdentityCommand,
     },
+    /// The delegation probe (ADR-0144): a service that shows whether a caller's workload identity
+    /// and the person's Txn-Token arrive and are valid (`ahornblatt delegation-probe serve` of the
+    /// CLI image).
+    DelegationProbe {
+        #[command(subcommand)]
+        command: DelegationProbeCommand,
+    },
     /// Schedules (ADR-0111 stage 3): CronJobs in namespace `schedules` that start runs on a
     /// person's grant with their own SPIFFE identity.
     Schedule {
@@ -84,44 +91,81 @@ pub enum Command {
     },
 }
 
+/// The options of `studio deploy` (boxed in `StudioCommand`, which keeps the enum small).
+#[derive(Debug, clap::Args)]
+pub struct StudioDeployArgs {
+    /// The studio image (built with scripts/build-studio-image.sh), e.g. registry.example.com/ahornblatt-studio:0.1.2.
+    #[arg(long)]
+    pub image: String,
+    #[arg(long, default_value = ahornblatt_agent_deploy::studio::DEFAULT_NAMESPACE)]
+    pub namespace: String,
+    /// Size of the volume with the workspaces, the configuration and the build cache.
+    #[arg(long, default_value = "10Gi")]
+    pub storage_size: String,
+    /// Storage class of the volume.
+    #[arg(long, default_value = "local-path")]
+    pub storage_class: String,
+    /// 0 (stopped) or 1; more needs stage 2 (ownership and forwarding).
+    #[arg(long, default_value_t = 1)]
+    pub replicas: u32,
+    /// Memory limit of the pod (cargo builds run in it).
+    #[arg(long, default_value = "8Gi")]
+    pub memory_limit: String,
+    /// A Secret of the namespace to pull the image with.
+    #[arg(long)]
+    pub pull_secret: Option<String>,
+    /// The namespace the tunnel (cloudflared) runs in; only it may reach the studio. Default: cloudflared.
+    #[arg(long, value_name = "NAMESPACE")]
+    pub tunnel_namespace: Option<String>,
+    /// Only pods with these labels of the tunnel namespace may reach the studio, as key=value[,key=value]; needs --tunnel-namespace.
+    #[arg(long, value_name = "KEY=VALUE[,KEY=VALUE]")]
+    pub tunnel_selector: Option<String>,
+    /// The studio may exchange the signed-in person's token at the identity service (ADR-0144
+    /// D9): sets AHORNBLATT_IDENTITY_URL/_SPIFFE_ID and admits the studio's namespace on the
+    /// service's mTLS port. Needs `identity install`.
+    #[arg(long)]
+    pub identity: bool,
+    /// The assistant image (`scripts/build-studio-image.sh local --assistant`); default: the
+    /// studio image's name with `ahornblatt-assistant` instead of `ahornblatt-studio`, same
+    /// registry and tag.
+    #[arg(long, conflicts_with = "no_assistant")]
+    pub assistant_image: Option<String>,
+    /// Give the assistant the release image again when it runs one that the studio deployed from
+    /// the assistant workspace; without this a deploy keeps that image (ADR-0147 Q35).
+    #[arg(long, conflicts_with = "no_assistant")]
+    pub replace_assistant: bool,
+    /// The model provider of the assistant image (`anthropic`, `openai`, `gemini`, `openrouter`,
+    /// `mistral`, `groq`, `ollama`): the deploy then warns when the Secret has no key for it.
+    /// Name the provider of the template's model (`assistant-template --model provider/id`).
+    #[arg(long, value_name = "PROVIDER", conflicts_with = "no_assistant")]
+    pub assistant_provider: Option<String>,
+    /// Send the traces of the studio (one span per API request) and of the assistant agent
+    /// (OpenTelemetry, OTLP/HTTP) to `--otel-endpoint`: sets `OTEL_EXPORTER_OTLP_ENDPOINT` on both
+    /// pods. The assistant's events (`AHORNBLATT_EVENTS`) are always written to its pod log. Like
+    /// every option it is only on while it is given.
+    #[arg(long)]
+    pub otel: bool,
+    /// The OTLP/HTTP base URL of the collector; without it `http://lgtm.lgtm.svc:4318`; needs `--otel`.
+    #[arg(long, value_name = "URL", requires = "otel")]
+    pub otel_endpoint: Option<String>,
+    /// Deploy no assistant (the studio then has no chat; expert mode works). An assistant that
+    /// is already deployed stays as it is.
+    #[arg(long)]
+    pub no_assistant: bool,
+    /// Print the objects as YAML and write nothing.
+    #[arg(long)]
+    pub render: bool,
+    /// Give up waiting for the pod after this many seconds.
+    #[arg(long, default_value_t = 300, value_name = "SECONDS")]
+    pub timeout: u64,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum StudioCommand {
     /// Make or update the namespace, the service account and its rights, the volume, the Secret
-    /// (only when missing), the Deployment, the Service and the NetworkPolicy of the studio.
-    Deploy {
-        /// The studio image (built with scripts/build-studio-image.sh), e.g. registry.example.com/ahornblatt-studio:0.1.2.
-        #[arg(long)]
-        image: String,
-        #[arg(long, default_value = ahornblatt_agent_deploy::studio::DEFAULT_NAMESPACE)]
-        namespace: String,
-        /// Size of the volume with the workspaces, the configuration and the build cache.
-        #[arg(long, default_value = "10Gi")]
-        storage_size: String,
-        /// Storage class of the volume.
-        #[arg(long, default_value = "local-path")]
-        storage_class: String,
-        /// 0 (stopped) or 1; more needs stage 2 (ownership and forwarding).
-        #[arg(long, default_value_t = 1)]
-        replicas: u32,
-        /// Memory limit of the pod (cargo builds run in it).
-        #[arg(long, default_value = "8Gi")]
-        memory_limit: String,
-        /// A Secret of the namespace to pull the image with.
-        #[arg(long)]
-        pull_secret: Option<String>,
-        /// The namespace the tunnel (cloudflared) runs in; only it may reach the studio. Default: cloudflared.
-        #[arg(long, value_name = "NAMESPACE")]
-        tunnel_namespace: Option<String>,
-        /// Only pods with these labels of the tunnel namespace may reach the studio, as key=value[,key=value]; needs --tunnel-namespace.
-        #[arg(long, value_name = "KEY=VALUE[,KEY=VALUE]")]
-        tunnel_selector: Option<String>,
-        /// Print the objects as YAML and write nothing.
-        #[arg(long)]
-        render: bool,
-        /// Give up waiting for the pod after this many seconds.
-        #[arg(long, default_value_t = 300, value_name = "SECONDS")]
-        timeout: u64,
-    },
+    /// (only when missing), the Deployment, the Service and the NetworkPolicy of the studio, and
+    /// the assistant agent next to it (ADR-0147; `--no-assistant` skips it).
+    Deploy(Box<StudioDeployArgs>),
     /// Remove the studio's objects; the volume and the Secret stay unless --purge-data.
     Undeploy {
         #[arg(long, default_value = ahornblatt_agent_deploy::studio::DEFAULT_NAMESPACE)]
@@ -143,9 +187,10 @@ pub enum StudioCommand {
 #[derive(Debug, Subcommand)]
 pub enum StudioSecretCommand {
     /// Store one value in the studio's Secret; the value is read from stdin (or a hidden prompt),
-    /// never from an argument and never printed. The studio reads it within about a minute.
+    /// never from an argument and never printed. The studio reads it within about a minute
+    /// (a2a-token: at its next start).
     Set {
-        /// github-login (optional, x-access-token without it), github-token, registry-server, registry-username, registry-token or openbao-token.
+        /// github-login (optional, x-access-token without it), github-token, registry-server, registry-username, registry-token, openbao-token or a2a-token (the bearer token of /a2a for other A2A clients; it must differ from the studio's other tokens; restart the studio afterwards); for the assistant a model key such as OPENAI_API_KEY or ANTHROPIC_API_KEY (restart the assistant afterwards).
         name: String,
         #[arg(long, default_value = ahornblatt_agent_deploy::studio::DEFAULT_NAMESPACE)]
         namespace: String,
@@ -470,6 +515,10 @@ pub enum AgentCommand {
         /// Give up waiting for the rollout and `/health` after this many seconds.
         #[arg(long, default_value_t = 300, value_name = "SECONDS")]
         timeout: u64,
+        /// The ahornblatt CLI image of the harness's `schedules` (ADR-0148), which the deploy
+        /// applies too; needed while the harness lists some. `--pull-secret` also goes to them.
+        #[arg(long, value_name = "IMAGE", requires = "harness")]
+        schedule_image: Option<String>,
         /// Take the agent over when its namespace names another owner (`ahornblatt.io/owner`,
         /// ADR-0128 H12): replaces the annotation with this harness's owner.
         #[arg(long)]
@@ -597,6 +646,40 @@ pub enum SecretCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum DelegationProbeCommand {
+    /// Install or update the probe: namespace (restricted), service account, ClusterSPIFFEID,
+    /// Deployment (one replica, `AHORNBLATT_IDENTITY_URL` of the installed identity service),
+    /// Service (`https` 443, `http` 8080 for `/health` only) and the NetworkPolicy
+    /// `ahornblatt-probe-ingress`. Needs the identity service (`identity install`). Repeatable.
+    Install {
+        /// The ahornblatt CLI image (it runs `ahornblatt delegation-probe serve`).
+        #[arg(long)]
+        image: String,
+        #[arg(long, default_value = crate::probe::DEFAULT_NAMESPACE, value_name = "NAMESPACE")]
+        namespace: String,
+        /// Copy this image pull secret (`namespace/name`) into the probe's namespace.
+        #[arg(long, value_name = "NAMESPACE/NAME")]
+        pull_secret: Option<String>,
+        /// Give up waiting for the rollout and `/health` after this many seconds.
+        #[arg(long, default_value_t = 300, value_name = "SECONDS")]
+        timeout: u64,
+    },
+    /// Delete the probe's namespace (only one the probe made) and its ClusterSPIFFEID.
+    Remove {
+        #[arg(long, default_value = crate::probe::DEFAULT_NAMESPACE, value_name = "NAMESPACE")]
+        namespace: String,
+    },
+    /// Show whether the probe runs, its SPIFFE ID, host and the `kubectl port-forward` command
+    /// for its page.
+    Status {
+        #[arg(long, default_value = crate::probe::DEFAULT_NAMESPACE, value_name = "NAMESPACE")]
+        namespace: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once, see `AgentCommand`
 pub enum IdentityCommand {
     /// Install or update the identity service: namespace `identity` (restricted), its SPIFFE
@@ -692,14 +775,21 @@ pub enum IdentityCommand {
     /// runs. Repeatable: it says `created`, `updated` or `unchanged`.
     Allow {
         /// The agent (not with `--trigger`).
-        #[arg(required_unless_present = "trigger")]
+        #[arg(required_unless_present_any = ["trigger", "studio"])]
         agent: Option<String>,
         /// The `grants` section: the agent may run on grants (ADR-0111 stage 3).
         #[arg(long)]
         grants: bool,
         /// A trigger of grant runs: a schedule's name or a SPIFFE ID (`…/*` for a prefix).
-        #[arg(long, value_name = "NAME_OR_ID", conflicts_with_all = ["agent", "grants", "purposes"])]
+        #[arg(long, value_name = "NAME_OR_ID", conflicts_with_all = ["agent", "grants", "purposes", "studio"])]
         trigger: Option<String>,
+        /// The studio (`studio deploy --identity`) may run as the signed-in person (ADR-0144): its
+        /// SPIFFE ID goes into `callers` with the purpose `studio-run`.
+        #[arg(long, conflicts_with_all = ["agent", "grants", "purposes"])]
+        studio: bool,
+        /// The namespace of the studio (with `--studio`).
+        #[arg(long, default_value = ahornblatt_agent_deploy::studio::DEFAULT_NAMESPACE, value_name = "NAMESPACE")]
+        studio_namespace: String,
         /// A purpose the agent may name (repeatable); without any, every purpose.
         #[arg(long = "purpose", value_name = "PURPOSE")]
         purposes: Vec<String>,
@@ -707,12 +797,18 @@ pub enum IdentityCommand {
     /// Take the permission back: remove the agent (with `--grants` from the grants section) or
     /// the trigger from the service's policy.
     Deny {
-        #[arg(required_unless_present = "trigger")]
+        #[arg(required_unless_present_any = ["trigger", "studio"])]
         agent: Option<String>,
         #[arg(long)]
         grants: bool,
-        #[arg(long, value_name = "NAME_OR_ID", conflicts_with_all = ["agent", "grants"])]
+        #[arg(long, value_name = "NAME_OR_ID", conflicts_with_all = ["agent", "grants", "studio"])]
         trigger: Option<String>,
+        /// Take the studio's permission back.
+        #[arg(long, conflicts_with_all = ["agent", "grants"])]
+        studio: bool,
+        /// The namespace of the studio (with `--studio`).
+        #[arg(long, default_value = ahornblatt_agent_deploy::studio::DEFAULT_NAMESPACE, value_name = "NAMESPACE")]
+        studio_namespace: String,
     },
 }
 
@@ -744,6 +840,21 @@ pub enum ScheduleCommand {
         image: String,
         /// Copy this image pull secret (`namespace/name`) into namespace `schedules` and attach it
         /// to the schedule's service account.
+        #[arg(long, value_name = "NAMESPACE/NAME")]
+        pull_secret: Option<String>,
+    },
+    /// Make the cluster's schedules of a harness match its `schedules` (ADR-0148): create and
+    /// update the CronJobs of its entries. Needs no build.
+    Apply {
+        /// The harness file (`<name>.harness.json`).
+        #[arg(long, value_name = "FILE")]
+        harness: PathBuf,
+        /// The ahornblatt CLI image (the CronJobs run `ahornblatt call` in it).
+        /// Needed while the file lists schedules.
+        #[arg(long)]
+        image: Option<String>,
+        /// Copy this image pull secret (`namespace/name`) into namespace `schedules` and attach it
+        /// to each schedule's service account.
         #[arg(long, value_name = "NAMESPACE/NAME")]
         pull_secret: Option<String>,
     },

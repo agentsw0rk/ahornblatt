@@ -1,0 +1,20 @@
+{
+  "spec_version": 1,
+  "name": "editor",
+  "model": { "provider": "ollama", "id": "qwen3.5:9b" },
+  "system_prompt": "You prepare short briefings. Use `digest` to shorten any long text before you quote it.",
+  "agent_tools": {
+    "digest": {
+      "url": "harness:digest",
+      "worker_spec": "digest-task.json",
+      "description": "Summarises a text in two sentences; pass the text as the request."
+    },
+    "pooled_digest": {
+      "url": "harness:pool",
+      "envelope": "digest",
+      "worker_spec": "digest-task.json",
+      "description": "The same summary, run by the pool under the envelope digest."
+    }
+  },
+  "strategy": { "kind": "react" }
+}

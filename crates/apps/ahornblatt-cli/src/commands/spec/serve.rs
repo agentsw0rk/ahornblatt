@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use ahornblatt_agents::checkpoints::CheckpointStore;
 use ahornblatt_agents::memory::ChatHistoryStore;
 use ahornblatt_host::config::{ProcessEnv, SpiffeServiceConfig};
 use ahornblatt_host::memory::FileChatHistoryStore;
@@ -120,13 +121,27 @@ pub fn run(
                 Vec::new(),
             )
             .await?;
-            let mut options = ahornblatt_server::ServiceOptions::provisioned(provisioned);
-            options.chat_api = chat_api.as_ref().map(|chat_api| chat_api.options());
-            let (mcp_agent, mcp_options) = (Arc::clone(&agent), options.clone());
+            let run_options = options;
+            let mut service_options = ahornblatt_server::ServiceOptions::provisioned(provisioned);
+            service_options.chat_api = chat_api.as_ref().map(|chat_api| chat_api.options());
+            // Only with `--runs-dir` or `--runs-db`: A2A tasks of an agent with a result contract
+            // keep checkpoints, so a `blocked` task can wait for a decision (ADR-0143 D8).
+            let checkpoints: Option<Arc<dyn CheckpointStore>> =
+                match (&run_options.runs_db, &run_options.runs_dir) {
+                    (Some(url), _) => {
+                        Some(ahornblatt_host::checkpoints::sql_checkpoint_store(url).await?)
+                    }
+                    (None, Some(dir)) => Some(Arc::new(
+                        ahornblatt_host::checkpoints::FileCheckpointStore::new(dir),
+                    )),
+                    (None, None) => None,
+                };
+            service_options.checkpoints = checkpoints;
+            let (mcp_agent, mcp_options) = (Arc::clone(&agent), service_options.clone());
             let router = ahornblatt_server::router_with(
                 Arc::clone(&agent),
                 Arc::clone(&history),
-                options.clone(),
+                service_options.clone(),
             );
             // MCP likewise with the handles of the user from the token (ADR-0089).
             let router = router.merge(ahornblatt_server::mcp_router_with(
@@ -142,7 +157,7 @@ pub fn run(
                     Arc::clone(&mcp_agent),
                     Arc::clone(&history),
                     ahornblatt_server::a2a::AgentCardInfo::from_spec(&spec, url),
-                    options.clone(),
+                    service_options.clone(),
                 )
             };
             let gate = inbound.as_ref().map(|inbound| Arc::clone(&inbound.gate));

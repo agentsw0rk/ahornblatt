@@ -42,6 +42,7 @@ where
 pub fn dispatch(cli: Cli, io: &Io) -> ExitCode {
     match cli.command {
         Command::Credentials { command } => commands::credentials::run(io, command),
+        Command::DelegationProbe { command } => commands::delegation_probe::run(io, command),
         Command::Identity { command } => commands::identity::run(io, command),
         Command::Login(args) => commands::login::run(io, args),
         Command::Call(args) => commands::call::run(io, args),
@@ -51,5 +52,6 @@ pub fn dispatch(cli: Cli, io: &Io) -> ExitCode {
         Command::Tools { command } => commands::tools::run(io, command),
         Command::Spec { command } => commands::spec::run(io, command),
         Command::Harness { command } => commands::harness::run(io, command),
+        Command::Worker { command } => commands::worker::run(io, command),
     }
 }

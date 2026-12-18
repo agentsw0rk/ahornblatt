@@ -9,6 +9,10 @@ pub fn spec_schema() -> serde_json::Value {
         "type": "array",
         "items": { "type": "string" }
     });
+    schema["properties"]["definition_file"] = serde_json::json!({
+        "description": "File with the agent definition (`<id>.agent.json`), relative to the spec; resolved into `definition` before validation; not together with an inline `definition` (ADR-0143).",
+        "type": "string"
+    });
     let tool = &mut schema["$defs"]["ToolSpec"];
     tool["properties"]["code_file"] = serde_json::json!({
         "description": "File with the body of the tool function, relative to the spec or tool file; instead of `code` (ADR-0073).",

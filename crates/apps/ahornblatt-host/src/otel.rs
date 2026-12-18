@@ -49,6 +49,39 @@ impl OtelTracing {
         Ok(Self { provider })
     }
 
+    /// Wraps a ready provider (tests with an in-memory exporter).
+    pub fn from_provider(provider: SdkTracerProvider) -> Self {
+        Self { provider }
+    }
+
+    /// One finished span of an HTTP server request (ADR-0145 D5/F14.61): `name`, the time it took
+    /// and plain text attributes; `error` marks it as failed. No content is ever put into it.
+    pub fn record_request(
+        &self,
+        name: &str,
+        started: std::time::SystemTime,
+        attributes: Vec<(&'static str, String)>,
+        error: bool,
+    ) {
+        use opentelemetry::trace::{Span, SpanKind, Status, Tracer};
+        use opentelemetry::{KeyValue, Value};
+        let tracer = self.provider.tracer("ahornblatt");
+        let mut span = tracer
+            .span_builder(name.to_owned())
+            .with_kind(SpanKind::Server)
+            .with_start_time(started)
+            .with_attributes(
+                attributes
+                    .into_iter()
+                    .map(|(key, value)| KeyValue::new(key, Value::from(value))),
+            )
+            .start(&tracer);
+        if error {
+            span.set_status(Status::error("request failed"));
+        }
+        span.end();
+    }
+
     /// Feature for the agent `agent_name`; `content` also records contents.
     pub fn feature(&self, agent_name: &str, content: bool) -> Arc<dyn Feature> {
         let tracer = BoxedTracer::new(Box::new(self.provider.tracer("ahornblatt")));

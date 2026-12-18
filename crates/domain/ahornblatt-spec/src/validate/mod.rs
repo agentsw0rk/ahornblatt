@@ -12,6 +12,7 @@ pub use ahornblatt_graph::{FINISH, START};
 mod builtin_tools;
 mod code;
 mod decisions;
+mod definition;
 mod edges;
 mod goap;
 mod graph;
@@ -80,6 +81,15 @@ pub enum ValidationErrorKind {
         "embedding models have no fallback models: a different model would produce different vectors"
     )]
     EmbeddingFallbacks,
+    /// An entry of `model.allowed` is not `provider/id` (ADR-0147 Q26).
+    #[error("'{entry}' is not a model: write provider/id, e.g. anthropic/claude-sonnet-4-5")]
+    InvalidAllowedModel { entry: String },
+    /// `model.allowed` is an empty list (ADR-0147 Q26).
+    #[error("allowed is empty: leave it out, or list the models a caller may pick")]
+    EmptyAllowedModels,
+    /// `allowed` on a model other than the main model (ADR-0147 Q26).
+    #[error("allowed is only for the main model: a caller picks the model of the whole run")]
+    AllowedOnMainModelOnly,
     /// `temperature` is not a number from 0 to 2 (ADR-0097).
     #[error("temperature must be a number from 0 to 2")]
     TemperatureOutOfRange,
@@ -93,9 +103,6 @@ pub enum ValidationErrorKind {
     /// Embedding models have no sampling settings (ADR-0097).
     #[error("embedding models have no temperature or think")]
     EmbeddingSampling,
-    /// `builtin_tools.fetch.allowed_hosts` is empty (ADR-0098).
-    #[error("allowed_hosts is empty: the fetch tool could not call any host")]
-    EmptyAllowedHosts,
     /// An entry of `allowed_hosts` is not a host name, an IP address or `*.domain` (ADR-0098).
     #[error(
         "'{host}' is not a host: write a host name, an IP address or *.domain, without scheme, path or port"
@@ -153,6 +160,14 @@ pub enum ValidationErrorKind {
         other_origin: ToolOrigin,
         other_pointer: String,
     },
+    /// An exact name in `approval.tools` that no tool of the spec has (ADR-0149).
+    #[error(
+        "'{name}' is not a tool of this agent; write a pattern with * to match tools that are only known at run time"
+    )]
+    UnknownApprovalTool { name: String },
+    /// An entry of `approval.tools` is empty (ADR-0149).
+    #[error("an entry of approval.tools must be a tool name or a pattern")]
+    EmptyApprovalTool,
     /// A code piece has no code (ADR-0102).
     #[error("the code is missing or empty")]
     MissingCode,
@@ -238,6 +253,9 @@ pub enum ValidationErrorKind {
     /// A SPIFFE ID or trust domain is not valid.
     #[error("invalid SPIFFE value: {reason}")]
     InvalidSpiffe { reason: String },
+    /// A `timeout` of an MCP server or a remote agent is no duration, zero or too long (ADR-0147).
+    #[error("invalid `timeout`: {reason}")]
+    InvalidTimeout { reason: String },
     /// `workload_api` on an MCP server without `command` (ADR-0110).
     #[error("`workload_api` only applies to a local MCP server with `command` (stdio)")]
     WorkloadApiWithoutStdio,
@@ -246,13 +264,13 @@ pub enum ValidationErrorKind {
         "`workload_api` is refused in shell mode: a model-controlled shell must not act with the agent's identity; list the programs in `allowed` instead"
     )]
     WorkloadApiWithShell,
-    /// A key of `builtin_tools.fetch.auth` matches no entry of `allowed_hosts` (ADR-0110).
+    /// A key of the grant's `auth` matches no entry of `allowed_hosts` (ADR-0110).
     #[error("'{host}' is not in `allowed_hosts`: `auth` can only name an allowed host")]
     AuthHostNotAllowed { host: String },
-    /// A key of `builtin_tools.fetch.headers` matches no entry of `allowed_hosts`.
+    /// A key of the grant's `headers` matches no entry of `allowed_hosts`.
     #[error("'{host}' is not in `allowed_hosts`: `headers` can only name an allowed host")]
     HeadersHostNotAllowed { host: String },
-    /// A header name of `builtin_tools.fetch.headers` is not an HTTP header name.
+    /// A header name of the grant's `headers` is not an HTTP header name.
     #[error("'{name}' is not a valid HTTP header name")]
     InvalidHeaderName { name: String },
     /// An `Authorization` header and `auth` for the same host of `builtin_tools.fetch`.
@@ -292,12 +310,29 @@ pub enum ValidationErrorKind {
     /// A sub-agent does not name exactly one of `spec` and `url`.
     #[error("sub-agent needs exactly one of `spec` (local) and `url` (remote, A2A)")]
     AgentToolSource,
+    /// `worker_spec` on an entry that has no `url` of a worker (ADR-0142).
+    #[error(
+        "`worker_spec` needs `url: \"harness:<worker>\"` (a harness of mode worker) or the address of a worker, and no `spec`"
+    )]
+    WorkerSpecNeedsWorkerUrl,
+    /// `worker_spec` is blank.
+    #[error("`worker_spec` must be the path of a spec file")]
+    InvalidWorkerSpecPath,
+    /// `envelope` without `worker_spec`.
+    #[error("`envelope` names the envelope of a pool for a `worker_spec`; it needs `worker_spec`")]
+    EnvelopeWithoutWorkerSpec,
+    /// `envelope` is not a harness name.
+    #[error("invalid envelope name: {reason}")]
+    InvalidEnvelopeName { reason: String },
     /// A local sub-agent without `description`.
     #[error("local sub-agent needs a `description`")]
     MissingAgentDescription,
     /// Memory without tools and without automatic recall or storage (ADR-0069).
     #[error("memory without tools needs `auto_recall`, `auto_remember` or `remember_compressed`")]
     UnusedMemory,
+    /// The `definition` section is invalid (ADR-0143); the reason says what is wrong.
+    #[error("{reason}")]
+    InvalidDefinition { reason: String },
     /// A limit in `limits` is impossible (ADR-0078).
     #[error("invalid limit: {reason}")]
     InvalidLimit { reason: String },
@@ -313,8 +348,11 @@ pub enum ValidationErrorKind {
     /// A tool of a built-in group without the section of that group (ADR-0104).
     #[error("the tools of '{group}' need a `{group}` section in `builtin_tools`")]
     MissingBuiltinSection { group: String },
-    /// A tool of the removed built-in Jira and Confluence groups (ADR-0141).
-    #[error("'{name}' is no longer a built-in tool: {}", crate::MOVED_TO_PACKAGE)]
+    /// A tool of the removed built-in Jira, Confluence and fetch groups (ADR-0141).
+    #[error(
+        "'{name}' is no longer a built-in tool: {}",
+        crate::moved_to_package(name)
+    )]
     RemovedBuiltinTool { name: String },
     /// A URL of `builtin_tools` is not usable (ADR-0104); the reason never repeats the URL.
     #[error("invalid URL: {reason}")]
@@ -395,6 +433,7 @@ pub(crate) fn validate_with(
     rules.check_name(&mut errors);
     rules.check_fallbacks(&mut errors);
     rules.check_sampling(&mut errors);
+    rules.check_allowed_models(&mut errors);
     rules.check_tool_names(&mut errors);
     rules.check_tool_packages(&mut errors);
     rules.check_tool_grants(&mut errors);
@@ -410,6 +449,8 @@ pub(crate) fn validate_with(
     rules.check_self_tools(&mut errors);
     rules.check_self_tools_grant(&mut errors);
     rules.check_limits(&mut errors);
+    rules.check_approval(&mut errors);
+    rules.check_definition(&mut errors);
     rules.check_subgraph_definitions(&mut errors);
     rules.check_subgraph_cycles(&mut errors);
     for scope in rules.graph_scopes() {
@@ -440,6 +481,7 @@ pub(crate) fn warnings_with(spec: &AgentSpec, catalogs: &Catalogs) -> Vec<SpecWa
         rules.warn_missing_multi_call_edge(&scope, catalogs, &mut warnings);
     }
     rules.warn_shell_mode(&mut warnings);
+    rules.warn_definition(&mut warnings);
     warnings
 }
 

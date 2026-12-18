@@ -240,6 +240,7 @@ fn generates_external_tools_as_a_checked_parameter_of_run_with_tools() {
             tools: vec!["list_files".into()],
             auth: None,
             workload_api: false,
+            timeout: None,
         },
     );
 
@@ -313,7 +314,11 @@ fn generates_a_cost_limit_into_the_limits_of_the_run() {
     let source = ahornblatt_generator::generate_lib(&spec).unwrap();
 
     assert!(source.contains("max_cost: Some(0.01)"), "{source}");
-    assert!(source.contains("provisioned.prices()"), "{source}");
+    // `run_handles` brings the price table (and the tools of the run).
+    assert!(
+        source.contains("provisioned.run_handles(&options)"),
+        "{source}"
+    );
 }
 
 /// ADR-0104: git tools are external tools like the other built-in ones;
@@ -340,11 +345,10 @@ fn generates_git_tools_as_external_tools() {
     assert!(source.contains("\"git_checkout\""), "{source}");
     assert!(source.contains("provisioned.tools_for("), "{source}");
     let manifest = &krate.files[std::path::Path::new("Cargo.toml")];
-    // The groups come with their own facade features (ADR-0108); fetch is not used here.
+    // The groups come with their own facade features (ADR-0108).
     for feature in ["\"builtin\"", "\"git\""] {
         assert!(manifest.contains(feature), "{feature}: {manifest}");
     }
-    assert!(!manifest.contains("\"fetch\""), "{manifest}");
 }
 
 /// ADR-0099, ADR-0119: the command tool brings its facade feature; in shell mode with an
@@ -378,30 +382,6 @@ fn generates_the_command_tool_with_its_feature_and_gates_the_shell_with_approval
     assert!(source_of(&spec_with(unattended)).contains("&[]"));
     let gated = source_of(&spec_with(shell));
     assert!(gated.contains("&[\"run_command\"]"), "{gated}");
-}
-
-/// ADR-0108: the `fetch` tool needs the facade feature `fetch`, and only it.
-#[test]
-fn generates_the_fetch_tool_with_the_facade_feature_fetch() {
-    let mut spec = example("echo.json");
-    spec.builtin_tools = Some(
-        serde_json::from_value(serde_json::json!({
-            "tools": ["fetch"],
-            "fetch": { "allowed_hosts": ["example.org"] }
-        }))
-        .unwrap(),
-    );
-
-    let krate = ahornblatt_generator::generate_crate(
-        &spec,
-        &ahornblatt_generator::AhornblattDependency::Path("crates".into()),
-        &[],
-    )
-    .unwrap();
-
-    let manifest = &krate.files[std::path::Path::new("Cargo.toml")];
-    assert!(manifest.contains("\"fetch\""), "{manifest}");
-    assert!(!manifest.contains("\"git\""), "{manifest}");
 }
 
 #[test]
@@ -852,6 +832,30 @@ fn the_local_skill_directories_are_companion_paths_of_the_image() {
         ahornblatt_generator::companion_paths(&example("skill_writer.json")),
         ["skills"]
     );
+}
+
+#[test]
+fn the_spec_a_worker_call_ships_is_a_companion_of_the_image() {
+    let spec = AgentSpec::from_json(
+        &serde_json::json!({
+            "spec_version": 1, "name": "caller",
+            "model": { "provider": "ollama", "id": "m" },
+            "agent_tools": { "digest": {
+                "url": "harness:summarizer", "worker_spec": "workers/digest.json",
+                "description": "Summarises a text"
+            } },
+            "strategy": { "kind": "single_run" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let companions = ahornblatt_generator::companions(&spec);
+
+    assert_eq!(companions.len(), 1);
+    assert_eq!(companions[0].pointer, "/agent_tools/digest/worker_spec");
+    assert_eq!(companions[0].path, "workers/digest.json");
+    assert_eq!(companions[0].kind, CompanionKind::WorkerSpec);
 }
 
 #[test]
@@ -1311,4 +1315,82 @@ fn package_tools_with_a_config_are_wrapped_with_it_in_the_generated_crate() {
     let lib = &generated.files[std::path::Path::new("src/lib.rs")];
     assert!(lib.contains("ConfiguredTool::wrap"), "{lib}");
     assert!(lib.contains("base_url"), "{lib}");
+}
+
+#[test]
+fn a_definition_becomes_the_system_message_and_the_run_pins_the_task() {
+    let source = ahornblatt_generator::generate_lib(&example("definition_developer.json")).unwrap();
+
+    // Sections 1 and 2 are rendered when the code is generated; the system prompt follows.
+    assert!(source.contains("# Framework rules"), "{source}");
+    assert!(source.contains("Definition: developer 1.0.0"), "{source}");
+    assert!(
+        source.contains("# Additional instructions\\nAnswer in one short paragraph."),
+        "{source}"
+    );
+    // Section 3 is rendered from the input of each run; section 4 is added by the lifecycle.
+    assert!(source.contains("with_definition_prompt("), "{source}");
+    assert!(source.contains("render_task"), "{source}");
+    // Specs without a definition keep the plain prompt and run.
+    let plain = ahornblatt_generator::generate_lib(&example("echo.json")).unwrap();
+    assert!(!plain.contains("with_definition_prompt"), "{plain}");
+    assert!(!plain.contains("Framework rules"), "{plain}");
+}
+
+#[test]
+fn a_definition_is_named_in_agent_starting_with_the_digest_of_the_spec() {
+    let spec = example("definition_developer.json");
+    let source = ahornblatt_generator::generate_lib(&spec).unwrap();
+
+    let digest = spec.definition.as_ref().unwrap().sha256();
+    assert!(source.contains("with_definition_info("), "{source}");
+    assert!(source.contains("DefinitionInfo"), "{source}");
+    assert!(source.contains(&format!("\"{digest}\"")), "{source}");
+    let plain = ahornblatt_generator::generate_lib(&example("echo.json")).unwrap();
+    assert!(!plain.contains("with_definition_info"), "{plain}");
+}
+
+#[test]
+fn a_result_contract_generates_the_report_node_and_the_run_keeps_the_criteria() {
+    let source = ahornblatt_generator::generate_lib(&example("definition_result.json")).unwrap();
+
+    // The code is formatted over several lines; compare without white space.
+    let compact: String = source.split_whitespace().collect();
+    assert!(
+        compact.contains(
+            "report_result::<AgentResult,>(&[\"completed\",\"blocked\",\"budget_exceeded\"])"
+        ),
+        "{source}"
+    );
+    assert!(source.contains("with_result_contract("), "{source}");
+    assert!(source.contains("acceptance_criteria_count"), "{source}");
+    let plain = ahornblatt_generator::generate_lib(&example("definition_developer.json")).unwrap();
+    assert!(!plain.contains("with_result_contract"), "{plain}");
+}
+
+#[test]
+fn a_result_contract_can_be_continued_with_a_decision_but_other_agents_cannot() {
+    let source = ahornblatt_generator::generate_lib(&example("definition_result.json")).unwrap();
+
+    assert!(source.contains("continuation_input"), "{source}");
+    assert!(source.contains("resumed_state"), "{source}");
+    assert!(source.contains("continue_provisioned"), "{source}");
+    let plain = ahornblatt_generator::generate_lib(&example("definition_developer.json")).unwrap();
+    assert!(!plain.contains("continuation_input"), "{plain}");
+    assert!(!plain.contains("continue_provisioned"), "{plain}");
+}
+
+#[test]
+fn a_crate_with_a_definition_depends_on_the_spec_model_for_the_task_renderer() {
+    let manifest = |name: &str| {
+        let generated = ahornblatt_generator::generate_crate(
+            &example(name),
+            &AhornblattDependency::Path("/opt/ahornblatt/crates".into()),
+            &[],
+        )
+        .unwrap();
+        generated.files[&PathBuf::from("Cargo.toml")].clone()
+    };
+    assert!(manifest("definition_developer.json").contains("ahornblatt-spec-model"));
+    assert!(!manifest("echo.json").contains("ahornblatt-spec-model"));
 }

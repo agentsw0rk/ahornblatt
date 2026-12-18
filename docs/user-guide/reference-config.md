@@ -104,7 +104,10 @@ above; [chapter 13](13-setting-up-a-cluster.md#from-a-harness-file---harness); a
 | `registry` | The registry of a harness's default image `<registry>/<name>:<version>` (no URL scheme) |
 | `builder_image` | The `FROM` of the generated Dockerfile (no URL scheme) |
 | `name_prefix` | In front of a harness's `name` for its name in the cluster (a start of a DNS label) |
+| `schedule_image` | The ahornblatt CLI image of the CronJobs that ahornblatt studio makes from a harness's `schedules` (default: the published image of the studio's release; a development build has none). `ahornblatt-k8-ops` takes it as `--image`/`--schedule-image` instead |
 | `ollama_host` | The Ollama address a deployed agent gets as `OLLAMA_HOST` (an http(s) URL, not localhost) |
+| `otel` | `true`: every harness without an `observability` section exports traces (OTLP/HTTP); default `false` |
+| `otel_endpoint` | The OTLP/HTTP collector of the workspace instead of `http://lgtm.lgtm.svc:4318` (an http(s) URL with a host); applies to every harness that turns `otel` on without its own endpoint |
 | `egress_cluster_cidr` | A list of CIDR ranges of the cluster's pods and services that the egress policy excludes from "all addresses" (default `["10.42.0.0/16", "10.43.0.0/16"]`) |
 | `egress_dns_namespace` | The namespace of the cluster's DNS pods (default `kube-system`) |
 | `egress_dns_selector` | The label of the DNS pods as `key=value` (default `k8s-app=kube-dns`) |

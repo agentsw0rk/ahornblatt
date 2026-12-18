@@ -390,7 +390,7 @@ Public items need doc comments. So far this is only enforced in `ahornblatt-code
 ## 2.10 Cutting a release
 
 Only the owner cuts a release and sets the tag; a release is a tag `v<version>` on `main`. Images
-(`.github/workflows/images.yml`, ADR-0096) are published only from a tag. In the private repository `scripts/release.sh <version>` runs the whole procedure (bump, notes, check, export, tag, images, studio) step by step; it is not part of the public tree. Between releases, the private `scripts/studio-update.sh` pulls main, rebuilds `ahornblatt-k8-ops` and the studio image (tag version plus git short sha) and deploys it.
+(`.github/workflows/images.yml`, ADR-0096) are published only from a tag. In the private repository `scripts/release.sh <version>` runs the whole procedure (bump, notes, check, export, tag, images, studio) step by step; it is not part of the public tree. Between releases, the private `scripts/studio-update.sh` pulls main, rebuilds `ahornblatt-k8-ops` and the studio image (tag version plus git short sha; with Docker or Podman, `CONTAINER_ENGINE`) and deploys it (the assistant image with `--assistant-model`/`ASSISTANT_MODEL`, the deploy with the matching `--assistant-provider`, `--otel` with `--otel`/`STUDIO_OTEL=1`, and `--identity` with `--identity`/`STUDIO_IDENTITY=1`, without which the studio loses its connection to the identity service).
 
 The project website is `index.html` plus `CNAME` in the repository root. GitHub Pages of the public repository serves it (Settings -> Pages: branch `main`, folder `/`), and every export updates it; `xtask/tests/site.rs` checks that its links point to existing public paths.
 

@@ -296,6 +296,33 @@ async fn the_entry_answers_401_for_a_refused_token_and_503_without_the_identity_
 }
 
 #[tokio::test]
+async fn a_token_of_another_issuer_names_both_issuers_and_a_bad_svid_keeps_its_message() {
+    let identity = identity_service().await;
+    let recorder = Arc::new(Recorder::default());
+    let url = reviewer(recorded(&recorder), Some(client(&identity.url, REVIEWER))).await;
+    let other = "https://login.example/22222222-2222-2222-2222-222222222222/v2.0";
+    let foreign = FakeEntra::new(other);
+    let alice = foreign.token("oid-alice", "Alice");
+    let (status, body) = run(&url, Some(&alice), None).await;
+    assert_eq!(status, 401, "{body}");
+    assert!(body.contains(&format!(
+        "issuer {other}, but the identity service expects {ENTRA}"
+    )));
+    assert!(body.contains("restart the agent"));
+    assert!(!body.contains(&alice));
+
+    let mut claims = foreign.claims("oid-alice", "Alice");
+    claims["sub"] = json!(REVIEWER);
+    let (status, body) = run(&url, Some(&foreign.sign(&claims)), None).await;
+    assert_eq!(status, 401, "{body}");
+    assert!(
+        body.contains("the JWT-SVID is not valid for this agent"),
+        "{body}"
+    );
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn the_entry_passes_on_403_when_the_policy_of_the_identity_service_refuses_the_agent() {
     let identity = identity_service().await;
     let recorder = Arc::new(Recorder::default());
@@ -655,6 +682,34 @@ async fn alices_grant(identity: &IdentityFixture) -> Grant {
 /// The schedules' workloads as callers of the coordinator.
 fn schedules() -> CallerMap {
     CallerMap::from_json(&json!({ MORNING: "morning", EVENING: "evening" }).to_string()).unwrap()
+}
+
+/// ADR-0148 Q3: a schedule without a grant sends no `Ahornblatt-Grant` and acts for no person.
+#[tokio::test]
+async fn a_schedule_without_a_grant_is_a_plain_caller_of_an_agent_that_accepts_delegation() {
+    let identity = identity_service().await;
+    let recorder = Arc::new(Recorder::default());
+    let gate = SpiffeGate::new(
+        Arc::new(FakeIdentity::new(REVIEWER)),
+        schedules(),
+        REVIEWER.into(),
+        false,
+    )
+    .delegating_to(client(&identity.url, REVIEWER));
+    let url = serve(ahornblatt_server::with_spiffe_auth(
+        recorded(&recorder),
+        Some(SHARED.into()),
+        Users::default(),
+        Some(Arc::new(gate)),
+    ))
+    .await;
+
+    let (status, body) = run(&url, Some(&svid(MORNING)), None).await;
+
+    assert_eq!(status, 200, "{body}");
+    let seen = recorder.0.lock().unwrap().clone();
+    assert_eq!(seen[0].user.as_deref(), Some("morning"));
+    assert!(seen[0].on_behalf_of.is_none() && seen[0].txn_token.is_none());
 }
 
 /// `POST /run` with a grant, as the workload `trigger` (JWT-SVID for `audience`), or with

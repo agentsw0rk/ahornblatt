@@ -96,7 +96,12 @@ impl FakeCluster {
 
     /// A `Cluster` that talks to this fake.
     pub fn cluster(&self) -> Cluster {
-        Cluster::from_client(Client::new(self.clone(), "default"))
+        self.cluster_in("default")
+    }
+
+    /// The same, as a program whose own namespace is `namespace` sees it.
+    pub fn cluster_in(&self, namespace: &str) -> Cluster {
+        Cluster::from_client(Client::new(self.clone(), namespace.to_owned()))
             .described_as("https://fake-cluster.test:6443", Some("fake-context"))
     }
 
@@ -196,7 +201,7 @@ impl FakeCluster {
         &self,
         method: &str,
         uri: &http::Uri,
-        merge_patch: bool,
+        merge_patch: Patch,
         body: &[u8],
     ) -> (u16, String) {
         let path = uri.path().to_owned();
@@ -279,12 +284,15 @@ impl FakeCluster {
                 Some(object) => ok(object.clone()),
                 None => not_found(),
             },
-            ("PATCH", Shape::Object) if merge_patch => {
+            ("PATCH", Shape::Object) if merge_patch != Patch::Apply => {
                 let Some(existing) = state.objects.get(&path) else {
                     return not_found();
                 };
                 let patch: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-                let mut merged = merge(existing, &patch);
+                let mut merged = match merge_patch {
+                    Patch::Strategic => merge_strategic(existing, &patch),
+                    _ => merge(existing, &patch),
+                };
                 if let Err(refusal) = admit(&mut merged) {
                     return refusal;
                 }
@@ -292,6 +300,10 @@ impl FakeCluster {
                     state.writes.push(format!("PATCH {path}"));
                     state.version += 1;
                     state.objects.insert(path.clone(), merged.clone());
+                    // A new pod template starts a rollout, as with an apply.
+                    if merge_patch == Patch::Strategic && merged["kind"] == "Deployment" {
+                        simulate_deployment(&mut state, &path, &merged);
+                    }
                 }
                 ok(merged)
             }
@@ -554,6 +566,48 @@ fn merge(existing: &Value, desired: &Value) -> Value {
     }
 }
 
+/// A strategic merge patch in miniature: [`merge`], and a list of objects with a `name` merges by it.
+fn merge_strategic(existing: &Value, patch: &Value) -> Value {
+    match (existing, patch) {
+        (Value::Object(old), Value::Object(new)) => {
+            let mut merged = old.clone();
+            for (key, value) in new {
+                if value.is_null() {
+                    merged.remove(key);
+                    continue;
+                }
+                let next = match old.get(key) {
+                    Some(previous) => merge_strategic(previous, value),
+                    None => value.clone(),
+                };
+                merged.insert(key.clone(), next);
+            }
+            Value::Object(merged)
+        }
+        (Value::Array(old), Value::Array(new))
+            if new.iter().all(|entry| entry["name"].is_string()) =>
+        {
+            let mut merged = old.clone();
+            for entry in new {
+                match merged.iter_mut().find(|e| e["name"] == entry["name"]) {
+                    Some(found) => *found = merge_strategic(found, entry),
+                    None => merged.push(entry.clone()),
+                }
+            }
+            Value::Array(merged)
+        }
+        _ => patch.clone(),
+    }
+}
+
+/// How the body of a `PATCH` is meant.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Patch {
+    Apply,
+    Merge,
+    Strategic,
+}
+
 fn ok(body: Value) -> (u16, String) {
     (200, body.to_string())
 }
@@ -581,10 +635,12 @@ impl Service<Request<Body>> for FakeCluster {
         let (parts, body) = request.into_parts();
         // The bodies the client sends are in memory; collect them synchronously.
         let bytes = futures_body(body);
-        let merge_patch = parts
-            .headers
-            .get("content-type")
-            .is_some_and(|value| value == "application/merge-patch+json");
+        let content_type = parts.headers.get("content-type");
+        let merge_patch = match content_type.and_then(|value| value.to_str().ok()) {
+            Some("application/merge-patch+json") => Patch::Merge,
+            Some("application/strategic-merge-patch+json") => Patch::Strategic,
+            _ => Patch::Apply,
+        };
         let (status, text) = self.handle(parts.method.as_str(), &parts.uri, merge_patch, &bytes);
         if status / 100 == 2 && matches!(parts.method.as_str(), "PATCH" | "DELETE") {
             let hooks = self.state.lock().unwrap().change_hooks.clone();

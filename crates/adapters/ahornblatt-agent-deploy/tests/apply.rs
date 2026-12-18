@@ -25,6 +25,7 @@ fn input(callers: Option<ahornblatt_agent_deploy::callers::Callers>) -> DeployIn
             ingress_class: None,
             otel: None,
             events: false,
+            checkpoints: false,
         },
         env: vec![],
         config: "[credentials.variables]\n".to_owned(),
@@ -34,6 +35,7 @@ fn input(callers: Option<ahornblatt_agent_deploy::callers::Callers>) -> DeployIn
         users: None,
         pull_secret: None,
         egress_policy: None,
+        worker: None,
     }
 }
 
@@ -110,6 +112,21 @@ async fn deletes_an_ingress_the_objects_no_longer_have() {
     );
     let done = run(&fake, &input(None)).await;
     assert!(done.contains(&("Ingress".into(), "reviewer".into(), ApplyOutcome::Deleted)));
+}
+
+#[tokio::test]
+async fn deletes_the_envelopes_of_a_worker_that_became_an_ordinary_agent() {
+    let fake = FakeCluster::new();
+    fake.insert(
+        "/api/v1/namespaces/reviewer/configmaps/ahornblatt-worker",
+        json!({"kind": "ConfigMap", "metadata": {"name": "ahornblatt-worker"}}),
+    );
+    let done = run(&fake, &input(None)).await;
+    assert!(done.contains(&(
+        "ConfigMap".into(),
+        "ahornblatt-worker".into(),
+        ApplyOutcome::Deleted
+    )));
 }
 
 #[tokio::test]

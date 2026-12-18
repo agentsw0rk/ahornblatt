@@ -9,6 +9,7 @@ use std::sync::Arc;
 use ahornblatt_host::provisioning::ProvisionedAgent;
 use ahornblatt_server::service::{GeneratedAgent, RunApp, ServiceConfig, provision_options};
 use ahornblatt_spec::AgentSpec;
+use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
 fn config(variables: &[(&str, &str)]) -> Result<ServiceConfig, String> {
@@ -605,6 +606,8 @@ async fn an_event_log_sees_the_events_of_the_agent_and_of_its_sub_agents() {
         caller: None,
         trace_parent: None,
         on_behalf_of: None,
+        definition: None,
+        worker: None,
     };
     let run: RunApp = Arc::new(move |_agent, input, options| {
         Box::pin(async move {
@@ -694,4 +697,57 @@ fn an_identity_service_without_spiffe_is_a_start_error() {
         ])
         .is_ok()
     );
+}
+
+/// The tools of the request (`RunExtras.tools`) reach the run options of a generated agent, as
+/// they reach an interpreted one.
+#[tokio::test]
+async fn a_generated_service_hands_the_tools_of_the_run_to_the_run() {
+    let run: RunApp = Arc::new(|_agent, _input, options| {
+        Box::pin(async move {
+            let names: Vec<String> = options
+                .tools
+                .iter()
+                .map(|tool| tool.name().to_owned())
+                .collect();
+            Ok(json!(names))
+        })
+    });
+    let spec = AgentSpec::from_json(
+        r#"{ "spec_version": 1, "name": "a", "model": { "provider": "ollama", "id": "m" },
+             "strategy": { "kind": "single_run" } }"#,
+    )
+    .unwrap();
+    let config = config(&[("AHORNBLATT_DATA_DIR", "/data")]).unwrap();
+    let agent = GeneratedAgent::new(&spec, provisioned(&spec, &config).await, run);
+    let extras = ahornblatt_interpreter::RunExtras {
+        tools: vec![Arc::new(Ping)],
+        ..Default::default()
+    };
+
+    let output = ahornblatt_server::ServedAgent::run(&agent, json!("hi"), extras, None)
+        .await
+        .unwrap();
+
+    assert_eq!(output, json!(["ping"]));
+}
+
+struct Ping;
+
+impl ahornblatt_tools::DynTool for Ping {
+    fn name(&self) -> &str {
+        "ping"
+    }
+
+    fn descriptor(&self) -> ahornblatt_prompt::ToolDescriptor {
+        ahornblatt_prompt::ToolDescriptor {
+            name: "ping".into(),
+            description: "d".into(),
+            parameters: json!({ "type": "object" }),
+        }
+    }
+
+    fn call_json(&self, _: Value) -> BoxFuture<'_, Result<String, ahornblatt_tools::ToolError>> {
+        Box::pin(async { Ok("pong".into()) })
+    }
 }

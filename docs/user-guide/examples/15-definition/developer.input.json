@@ -1,0 +1,10 @@
+{
+  "goal": "Reject a blank goal in agent definitions with a pointer.",
+  "inputs": ["crates/domain/ahornblatt-spec/src/validate/definition.rs"],
+  "acceptance_criteria": [
+    "A definition whose goal is blank fails validation at /definition/goal.",
+    "cargo test -p ahornblatt-spec passes."
+  ],
+  "constraints": ["No new dependencies."],
+  "deliverable": "A local commit with test and implementation."
+}

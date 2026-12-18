@@ -12,17 +12,17 @@
 #              code (`spec build`, `spec run`, `spec generate`), which compile at run time.
 #
 # The Rust version is pinned; keep it in step with docker/agent.Dockerfile.
-FROM rust:1.99-slim-bookworm AS build
+FROM docker.io/library/rust:1.99-slim-bookworm AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p ahornblatt-cli
 
-FROM rust:1.99-slim-bookworm AS toolchain
+FROM docker.io/library/rust:1.99-slim-bookworm AS toolchain
 RUN rustup target add wasm32-unknown-unknown
 COPY --from=build /src/target/release/ahornblatt /usr/local/bin/ahornblatt
 ENTRYPOINT ["ahornblatt"]
 
-FROM debian:bookworm-slim AS runtime
+FROM docker.io/library/debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \

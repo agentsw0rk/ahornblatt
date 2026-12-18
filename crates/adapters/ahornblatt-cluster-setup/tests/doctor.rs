@@ -30,6 +30,43 @@ async fn a_cluster_without_the_setup_passes_the_prerequisites_and_names_the_comm
 }
 
 #[tokio::test]
+async fn the_pod_logs_line_reports_an_alloy_daemonset_and_its_absence() {
+    let env = common::env();
+    let checks = collect(&env.services).await;
+    let line = find(&checks, "pod logs");
+    assert_eq!(line.level, Level::Ok);
+    assert!(
+        line.message.contains("no Alloy DaemonSet"),
+        "{}",
+        line.message
+    );
+
+    let alloy = |ready: u64| {
+        serde_json::json!({
+            "metadata": { "name": "alloy", "namespace": "lgtm",
+                "labels": { "app.kubernetes.io/name": "alloy" } },
+            "status": { "desiredNumberScheduled": 2, "numberReady": ready }
+        })
+    };
+    env.env
+        .fake
+        .insert("/apis/apps/v1/namespaces/lgtm/daemonsets/alloy", alloy(2));
+    let line = find(&collect(&env.services).await, "pod logs").clone();
+    assert_eq!(line.level, Level::Ok);
+    assert!(
+        line.message.contains("lgtm/alloy is running (2/2"),
+        "{}",
+        line.message
+    );
+
+    env.env
+        .fake
+        .insert("/apis/apps/v1/namespaces/lgtm/daemonsets/alloy", alloy(1));
+    let line = find(&collect(&env.services).await, "pod logs").clone();
+    assert_eq!(line.level, Level::Warn);
+}
+
+#[tokio::test]
 async fn without_a_token_the_openbao_checks_warn_and_the_rest_runs() {
     let env = common::env();
     let services = common::without_token(&env);

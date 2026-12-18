@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::accounting::Accounting;
 use crate::event_bus::EventBus;
 use crate::events::AgentEvent;
+use crate::result_contract::record_in_ledger;
 use crate::storage::Storage;
 use crate::tool_access::ToolAccess;
 
@@ -36,6 +37,7 @@ impl ToolExecution<'_> {
         self.bus
             .emit(AgentEvent::ToolCallStarting { call: call.clone() });
         let mut loaded_skill = None;
+        let mut succeeded = false;
         let content = if let Some(text) = denied {
             text
         } else if !self.tools.is_allowed(&call.tool) {
@@ -53,6 +55,7 @@ impl ToolExecution<'_> {
                 .await
                 {
                     Ok(content) => {
+                        succeeded = true;
                         // A successful `load_skill` is reported as an event of its own (ADR-0103).
                         if call.tool == ahornblatt_tools::LOAD_SKILL_TOOL {
                             loaded_skill = call.args["name"].as_str().map(str::to_owned);
@@ -69,6 +72,7 @@ impl ToolExecution<'_> {
             content,
         };
         self.bus.after_tool_call(&mut result);
+        record_in_ledger(&mut self.storage.lock(), &result, succeeded);
         self.bus.emit(AgentEvent::ToolCallCompleted {
             result: result.clone(),
         });
@@ -119,6 +123,7 @@ mod tests {
     use super::*;
     use crate::accounting::Budget;
     use crate::events::Feature;
+    use crate::result_contract::TOOL_LEDGER_KEY;
 
     /// Echoes `text`; fails for `"fail"`.
     struct Echo;
@@ -373,6 +378,30 @@ mod tests {
         assert!(failed.starts_with("Error:"), "{failed}");
         assert_eq!(second, "2");
         assert_eq!(parts.storage.lock().get("counter"), Some(&json!(2)));
+    }
+
+    #[test]
+    fn records_finished_calls_in_the_ledger_only_when_the_run_keeps_one() {
+        let parts = Parts::new(Budget::default());
+        parts.run("echo", json!({ "text": "unrecorded" }));
+        assert_eq!(parts.storage.lock().get(TOOL_LEDGER_KEY), None);
+        parts
+            .storage
+            .lock()
+            .insert(TOOL_LEDGER_KEY.into(), json!([]));
+
+        parts.run("echo", json!({ "text": "hi" }));
+        parts.run("echo", json!({ "text": "fail" }));
+        parts.run("missing", json!({}));
+
+        assert_eq!(
+            parts.storage.lock().get(TOOL_LEDGER_KEY),
+            Some(&json!([
+                { "id": "1", "tool": "echo", "ok": true },
+                { "id": "1", "tool": "echo", "ok": false },
+                { "id": "1", "tool": "missing", "ok": false },
+            ]))
+        );
     }
 
     #[test]

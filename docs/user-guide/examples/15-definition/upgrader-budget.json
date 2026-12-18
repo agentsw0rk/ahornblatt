@@ -1,0 +1,28 @@
+{
+  "spec_version": 1,
+  "name": "upgrader_budget",
+  "model": { "provider": "ollama", "id": "qwen3-coder" },
+  "definition": {
+    "id": "upgrader",
+    "version": "1.0.0",
+    "role": "Maintainer who upgrades one dependency of a Rust project.",
+    "goal": "Upgrade the named dependency without breaking the build.",
+    "result": {
+      "required_fields": ["status", "summary", "open_issues"],
+      "allowed_statuses": ["completed", "blocked", "budget_exceeded"]
+    }
+  },
+  "types": {
+    "WorkOrder": {
+      "type": "object",
+      "properties": {
+        "goal": { "type": "string" },
+        "acceptance_criteria": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["goal", "acceptance_criteria"]
+    }
+  },
+  "input": "WorkOrder",
+  "limits": { "max_steps": 1, "max_tokens": 200000 },
+  "strategy": { "kind": "single_run" }
+}

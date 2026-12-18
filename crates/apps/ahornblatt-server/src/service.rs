@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::a2a::AgentCardInfo;
 use crate::{ServedAgent, ServiceOptions, Users};
+use ahornblatt_agents::checkpoints::CheckpointStore;
 use ahornblatt_agents::events::Feature;
 use ahornblatt_agents::memory::{ChatHistoryStore, MemoryChatHistoryStore};
 use ahornblatt_interpreter::RunExtras;
@@ -57,6 +58,10 @@ pub struct GeneratedAgent {
     input_schema: Option<Value>,
     provisioned: Arc<ProvisionedAgent>,
     run: RunApp,
+    /// Does the spec have `definition.result` (ADR-0143 D8)?
+    result_contract: bool,
+    /// Does the spec list tools that need an approval (ADR-0149)?
+    approval_tools: bool,
     /// Observes the events of every run (chat API, ADR-0094).
     observer: Option<Arc<dyn Feature>>,
     /// Records the spans of every run (`AHORNBLATT_OTEL`, ADR-0123).
@@ -72,6 +77,11 @@ impl GeneratedAgent {
             input_schema: spec.types.get(&spec.input).cloned(),
             provisioned,
             run,
+            result_contract: spec
+                .definition
+                .as_ref()
+                .is_some_and(|definition| definition.result.is_some()),
+            approval_tools: !spec.approval_tools().is_empty(),
             observer: None,
             tracing: None,
             events: None,
@@ -229,6 +239,51 @@ impl ServiceTracing {
     }
 }
 
+impl GeneratedAgent {
+    /// The options of a run with the handles of the request. Every field of both is named,
+    /// without `..`: a new handle of a run does not compile until it is mapped here, so a
+    /// generated agent cannot silently drop one that the interpreter honours (the tools of `"*"`
+    /// MCP servers were dropped that way).
+    fn options_for(&self, extras: RunExtras, user: Option<String>) -> RunOptions {
+        let RunExtras {
+            feature,
+            frame_sink,
+            conversation,
+            tools,
+            approver,
+            // The provisioned agent has the memory of each user itself.
+            memory: _,
+            attachments,
+            caller,
+            trace_parent,
+            on_behalf_of,
+        } = extras;
+        let features: Vec<Arc<dyn Feature>> = feature
+            .into_iter()
+            .chain(self.tracing.clone())
+            .chain(self.observer.clone())
+            .chain(self.events.clone())
+            .collect();
+        RunOptions {
+            user,
+            features,
+            conversation,
+            attachments,
+            approver,
+            frame_sink,
+            caller,
+            trace_parent,
+            on_behalf_of,
+            tools,
+            budget: None,
+            checkpoints: None,
+            resume: false,
+            continue_with: None,
+            approval: None,
+        }
+    }
+}
+
 impl ServedAgent for GeneratedAgent {
     fn input_schema(&self) -> Option<Value> {
         self.input_schema.clone()
@@ -240,25 +295,60 @@ impl ServedAgent for GeneratedAgent {
         extras: RunExtras,
         user: Option<String>,
     ) -> BoxFuture<'_, Result<Value, String>> {
-        let features: Vec<Arc<dyn Feature>> = extras
-            .feature
-            .into_iter()
-            .chain(self.tracing.clone())
-            .chain(self.observer.clone())
-            .chain(self.events.clone())
-            .collect();
-        let options = RunOptions {
-            user,
-            features,
-            conversation: extras.conversation,
-            attachments: extras.attachments,
-            approver: extras.approver,
-            frame_sink: extras.frame_sink,
-            caller: extras.caller,
-            trace_parent: extras.trace_parent,
-            on_behalf_of: extras.on_behalf_of,
-            ..RunOptions::default()
-        };
+        let options = self.options_for(extras, user);
+        (self.run)(Arc::clone(&self.provisioned), input, options)
+    }
+
+    fn result_contract(&self) -> bool {
+        self.result_contract
+    }
+
+    fn has_approval_tools(&self) -> bool {
+        self.approval_tools
+    }
+
+    fn approve_run(
+        &self,
+        input: Value,
+        store: Arc<dyn CheckpointStore>,
+        run_id: String,
+        answer: ahornblatt_agents::approval::ApprovalAnswer,
+        extras: RunExtras,
+        user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        let options = self
+            .options_for(extras, user)
+            .approving(store, &run_id, answer);
+        // The run takes its input from the checkpoint; `input` only has to fit the signature.
+        (self.run)(Arc::clone(&self.provisioned), input, options)
+    }
+
+    fn run_checkpointed(
+        &self,
+        input: Value,
+        store: Arc<dyn CheckpointStore>,
+        run_id: String,
+        extras: RunExtras,
+        user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        let mut options = self.options_for(extras, user);
+        options.checkpoints = Some((store, run_id));
+        (self.run)(Arc::clone(&self.provisioned), input, options)
+    }
+
+    fn continue_run(
+        &self,
+        input: Value,
+        store: Arc<dyn CheckpointStore>,
+        run_id: String,
+        decision: String,
+        extras: RunExtras,
+        user: Option<String>,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        let options = self
+            .options_for(extras, user)
+            .continuing(store, &run_id, &decision);
+        // The run takes its input from the checkpoint; `input` only has to fit the signature.
         (self.run)(Arc::clone(&self.provisioned), input, options)
     }
 }
@@ -286,6 +376,9 @@ pub struct ServiceConfig {
     /// Database of the conversation histories (`AHORNBLATT_CONVERSATIONS_DB`, a secret; excludes
     /// the directory; needs the feature `sql`).
     pub conversations_db: Option<String>,
+    /// Directory of the checkpoints of A2A tasks (`AHORNBLATT_RUNS_DIR`, relative to `data_dir`;
+    /// ADR-0149).
+    pub runs_dir: Option<PathBuf>,
     /// Additional port for A2A (`A2A_PORT`); A2A is always also on the main port.
     pub a2a_port: Option<u16>,
     /// Path prefix of the A2A routes on that port (`A2A_BASE_PATH`, default none).
@@ -347,6 +440,7 @@ impl ServiceConfig {
                 .conversations_dir
                 .map(|dir| settings.data_dir.join(dir)),
             conversations_db: settings.conversations_db,
+            runs_dir: settings.runs_dir.map(|dir| settings.data_dir.join(dir)),
             data_dir: settings.data_dir,
             a2a_port: settings.a2a_port,
             a2a_base_path: settings.a2a_base_path,
@@ -476,8 +570,14 @@ pub async fn routers_with_history(
     config: &ServiceConfig,
     history: Arc<dyn ChatHistoryStore>,
 ) -> Result<ServiceRouters, String> {
+    // Checkpoints of A2A tasks (ADR-0143 D8, ADR-0149): only with `AHORNBLATT_RUNS_DIR`.
+    let checkpoints = config.runs_dir.as_ref().map(|dir| {
+        Arc::new(ahornblatt_host::checkpoints::FileCheckpointStore::new(dir))
+            as Arc<dyn ahornblatt_agents::checkpoints::CheckpointStore>
+    });
     let options = ServiceOptions {
         chat_api: config.chat_api.as_ref().map(|chat_api| chat_api.options()),
+        checkpoints,
         ..ServiceOptions::default()
     };
     let mcp = ahornblatt_host::mcp::agent_server(spec, &config.data_dir, Vec::new()).await?;

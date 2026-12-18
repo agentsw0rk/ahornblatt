@@ -1,8 +1,10 @@
 //! Tool registry, tool subsets of the entered subgraphs and permission to build tools
 //! (ADR-0034, ADR-0075).
 
+use std::sync::Arc;
+
 use ahornblatt_prompt::ToolDescriptor;
-use ahornblatt_tools::{NewTool, ToolRegistry};
+use ahornblatt_tools::{DynTool, NewTool, ToolRegistry};
 
 /// Entry in the stack of tool scopes: a tool subset or a build permission (ADR-0075).
 #[derive(Debug, Clone)]
@@ -15,6 +17,8 @@ struct ToolScope {
 #[derive(Clone, Default)]
 pub(crate) struct ToolAccess {
     tools: ToolRegistry,
+    /// Tools of this run only; they stay when the registry is set.
+    run_tools: Vec<Arc<dyn DynTool>>,
     /// Tool subsets and build permissions of the entered subgraphs (ADR-0034, ADR-0075).
     scopes: Vec<ToolScope>,
     /// Name of the tool for building, and whether building is allowed outside subgraphs (ADR-0075).
@@ -29,7 +33,13 @@ impl ToolAccess {
 
     /// Makes `tools` available.
     pub(crate) fn set_registry(&mut self, tools: ToolRegistry) {
-        self.tools = tools;
+        self.tools = tools.extended(self.run_tools.iter().cloned());
+    }
+
+    /// Adds `tools` for this run; they replace same-named ones, also of a registry set later.
+    pub(crate) fn set_run_tools(&mut self, tools: Vec<Arc<dyn DynTool>>) {
+        self.tools = std::mem::take(&mut self.tools).extended(tools.iter().cloned());
+        self.run_tools = tools;
     }
 
     /// The registry with all tools, regardless of the scopes.

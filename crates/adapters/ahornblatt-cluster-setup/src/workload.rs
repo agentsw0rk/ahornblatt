@@ -115,6 +115,36 @@ pub async fn identity_readiness(
         .map(|deployment| readiness(&deployment)))
 }
 
+/// What an agent needs to use the identity service (`agent deploy --identity`, a harness's
+/// `identity`): `(AHORNBLATT_IDENTITY_URL, AHORNBLATT_IDENTITY_SPIFFE_ID)` of the installed
+/// service, or what to do first.
+pub async fn identity_endpoint(
+    cluster: &Cluster,
+    settings: &crate::Settings,
+) -> Result<(String, String), String> {
+    let service = cluster
+        .get(&kinds::SERVICE, Some(IDENTITY_NAMESPACE), IDENTITY_NAME)
+        .await
+        .map_err(|error| format!("Service {IDENTITY_NAMESPACE}/{IDENTITY_NAME}: {error}"))?
+        .ok_or_else(|| {
+            "the identity service is not installed: run `ahornblatt-k8-ops identity install` first"
+                .to_owned()
+        })?;
+    let mtls_port = service["spec"]["ports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|port| port["name"] == "mtls")
+        .and_then(|port| port["port"].as_u64())
+        .and_then(|port| u16::try_from(port).ok())
+        .unwrap_or(8443);
+    let trust_domain = crate::spire::trust_domain(cluster, settings).await?;
+    Ok((
+        format!("https://{IDENTITY_NAME}.{IDENTITY_NAMESPACE}.svc:{mtls_port}"),
+        crate::spire::spiffe_id(&trust_domain, IDENTITY_NAMESPACE, IDENTITY_NAME),
+    ))
+}
+
 /// The identity URL a deployed agent's pod is given, if any.
 pub fn identity_url_of(deployment: &Value) -> Option<String> {
     env_value(deployment, IDENTITY_URL_VARIABLE)

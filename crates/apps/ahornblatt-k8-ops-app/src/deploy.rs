@@ -25,6 +25,7 @@ use crate::agent::{self, CONFIG_MAP, current_config, ensure_token, token_mapping
 use crate::caller_spec;
 use crate::callers;
 use crate::egress;
+use crate::harness_schedules;
 use crate::identity;
 use crate::io::Io;
 use crate::report;
@@ -78,6 +79,11 @@ pub struct DeployOptions {
     /// The harness file (`--harness`): its `harness:` references are granted after the deploy
     /// (ADR-0128 H13).
     pub harness: Option<PathBuf>,
+    /// `--schedule-image`: the CLI image of the harness's schedules.
+    pub schedule_image: Option<String>,
+    /// The envelopes of a worker harness (ADR-0142): the pod runs `ahornblatt worker serve` of
+    /// the CLI `image`; no `--spec`.
+    pub worker: Option<ahornblatt_agent_tree::WorkerSource>,
 }
 
 /// The service's port without `--port` (`SERVER_PORT` of a generated service, ADR-0093).
@@ -127,6 +133,8 @@ struct Prepared {
     egress: Option<egress::Plan>,
     /// What to write on the namespace about its owner (decided before anything is written).
     owner: OwnerAction,
+    /// The envelopes of a worker harness as objects.
+    worker: Option<ahornblatt_agent_deploy::worker::WorkerDeploy>,
 }
 
 impl Prepared {
@@ -148,6 +156,7 @@ impl Prepared {
             users: self.users.clone(),
             pull_secret,
             egress_policy: self.egress.as_ref().map(|plan| plan.policy.clone()),
+            worker: self.worker.clone(),
         }
     }
 }
@@ -171,6 +180,10 @@ impl DeployOptions {
                 content: otel.content,
             }),
             events: self.events,
+            checkpoints: self
+                .spec
+                .as_deref()
+                .is_some_and(ahornblatt_agent_deploy::harness::needs_checkpoints),
         }
     }
 }
@@ -251,6 +264,12 @@ async fn prepare(
         options.otel.is_some(),
         options.events,
     )?;
+    let worker = match &options.worker {
+        Some(source) => {
+            Some(prepare_worker(cluster, io, options, source, &config, namespace).await?)
+        }
+        None => None,
+    };
     let files = options.spec.as_deref().map(AgentFiles::read).transpose()?;
     if options.replicas > 1 && options.data_size.is_some() {
         return Err(format!(
@@ -278,19 +297,41 @@ async fn prepare(
     };
     // The destinations of the spec tree, before anything is written.
     let egress_destinations = match (&options.egress, &options.spec) {
-        (Some(_), None) => {
+        (Some(_), None) if options.worker.is_none() => {
             return Err(
                 "--egress needs --spec: the destinations are derived from the spec tree".to_owned(),
             );
         }
-        (Some(_), Some(spec)) => {
-            let (mut destinations, warnings) = egress::derive(
-                spec,
-                &config,
-                options.otel.as_ref().map(|otel| otel.endpoint.as_str()),
-                &env,
-                &variables_of(&config),
-            )?;
+        (Some(_), spec) => {
+            let (mut destinations, warnings) = match (&options.worker, spec) {
+                (Some(source), _) => {
+                    let links = options.harness.as_deref().and_then(|file| {
+                        ahornblatt_agent_tree::HarnessLinks::for_harness_file(file).ok()
+                    });
+                    let pairs: Vec<(&str, &ahornblatt_spec::WorkerEnvelope)> = source
+                        .members
+                        .iter()
+                        .map(|member| (member.name.as_str(), &member.envelope))
+                        .collect();
+                    ahornblatt_agent_deploy::egress::derive_worker(
+                        &pairs,
+                        links.as_ref(),
+                        &config,
+                        options.otel.as_ref().map(|otel| otel.endpoint.as_str()),
+                        &env,
+                        &variables_of(&config),
+                    )
+                    .map_err(|error| format!("egress: {error}"))?
+                }
+                (None, Some(spec)) => egress::derive(
+                    spec,
+                    &config,
+                    options.otel.as_ref().map(|otel| otel.endpoint.as_str()),
+                    &env,
+                    &variables_of(&config),
+                )?,
+                (None, None) => unreachable!("refused above"),
+            };
             if let Some(destination) = delegation
                 .as_ref()
                 .and_then(|(url, _)| identity::destination_of(url))
@@ -306,9 +347,18 @@ async fn prepare(
         .map(|files| files.tree_map(namespace))
         .transpose()?;
 
-    let mode = match &options.spec {
-        Some(spec) => format!("ahornblatt spec serve {}", spec.display()),
-        None => "the service of the image".to_owned(),
+    let mode = match (&options.spec, &options.worker) {
+        (_, Some(source)) => format!(
+            "ahornblatt worker serve ({})",
+            source
+                .members
+                .iter()
+                .map(|member| member.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        (Some(spec), None) => format!("ahornblatt spec serve {}", spec.display()),
+        (None, None) => "the service of the image".to_owned(),
     };
     line(
         io,
@@ -411,7 +461,74 @@ async fn prepare(
         identity: delegation,
         egress,
         owner,
+        worker,
     })
+}
+
+/// The objects of a worker harness's envelopes, and everything a worker pod needs that the
+/// cluster must say yes to: the sandbox class exists, the credentials are mapped.
+async fn prepare_worker(
+    cluster: &Cluster,
+    io: &mut Io<'_>,
+    options: &DeployOptions,
+    source: &ahornblatt_agent_tree::WorkerSource,
+    config: &str,
+    namespace: &str,
+) -> Result<ahornblatt_agent_deploy::worker::WorkerDeploy, String> {
+    use ahornblatt_agent_deploy::worker::{WorkerMember, worker_deploy};
+    if options.spec.is_some() {
+        return Err(
+            "--spec: a worker harness has no spec tree (its tasks bring the specs)".to_owned(),
+        );
+    }
+    if options.data_size.is_some() {
+        return Err(
+            "--data-size: a worker keeps nothing; its task directories are an emptyDir".to_owned(),
+        );
+    }
+    let policies: Vec<Vec<(String, String)>> = source
+        .members
+        .iter()
+        .map(|member| {
+            member
+                .policy
+                .as_ref()
+                .map(|p| p.files())
+                .unwrap_or_default()
+        })
+        .collect();
+    let members: Vec<WorkerMember> = source
+        .members
+        .iter()
+        .zip(&policies)
+        .map(|(member, policy)| WorkerMember {
+            name: &member.name,
+            envelope: &member.envelope,
+            lock: member.lock.as_deref(),
+            signers: member.signers.as_deref(),
+            policy,
+        })
+        .collect();
+    let deploy = worker_deploy(namespace, &members)?;
+    ahornblatt_agent_deploy::harness::check_runtime_class(cluster, &deploy).await?;
+    let env: std::collections::BTreeMap<String, String> = options
+        .env
+        .iter()
+        .filter_map(|entry| entry.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+    for note in ahornblatt_agent_deploy::harness::credential_notes(
+        &options.name,
+        &members,
+        &variables_of(config),
+        &env,
+    ) {
+        io.error(&format!("warning: {note}"));
+    }
+    for warning in &source.warnings {
+        io.error(&format!("warning: {warning}"));
+    }
+    Ok(deploy)
 }
 
 /// `agent deploy --render`: every check and read of `deploy`, then the objects as YAML on
@@ -457,6 +574,14 @@ async fn render_only(
         }
         None => None,
     };
+    if let Some(file) = &options.harness
+        && !crate::harness::read(file)?.schedules.is_empty()
+    {
+        io.error(
+            "note: the harness's schedules are not rendered; `agent deploy` or `schedule apply` \
+             makes them",
+        );
+    }
     let objects = render(&prepared.input(options, token.config, pull_secret));
     io.line(ahornblatt_agent_deploy::yaml::to_yaml(&objects).trim_end());
     Ok(0)
@@ -483,6 +608,22 @@ pub async fn deploy(
     let agent = options.name.as_str();
     let prepared = prepare(services, io, &options, false).await?;
     let namespace = prepared.namespace.as_str();
+    // The harness's schedules are checked before anything is written and applied with the objects.
+    let harness = options
+        .harness
+        .as_deref()
+        .map(crate::harness::read)
+        .transpose()?;
+    if let Some(harness) = &harness {
+        harness_schedules::check(
+            cluster,
+            agent,
+            harness,
+            options.schedule_image.as_deref(),
+            "--schedule-image",
+        )
+        .await?;
+    }
     agent::write_owner(cluster, io, namespace, &prepared.owner).await?;
 
     let mut pull_name = None;
@@ -587,6 +728,17 @@ pub async fn deploy(
     }
     if let Some(file) = &options.harness {
         crate::grants::after_deploy(services, io, agent, file).await;
+    }
+    if let Some(harness) = &harness {
+        harness_schedules::reconcile(
+            services,
+            io,
+            agent,
+            harness,
+            options.schedule_image.as_deref(),
+            options.pull_secret.as_deref(),
+        )
+        .await?;
     }
 
     io.line(&format!(
@@ -959,14 +1111,22 @@ pub async fn undeploy(
         .ok_or_else(|| format!("agent {agent} not found"))?;
     // What is removed and what stays is decided by the library the studio uses as well.
     let plan = overview::plan_undeploy(cluster, agent, &namespace, purge_data).await?;
-    if plan.found.is_empty() && !plan.kept_claim {
+    if plan.found.is_empty() && !plan.kept_claim && plan.schedules.is_empty() {
         return Err(format!("agent {agent} is not deployed"));
     }
     io.line(&format!(
         "agent {agent} will be undeployed from namespace {namespace}:"
     ));
+    for name in &plan.schedules {
+        io.line(&format!("  Schedule {name}"));
+    }
     for target in &plan.found {
         io.line(&format!("  {} {}", target.label, target.name));
+    }
+    for name in &plan.kept_schedules {
+        io.line(&format!(
+            "  kept: Schedule {name} (made by hand; `schedule remove {name}` deletes it)"
+        ));
     }
     if plan.kept_claim {
         io.line(&format!(
@@ -993,6 +1153,10 @@ pub async fn undeploy(
         ..plan
     };
     overview::execute_undeploy(cluster, &to_delete, |step| {
+        let namespace = match step.kind.as_str() {
+            "Schedule" => ahornblatt_cluster_setup::schedules::NAMESPACE,
+            _ => &namespace,
+        };
         io.line(&format!(
             "{} {namespace}/{}: {}",
             step.kind, step.name, step.outcome

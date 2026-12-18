@@ -84,6 +84,8 @@ pub struct ResolvedSkills {
 /// What resolving git sources needs: the token for the repositories and the module build.
 struct GitSupport {
     token: Option<String>,
+    /// `host[:port]` (lower case) the token is bound to; none: every host.
+    token_host: Option<String>,
     builder: Arc<dyn ModuleBuilder>,
 }
 
@@ -111,7 +113,20 @@ impl PackageResolver {
     /// Enables git sources: `token` (`GIT_TOKEN`, sent only to the host of the repository
     /// URL) and the `builder` that compiles the modules from the sources of a package folder.
     pub fn with_git(mut self, token: Option<String>, builder: Arc<dyn ModuleBuilder>) -> Self {
-        self.git = Some(GitSupport { token, builder });
+        self.git = Some(GitSupport {
+            token,
+            token_host: None,
+            builder,
+        });
+        self
+    }
+
+    /// Binds the token of [`Self::with_git`] to `host` (`host[:port]`, any case): it is offered
+    /// to repositories on that host only (the studio's GitHub token, ADR-0141 stage 3).
+    pub fn with_git_token_host(mut self, host: &str) -> Self {
+        if let Some(git) = self.git.as_mut() {
+            git.token_host = Some(host.to_ascii_lowercase());
+        }
         self
     }
 
@@ -880,7 +895,10 @@ impl PackageResolver {
             reason,
         };
         let mut request = ahornblatt_git::FetchRequest::new(source.url.clone(), wanted);
-        request.token = git.token.clone();
+        let host = ahornblatt_git::origin_of(&source.url).map(|(_, host)| host);
+        if git.token_host.is_none() || git.token_host == host {
+            request.token = git.token.clone();
+        }
         tokio::task::spawn_blocking(move || {
             ahornblatt_git::fetch_files(&request, folder.as_deref(), &|relative| match include {
                 Include::Nothing => false,
@@ -1039,7 +1057,7 @@ fn module_hashes(package: &Package) -> BTreeMap<String, String> {
 
 /// The key of an entry in the lockfile and in `packages`: the OCI reference as written, or the
 /// git key (`GitSource::lock_key`).
-fn entry_key(entry: &ToolPackageSpec) -> Option<String> {
+pub(crate) fn entry_key(entry: &ToolPackageSpec) -> Option<String> {
     match (&entry.oci, &entry.git) {
         (Some(reference), _) => Some(reference.clone()),
         (None, Some(_)) => GitSource::from_entry(entry)
@@ -1079,7 +1097,11 @@ fn tool_network(
         return Ok((None, warnings));
     };
     let Some(grant) = grant else {
-        let mut wants = format!("hosts: {}", declared.hosts.join(", "));
+        let mut wants = if declared.hosts_from_grant {
+            "hosts from the spec's grant".to_owned()
+        } else {
+            format!("hosts: {}", declared.hosts.join(", "))
+        };
         if !declared.credentials.is_empty() {
             wants.push_str(&format!(
                 "; credentials: {}",
@@ -1094,11 +1116,19 @@ fn tool_network(
     };
     let narrowed = declared.narrow(grant);
     if narrowed.grant.allowed_hosts.is_empty() {
-        return Err(fail(format!(
-            "the network grant of tool '{}' of `{reference}` has no host that the package declares ({})",
-            tool.name,
-            declared.hosts.join(", ")
-        )));
+        return Err(fail(if declared.hosts_from_grant {
+            format!(
+                "the network grant of tool '{}' of `{reference}` lists no host: the package takes its \
+                 hosts from the grant, so name them in `allowed_hosts` (exact hosts or `*.domain`)",
+                tool.name
+            )
+        } else {
+            format!(
+                "the network grant of tool '{}' of `{reference}` has no host that the package declares ({})",
+                tool.name,
+                declared.hosts.join(", ")
+            )
+        }));
     }
     if let Some(host) = grant
         .auth
@@ -1165,7 +1195,7 @@ fn package_config(
 }
 
 /// Selects and renames the tools of every package entry and checks the names.
-fn tools_of(
+pub(crate) fn tools_of(
     spec: &AgentSpec,
     packages: &BTreeMap<String, Package>,
 ) -> Result<Vec<ResolvedTool>, PackageFetchError> {

@@ -1,0 +1,95 @@
+# Values for the upstream Grafana Alloy Helm chart (ADR-0145 D1, F14.59): one Alloy per node reads
+# the pod logs of the namespaces that carry the label ahornblatt.io/agent or ahornblatt.io/component
+# (agents, studio, identity service, delegation probe) and of ahornblatt-builds, and sends them as
+# OTLP/HTTP to the Service lgtm in the namespace lgtm (port 4318).
+#
+#   helm repo add grafana https://grafana.github.io/helm-charts
+#   helm install alloy grafana/alloy -n lgtm -f alloy-values.yaml
+#
+# Change the endpoint below if your collector Service is named differently.
+controller:
+  type: daemonset
+alloy:
+  configMap:
+    content: |
+      // Only the pods of this node (every Alloy of the DaemonSet reads its own node).
+      discovery.kubernetes "pods" {
+        role = "pod"
+        selectors {
+          role  = "pod"
+          field = "spec.nodeName=" + coalesce(sys.env("HOSTNAME"), "")
+        }
+        attach_metadata {
+          namespace = true
+        }
+      }
+
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        // Keep: namespaces labelled ahornblatt.io/agent or ahornblatt.io/component, and ahornblatt-builds.
+        rule {
+          source_labels = ["__meta_kubernetes_namespace_label_ahornblatt_io_agent", "__meta_kubernetes_namespace_label_ahornblatt_io_component", "__meta_kubernetes_namespace"]
+          separator     = ";"
+          regex         = "(.+;.*;.*|.*;.+;.*|.*;.*;ahornblatt-builds)"
+          action        = "keep"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        // app = the agent or the component named by the namespace label.
+        rule {
+          source_labels = ["__meta_kubernetes_namespace_label_ahornblatt_io_agent", "__meta_kubernetes_namespace_label_ahornblatt_io_component"]
+          separator     = ""
+          regex         = "(.+)"
+          target_label  = "app"
+        }
+      }
+
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [otelcol.receiver.loki.lgtm.receiver]
+      }
+
+      otelcol.receiver.loki "lgtm" {
+        output {
+          logs = [otelcol.processor.transform.labels.input]
+        }
+      }
+
+      // Loki's OTLP intake indexes resource attributes (service.name, k8s.namespace.name,
+      // k8s.container.name, ...), not log attributes: move the relabelled values there.
+      // Query: {k8s_namespace_name="ahornblatt-studio"} or {service_name="studio"}.
+      otelcol.processor.transform "labels" {
+        error_mode = "ignore"
+        log_statements {
+          context    = "log"
+          statements = [
+            `set(resource.attributes["service.name"], attributes["app"]) where attributes["app"] != nil`,
+            `set(resource.attributes["k8s.namespace.name"], attributes["namespace"])`,
+            `set(resource.attributes["k8s.pod.name"], attributes["pod"])`,
+            `set(resource.attributes["k8s.container.name"], attributes["container"])`,
+          ]
+        }
+        output {
+          logs = [otelcol.exporter.otlphttp.lgtm.input]
+        }
+      }
+
+      otelcol.exporter.otlphttp "lgtm" {
+        client {
+          endpoint = "http://lgtm.lgtm.svc:4318"
+          tls {
+            insecure = true
+          }
+        }
+      }

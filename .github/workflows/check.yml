@@ -32,7 +32,9 @@ jobs:
       # The full check needs about 25 GB; the runner image ships large toolchains we do not use.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift /usr/local/share/powershell /opt/az \
+            /usr/local/.ghcup /opt/microsoft /usr/lib/jvm
           docker image prune --all --force || true
           df -h /
 
@@ -55,6 +57,13 @@ jobs:
 
       - name: cargo xtask check --full
         run: cargo xtask check --full
+
+      # A linker crash (SIGBUS) points at a full disk: show how full it was.
+      - name: Disk usage
+        if: always()
+        run: |
+          df -h /
+          du -sh target 2>/dev/null || true
 
   # The studio's frontend (private repository only). `check-api` only compares the committed
   # openapi.json with schema.d.ts (openapi-typescript), so it needs no Rust toolchain.

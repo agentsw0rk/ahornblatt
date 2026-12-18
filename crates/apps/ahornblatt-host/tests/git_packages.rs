@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use ahornblatt_git::testing::{TestGitServer, commit_files};
 use ahornblatt_host::config::{MapEnv, RegistryConfig};
 use ahornblatt_host::packages::resolve_tools_with;
+use ahornblatt_host::tool_network::runtime_for;
 use ahornblatt_spec::{AgentSpec, AgentSpecExt};
 use ahornblatt_toolbuild::ToolBuilder;
+use ahornblatt_tools::{ToolDescriptor, ToolRuntime};
 use serde_json::json;
 
 fn example(name: &str) -> Vec<u8> {
@@ -186,5 +188,225 @@ fn the_atlassian_package_builds_from_a_local_git_repository_into_the_selected_to
     assert_eq!(names, ["confluence_get_page", "jira_get_issue"]);
     assert!(tools[0].artifact.bytes.starts_with(b"\0asm"));
     runtime.block_on(server.stop());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The package `fetch` of `ahornblatt-tool-packages` (ADR-0141 stage 4), copied into
+/// `tests/fixtures/fetch-package`, served by a local git server: the entry that replaces the
+/// built-in fetch tool builds offline, takes its hosts from the grant of the spec and reads a
+/// granted host but no other.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "slow: builds tool code for WASM with cargo"]
+async fn the_fetch_package_builds_from_a_local_git_repository_and_serves_a_granted_host() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let root = temp("fetch");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fetch-package");
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    files.insert(
+        "fetch/ahornblatt-tools.json".into(),
+        std::fs::read(source.join("ahornblatt-tools.json")).unwrap(),
+    );
+    for entry in std::fs::read_dir(source.join("src")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        files.insert(format!("fetch/src/{name}"), std::fs::read(&path).unwrap());
+    }
+    let repository = root.join("repo.git");
+    let commit = commit_files(&repository, "main", "one", &files).to_string();
+    let server = TestGitServer::start(&repository, None).await;
+    let docs = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/page"))
+        .and(header("authorization", "Bearer tok-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            "<html><body><h1>Title</h1><p>Hello <b>world</b></p></body></html>",
+            "text/html",
+        ))
+        .mount(&docs)
+        .await;
+    let spec = AgentSpec::from_json(
+        &json!({
+            "spec_version": 1, "name": "agent",
+            "model": { "provider": "ollama", "id": "m" },
+            "strategy": { "kind": "single_run" },
+            "tool_packages": [{
+                "git": format!("http://127.0.0.1:{}/r.git", server.port()),
+                "path": "fetch", "rev": &commit[..7],
+                "network": { "fetch": {
+                    "allowed_hosts": ["127.0.0.1"], "insecure_http": ["127.0.0.1"],
+                    "methods": ["GET"],
+                    "headers": { "127.0.0.1": { "Authorization": "Bearer ${DOCS_TOKEN}" } }
+                } }
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let cache = root.join("cache");
+    let builder = ToolBuilder::new(cache.clone());
+    let tools = resolve_tools_with(
+        &root.join("spec.json"),
+        &spec,
+        &cache,
+        false,
+        &RegistryConfig::from_env(&MapEnv::default()),
+        &builder,
+    )
+    .await
+    .unwrap();
+    assert_eq!(tools[0].name, "fetch");
+    assert_eq!(
+        tools[0].network.as_ref().unwrap().allowed_hosts,
+        ["127.0.0.1"]
+    );
+
+    let env = MapEnv::new([("DOCS_TOKEN", "tok-1")]);
+    let runtime = runtime_for(&spec, &tools, &env).await.unwrap();
+    let tool = runtime
+        .instantiate_limited(
+            &tools[0].artifact,
+            ToolDescriptor {
+                name: "fetch".into(),
+                description: "t".into(),
+                parameters: json!({ "type": "object" }),
+            },
+            &tools[0].limits,
+        )
+        .unwrap();
+    let answer = tool
+        .call_json(json!({ "url": format!("{}/page", docs.uri()) }))
+        .await
+        .unwrap();
+    assert!(answer.starts_with("HTTP 200"), "{answer}");
+    assert!(
+        answer.contains("Title") && answer.contains("Hello world"),
+        "{answer}"
+    );
+    assert!(!answer.contains("<b>"), "{answer}");
+
+    let error = tool
+        .call_json(json!({ "url": "https://evil.example/" }))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("is not in allowed_hosts"), "{error}");
+    server.stop().await;
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The package github of ahornblatt-tool-packages (ADR-0141 stage 5), copied into
+/// tests/fixtures/github-package, served by a local git server: the package builds offline from its
+/// sources and a tool reaches the fake API host of the grant with the headers of the grant, but no
+/// other host. The test replaces the declared host api.github.com by the fake one in its copy of the
+/// manifest, and allows plain http for it, because a grant is narrowed to the declaration.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "slow: builds tool code for WASM with cargo"]
+async fn the_github_package_builds_from_a_local_git_repository_and_reaches_a_granted_host() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let root = temp("github");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/github-package");
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let manifest = std::fs::read_to_string(source.join("ahornblatt-tools.json")).unwrap();
+    assert!(manifest.contains("api.github.com"));
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&manifest.replace("api.github.com", "127.0.0.1")).unwrap();
+    for tool in manifest["tools"].as_array_mut().unwrap() {
+        tool["network"]["insecure_http"] = json!(["127.0.0.1"]);
+    }
+    files.insert(
+        "github/ahornblatt-tools.json".into(),
+        manifest.to_string().into_bytes(),
+    );
+    for entry in std::fs::read_dir(source.join("src")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        files.insert(format!("github/src/{name}"), std::fs::read(&path).unwrap());
+    }
+    let repository = root.join("repo.git");
+    let commit = commit_files(&repository, "main", "one", &files).to_string();
+    let server = TestGitServer::start(&repository, None).await;
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/app/issues/12"))
+        .and(header("authorization", "Bearer tok-1"))
+        .and(header("x-github-api-version", "2022-11-28"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "title": "It breaks", "state": "open", "user": { "login": "ann" }, "comments": 0,
+            "html_url": "https://github.com/acme/app/issues/12", "body": "Steps"
+        })))
+        .mount(&api)
+        .await;
+    let grant = json!({
+        "allowed_hosts": ["127.0.0.1"], "insecure_http": ["127.0.0.1"], "methods": ["GET"],
+        "headers": { "127.0.0.1": {
+            "Authorization": "Bearer ${GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+        } }
+    });
+    let spec = AgentSpec::from_json(
+        &json!({
+            "spec_version": 1, "name": "agent",
+            "model": { "provider": "ollama", "id": "m" },
+            "strategy": { "kind": "single_run" },
+            "tool_packages": [{
+                "git": format!("http://127.0.0.1:{}/r.git", server.port()),
+                "path": "github", "rev": &commit[..7],
+                "tools": ["github_get_issue"],
+                "config": { "base_url": api.uri() },
+                "network": { "github_get_issue": grant }
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let cache = root.join("cache");
+    let tools = resolve_tools_with(
+        &root.join("spec.json"),
+        &spec,
+        &cache,
+        false,
+        &RegistryConfig::from_env(&MapEnv::default()),
+        &ToolBuilder::new(cache.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].name, "github_get_issue");
+
+    let env = MapEnv::new([("GITHUB_TOKEN", "tok-1")]);
+    let runtime = runtime_for(&spec, &tools, &env).await.unwrap();
+    let tool = runtime
+        .instantiate_limited(
+            &tools[0].artifact,
+            ToolDescriptor {
+                name: "github_get_issue".into(),
+                description: "t".into(),
+                parameters: json!({ "type": "object" }),
+            },
+            &tools[0].limits,
+        )
+        .unwrap();
+    let tool = ahornblatt_tools::ConfiguredTool::wrap(tool, tools[0].config.clone().unwrap());
+    let answer = tool
+        .call_json(json!({ "owner": "acme", "repo": "app", "number": 12 }))
+        .await
+        .unwrap();
+    assert!(
+        answer.starts_with("#12 It breaks [open, issue]"),
+        "{answer}"
+    );
+
+    let error = tool
+        .call_json(json!({ "owner": "acme", "repo": "app", "number": 13 }))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("404"), "{error}");
+    server.stop().await;
     std::fs::remove_dir_all(&root).unwrap();
 }

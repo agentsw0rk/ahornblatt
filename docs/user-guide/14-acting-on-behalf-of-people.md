@@ -36,7 +36,7 @@ Exchanging the Txn-Token for tokens of external systems (Jira as Anna) is a late
 | **Txn-Token** | A JWT (ES256, JOSE `typ` `txntoken+jwt`) signed by the identity service. `sub` is the person's Entra object ID (`oid`), `aud` the trust domain, `txn` the ID of the chain, `req_wl` the entry agent's SPIFFE ID. It lives 15 minutes and can be renewed up to `chain_exp`, 8 hours after the entry. It travels in the header `Txn-Token`. |
 | **Identity service** | `ahornblatt identity serve`, one per trust domain. It exchanges people's tokens for Txn-Tokens, renews them, and publishes the keys that verify them. The signing key stays in OpenBao Transit. |
 | **Entry agent** | The agent a person calls with her token (`Authorization: Bearer`). It exchanges the token with its own workload identity. Only entry agents need an entry in the policy. |
-| **Hop** | A call from one agent to the next (A2A, MCP over HTTP, `fetch` to a host with `auth`). It carries the Txn-Token; the target verifies it and runs for the person. |
+| **Hop** | A call from one agent to the next (A2A, MCP over HTTP, a package tool's request to a host with `auth`). It carries the Txn-Token; the target verifies it and runs for the person. |
 | **Policy** | The identity service's file of agents (SPIFFE IDs or prefixes) that may request Txn-Tokens on behalf of people: `identity allow` / `identity deny`. |
 | **Callers file** | Each agent's list of SPIFFE IDs that may call it (`agent allow`, [chapter 13](13-setting-up-a-cluster.md#letting-agents-call-each-other)). A Txn-Token is accepted only from a caller in it; delegation adds a person to a call, it never opens an agent to new callers. |
 
@@ -139,8 +139,7 @@ ahornblatt CLI               <cli id>
 ahornblatt identity service  <service id>
 ```
 
-With a real Entra ID, register the same three applications in the Azure portal
-([below](#entra-local-and-a-real-entra-id)). Either way, **give both audiences: the application ID (a
+With a real Entra ID, run `examples/delegation/entra-id-apps.sh` after `az login` (the two applications of this stage, [steps](../../examples/delegation/README.md#with-a-real-entra-id); `--dry-run` shows first what it would do) or register them in the Azure portal. Either way, **give both audiences: the application ID (a
 GUID) of "ahornblatt identity API" (what v2.0 tokens carry in `aud`) and its `api://…` URI (v1.0 tokens, Entra Local's token generator)**.
 
 ### 2. Install the identity service
@@ -424,7 +423,7 @@ workload identity:
 |---|---|
 | `agent_tools` over A2A | the remote agent has `auth.spiffe` |
 | MCP servers over HTTP (Streamable HTTP and HTTP+SSE) | the server has `auth.spiffe` |
-| `fetch` | the host has an entry in `builtin_tools.fetch.auth`; never to other hosts, and checked again after every redirect |
+| package tools with a network grant | the host has an entry in the grant's `auth`; never to other hosts, and checked again after every redirect |
 | Local sub-agents (`agent` and `for_each` nodes, local `agent_tools`) | always: they run in the same process and inside the same run |
 
 A call to an external host never carries it. Tools at the boundary (the Atlassian package, git) use
@@ -578,6 +577,64 @@ and `…/token`.
 
 No command of the CLI calls an agent, so you pass the token yourself, as in [step 8](#8-call-the-entry-agent).
 
+## Signing in in ahornblatt studio
+
+ahornblatt studio can sign you in as well and then run the **test call** of a deployed agent as you, so
+the agent exchanges *your* token for a Txn-Token ([step 8](#8-call-the-entry-agent) without `curl`).
+It needs the same Entra application as `ahornblatt login`: a **public client** with "Allow public
+client flows" switched on (the device code flow) and permission for the scope of the identity API.
+
+1. **Settings > Entra sign-in…** Enter the authority (default `https://login.microsoftonline.com`), the
+   tenant, the client ID of the public client and the scope (default
+   `api://ahornblatt-identity/access_as_user`; `offline_access` is added). These settings are
+   studio-wide. When the studio has none yet, it takes the settings (never the tokens) of the CLI's
+   `login.json` over once.
+2. **Sign in** shows a code and a link. Open the link, enter the code and sign in with Entra. The dialog
+   then shows your name, user principal name and until when the access token is valid; the studio renews
+   it with the refresh token before it ends. **Sign out** drops the tokens.
+3. In the **Test call** of an agent a checkbox **Run as `<your name>`** appears. With it the studio sends
+   your access token to the agent instead of the agent's server token (OpenBao is not read), so the run is
+   on your behalf; the user field is then not used (the person comes from the token).
+
+In the light shell the same call is available from the card of a deployed agent (**Test in cluster**, with the
+same checkbox) and from the chat (the assistant's `test_deployed` tool, which asks first and fails with
+`not_signed_in` when nobody is signed in); the person icon in the light header signs you in.
+
+The agent must be deployed with `--identity` and allowed with `identity allow` (steps 5 and 6),
+otherwise it answers `401`/`403` and the studio says so. Without a sign-in the call is refused with
+`not_signed_in`.
+
+**Run as the person in the studio itself (Run panel, light *Test as*, `run_test`).** Besides the test call
+of a deployed agent, the studio can run a spec *in the studio* as you. That needs the studio in the cluster
+with a workload identity of its own:
+
+1. Deploy the studio with the identity service: `ahornblatt-k8-ops studio deploy --image <ref> --identity`
+   (adds the SPIFFE ID `spiffe://<trust domain>/ns/<studio namespace>/sa/ahornblatt-studio` with the CSI
+   volume, `AHORNBLATT_IDENTITY_URL`/`AHORNBLATT_IDENTITY_SPIFFE_ID`, and the NetworkPolicy
+   `identity-from-<studio namespace>` in the namespace of the identity service; `studio undeploy --identity`
+   removes it).
+2. Allow the studio: `ahornblatt-k8-ops identity allow --studio` (writes the studio's SPIFFE ID with the
+   purpose `studio-run` into the policy's callers; `identity deny --studio` removes it, `identity status`
+   shows it).
+3. Sign in (above), then tick **Run as <your name>** in the RUN panel of the expert shell, or press
+   **Test as <your name>** on the card of an agent in the light shell (the assistant's `run_test` takes
+   `as_signed_in` and asks first, like `test_deployed`). It is off by default. The studio exchanges your token
+   with its workload identity, the run reports `on_behalf_of` (the transcript says *acting for <name>*) and
+   the calls of its tools carry the Txn-Token; a chat run exchanges again every turn.
+
+The toggle is disabled with one reason, in this order: not signed in; the studio runs outside the cluster
+(*Run as a person needs the studio in the cluster with a workload identity; use the test call of the deployed
+agent*); no identity service configured; and, when you start the run, the identity service refuses the studio
+(*allow the studio: ahornblatt-k8-ops identity allow --studio*). The API answers these as `409` with the codes
+`not_signed_in`, `studio_outside_cluster`, `no_identity_service` and `identity_refused`;
+`GET /api/v1/settings/entra/status` carries `run_as_blocked` for the second and third.
+
+The tokens exist only in the memory of the studio process: they are never written to disk, shown in the
+browser, logged or put into an error or the history, and a restart of the studio signs you out. **Limit:**
+the sign-in belongs to the studio instance, not to your browser. The studio has no login of its own (its
+protection is the access in front of it), so whoever reaches the studio acts as the signed-in person. Give
+each person their own studio, or do not sign in on a shared one.
+
 ## Unattended runs: grants and schedules
 
 A schedule runs an agent at night or every morning, when nobody is signed in. To act for Anna it
@@ -597,6 +654,63 @@ Anna – each run checks again that Anna is still active and still consents.
 | `created`, `last_used` | Unix seconds |
 
 The refresh token is kept apart from the grant and never leaves the identity service.
+
+### Schedules in the harness file
+
+A [harness file](13-setting-up-a-cluster.md#from-a-harness-file---harness) can hold the schedules of its
+agent, so they are versioned and reviewed with it
+([ADR-0148](../adr/0148-schedules-in-the-harness-and-the-studio.md);
+[example](examples/14-schedules/reporter.harness.json)):
+
+```json
+"schedules": [
+  { "name": "reporter-morning", "cron": "0 6 * * 1-5", "time_zone": "Europe/Berlin",
+    "input": "Summarize what happened since yesterday." },
+  { "name": "reporter-weekly", "cron": "@weekly", "input": "Write the report of the week.",
+    "grant": "grt_0123456789abcdef0123456789abcdef", "suspend": true }
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | a DNS label of at most 52 characters, unique in the harness; it names the CronJob in namespace `schedules`, so no other harness and no `schedule add` may use it |
+| `cron` | five fields (minute, hour, day, month, weekday `0`–`6` or `sun`–`sat`) or `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly`, `@annually` |
+| `time_zone` | an IANA name such as `Europe/Berlin` or `UTC`; without it the cluster's time zone |
+| `input` | the input of every run. The file is versioned: no secrets |
+| `grant` | optional: the person's grant the runs act for. Without it a run acts for **no person**: the agent sees the schedule itself as the caller (user `schedule-<name>`), tools that need a person's rights are refused, and no identity service is needed |
+| `suspend` | `true`: no new runs start |
+
+Whoever may edit the harness and apply it may make the agent run unattended, and every run costs model
+tokens.
+
+The agent has to be added (`agent add`). Apply the file to the cluster; this needs no build:
+
+```sh
+ahornblatt-k8-ops schedule apply --harness harnesses/reporter.harness.json \
+  --image registry.example.org/ahornblatt:latest --pull-secret default/registry
+```
+
+`agent deploy --harness` applies them too: give it the CLI image as `--schedule-image` (the deploy is
+refused before anything is written without it while the file lists schedules).
+
+Each entry becomes the CronJob, identity, NetworkPolicy and caller entry that
+[`schedule add`](#step-by-step) makes. The CronJob carries the label `ahornblatt.io/harness=<agent>`:
+applying creates, updates and removes exactly the schedules with the label of this agent, and leaves
+the hand-made ones alone (`schedule list` says which is which). A name that a hand-made schedule or
+another harness has is refused before anything is written, and so is a `time_zone` that does not
+exist. `schedule run-now <name>` starts a run of a schedule that has been applied. A CronJob that
+somebody changes by hand in the cluster is put back only when its entry in the file changes, except
+for its `suspend` flag, which every apply sets as the file says. While the agent is paused (scaled to
+zero by the studio) an apply writes the schedules suspended.
+
+`agent undeploy` removes the schedules made from the agent's harness (the file keeps them, so the next
+deploy brings them back) and leaves hand-made ones, which it names. `agent remove` removes every
+schedule that calls the agent. ahornblatt studio edits and applies the same entries
+([chapter 16](16-ahornblatt-studio.md#schedules)).
+
+A run with a `grant` needs what [Step by step](#step-by-step) lists before step 4: the identity
+service, its policy for the agent and the trigger, and the grant itself. A run without one needs
+none of it.
 
 ### An unattended run
 
@@ -834,10 +948,13 @@ external addresses. The install output says so:
 egress: entra.example.com resolves to the LoadBalancer of kube-system/traefik; allowing its pods (port 8443)
 ```
 
-The host is resolved by the machine `ahornblatt-k8-ops` runs on, so it must see the same address as
-the cluster does (the split DNS above); `agent deploy --egress` does the same for the hosts of
-`fetch`, MCP servers and models. If the install cannot know the address (it resolves differently
-on your machine, or the Service has no selector), the manual policy remains the fallback;
+The host is resolved by the machine `ahornblatt-k8-ops` runs on, and in addition the install reads
+the cluster's own view of the name: the `hosts` lines of the ConfigMaps `coredns-custom` and
+`coredns` (`NodeHosts`) in `kube-system`, read only. So the split DNS above is found even if your
+machine resolves the name to the public address; the line then ends the first part with
+`(by the cluster's DNS)`. `agent deploy --egress` does the same for the hosts of
+package tools, MCP servers and models. If the install cannot know the address (the cluster's DNS
+answers by `forward` or a `template` instead of `hosts`, or the Service has no selector), the manual policy remains the fallback;
 NetworkPolicies add up, so it widens `ahornblatt-egress` without touching it:
 
 ```yaml
@@ -904,6 +1021,16 @@ refresh token. **Fix.** Run `ahornblatt login` again; do not share `login.json`.
 `preferred_username`; a real Entra ID's do. **Fix.** None needed: the `oid` is the person's
 identity.
 
+### 401 "the token comes from issuer …"
+
+**Symptom.** `401` `the token comes from issuer <A>, but the identity service expects <B>; after
+changing the identity provider restart the agent`. **Cause.** An agent deployed with identity fetches the
+identity service's configuration (including the person issuer) once, at its first use. After you switch
+the identity provider (Entra Local to a real Entra ID) or the tenant, the service expects the new
+issuer, but running agents still compare with the old one. **Fix.** Restart every agent deployed with
+identity and the delegation probe: `kubectl -n <ns> rollout restart deploy/<agent>`. There is no automatic
+reload; issuer changes are rare.
+
 ### The policy denies: the agent answers 403
 
 **Cause.** The identity service answers `403` to an agent outside its policy; the agent passes it on
@@ -939,12 +1066,16 @@ ingress expose `/admin`**: block that path at the ingress, or register the appli
 
 | | Entra Local | Real Entra ID |
 |---|---|---|
-| Applications | `examples/delegation/entra-local-apps.sh` | Azure portal or `az ad app create` ([steps](../../examples/delegation/README.md#with-a-real-entra-id)) |
+| Applications | `examples/delegation/entra-local-apps.sh` | `examples/delegation/entra-id-apps.sh` (Azure CLI) or the Azure portal ([steps](../../examples/delegation/README.md#with-a-real-entra-id)) |
 | `--issuer` | as printed by the script, `https://<entra local>/<tenant>/v2.0` | `https://login.microsoftonline.com/<tenant>/v2.0` (set `accessTokenAcceptedVersion` to 2 in the API's manifest, else the tokens are v1.0 with another issuer) |
 | `--audience` | both: the application ID of "ahornblatt identity API" and `api://ahornblatt-identity` | the same: v2.0 tokens carry the application ID in `aud`, v1.0 tokens the URI |
 | `--jwks-url` | as printed by the script | leave out: the keys come from the issuer's OpenID discovery |
 | `ahornblatt login --authority` | the address of Entra Local | leave out (default `https://login.microsoftonline.com`) |
 | `name`, `upn` in the events | missing | present |
+
+After changing the issuer or tenant, restart every agent deployed with identity and the delegation
+probe; they fetch the identity service's configuration only once (see [401 "the token comes from
+issuer …"](#401-the-token-comes-from-issuer-)).
 
 The three applications are the **ahornblatt identity API** (exposes the scope `access_as_user`; the
 audience of people's tokens), the **ahornblatt CLI** (a public client with the device code flow) and the
@@ -952,6 +1083,39 @@ audience of people's tokens), the **ahornblatt CLI** (a public client with the d
 ADR-0125; grants use the public client "ahornblatt CLI"). For a real Entra ID
 the keys host is `login.microsoftonline.com`: the identity service's egress allows port 443 to all
 addresses outside the cluster for it, because a NetworkPolicy cannot match host names.
+
+## Testing delegation with the probe
+
+The delegation probe (ADR-0144) is a small service without a model that checks what reaches it: the
+caller's SPIFFE ID and the `Txn-Token` (signature against the identity service's keys, `typ`, `iss`,
+`aud`, `exp`). It runs from the existing ahornblatt CLI image (`ahornblatt delegation-probe serve`; there is
+no image of its own).
+
+1. Install it: `ahornblatt-k8-ops delegation-probe install --image <cli image>` (needs `identity install`;
+   `status` says whether it is ready and prints the `kubectl port-forward` command, `remove` deletes it).
+   The identity service admits its mTLS port only from namespaces labelled as agents; the probe's
+   namespace deliberately is not one (it would look like an agent in listings), so `install` also
+   writes the NetworkPolicy `identity-from-<probe namespace>` in the namespace `identity` (port of the
+   identity URL from the probe's namespace; `status` reports it, `remove` deletes it). Without it
+   every check of the probe fails with `error sending request`.
+2. `kubectl port-forward -n delegation-probe deploy/delegation-probe 8081` and open `http://localhost:8081`:
+   the page (bound to the pod's loopback; it shows people's names, so it is never exposed) lists the
+   last calls and has the counter-check buttons *tampered*, *no token* and *expired*, which must
+   answer `401`.
+3. In the studio sign in with Entra (*Settings*, device code).
+4. Make a harness for an agent `probe-caller` with `"egress": true` and `"identity": true`, whose spec
+   uses the package `fetch` with `network.hosts` = the probe's host and `auth` for it, and a system prompt
+   that asks it to call `https://delegation-probe.delegation-probe.svc/whoami` and report.
+5. `ahornblatt-k8-ops agent add --harness <file>` once, deploy in the studio, then
+   `ahornblatt-k8-ops identity allow probe-caller`.
+6. Test call with *Run as* the signed-in person and the input "Who am I?": the answer names the person
+   and shows the checks green; the probe page lists the call with the calling agent, the person and
+   `txn`. A test call without *Run as* shows a red `txn_token_present`.
+
+`identity: true` in a harness does what `agent deploy --identity` does (the URL and SPIFFE ID of the identity
+service in the pod, and with `egress` the service as a destination); `ahornblatt-k8-ops agent deploy
+--harness` refuses `--identity` next to it. Without the identity service installed the deploy is refused
+and names `identity install`.
 
 ## Limits of this stage
 

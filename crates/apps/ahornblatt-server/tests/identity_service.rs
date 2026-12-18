@@ -26,6 +26,7 @@ struct Fixture {
     url: String,
     entra: FakeEntra,
     signer: Arc<MemorySigner>,
+    lines: Arc<std::sync::Mutex<Vec<String>>>,
     _keys: MockServer,
 }
 
@@ -38,6 +39,11 @@ async fn start() -> Fixture {
         .mount(&keys)
         .await;
     let signer = Arc::new(MemorySigner::generate("k1"));
+    let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink: ahornblatt_identity::log::Sink = {
+        let lines = Arc::clone(&lines);
+        Arc::new(move |line| lines.lock().unwrap().push(line.to_owned()))
+    };
     let service = IdentityService::new(
         ServiceSettings {
             issuer: ISSUER.into(),
@@ -58,6 +64,7 @@ async fn start() -> Fixture {
         )
         .unwrap(),
     )
+    .with_log_sink(sink)
     .with_grants(
         Arc::new(MemoryGrantStore::new()) as Arc<dyn GrantStore>,
         entra.redeemer(),
@@ -76,6 +83,7 @@ async fn start() -> Fixture {
         url,
         entra,
         signer,
+        lines,
         _keys: keys,
     }
 }
@@ -176,6 +184,70 @@ async fn refusals_have_their_status_and_never_echo_a_token() {
     .await;
     assert_eq!(status, 400, "{body}");
     assert!(!body.contains(&alice));
+}
+
+#[tokio::test]
+async fn a_refused_token_and_the_grant_life_write_json_lines_without_secrets() {
+    let fixture = start().await;
+    let http = reqwest::Client::new();
+    let alice = fixture.entra.token("oid-alice", "Alice");
+    let refresh = fixture.entra.refresh_token("oid-alice", "Alice");
+    let (status, _) = post(
+        &fixture,
+        Some(&svid(OTHER)),
+        json!({ "subject_token": alice }),
+    )
+    .await;
+    assert_eq!(status, 403);
+    let grants = format!("{}/api/identity/grants", fixture.url);
+    let created: Value = http
+        .post(&grants)
+        .bearer_auth(&alice)
+        .json(&json!({ "agent": COORDINATOR, "trigger": MORNING, "refresh_token": refresh }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap().to_owned();
+    post(
+        &fixture,
+        Some(&svid(COORDINATOR)),
+        json!({ "subject_token": id, "subject_token_type": GRANT_TYPE, "trigger": MORNING }),
+    )
+    .await;
+    http.delete(format!("{grants}/{id}"))
+        .bearer_auth(&alice)
+        .send()
+        .await
+        .unwrap();
+
+    let text = fixture.lines.lock().unwrap().join("\n");
+    let parsed: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let events: Vec<_> = parsed
+        .iter()
+        .map(|l| l["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "token_refused",
+            "grant_created",
+            "grant_used",
+            "grant_revoked"
+        ]
+    );
+    assert!(parsed.iter().all(|l| l["component"] == "identity"));
+    assert_eq!(parsed[0]["status"], 403);
+    assert_eq!(parsed[2]["oid"], "oid-alice");
+    assert!(parsed[2]["txn"].as_str().is_some());
+    for secret in [alice.as_str(), refresh.as_str(), "Alice", "alice@"] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
 }
 
 #[tokio::test]

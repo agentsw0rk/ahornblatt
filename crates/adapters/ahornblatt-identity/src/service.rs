@@ -70,6 +70,7 @@ pub struct IdentityService {
     pub(crate) people: Arc<dyn PersonTokenVerifier>,
     pub(crate) policy: IdentityPolicy,
     pub(crate) grants: Option<Grants>,
+    log: crate::log::Sink,
 }
 
 impl IdentityService {
@@ -85,7 +86,19 @@ impl IdentityService {
             people,
             policy,
             grants: None,
+            log: crate::log::stderr_sink(),
         }
+    }
+
+    /// Where the service writes its event lines (stderr by default; tests capture).
+    pub fn with_log_sink(mut self, sink: crate::log::Sink) -> Self {
+        self.log = sink;
+        self
+    }
+
+    /// One event line of the identity service (ADR-0145 D2): no token, no name, no UPN.
+    pub fn log(&self, level: crate::log::Level, event: &str, fields: &[(&str, serde_json::Value)]) {
+        crate::log::log_line(&self.log, level, "identity", event, fields);
     }
 
     /// The settings.

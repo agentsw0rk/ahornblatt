@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use ahornblatt_agents::decision::Decider;
 use ahornblatt_agents::memory::FactMemory;
+use ahornblatt_agents::run_handles::RunHandles;
 use ahornblatt_interpreter::RunExtras;
 use ahornblatt_llm::{PromptCache, PromptExecutor};
 use ahornblatt_rag::Embedder;
@@ -265,12 +266,18 @@ impl ProvisionOptions {
     }
 }
 
+/// Lists the tools of a server anew: what a run of an `"tools": "*"` server gets (ADR-0147 Q27).
+pub type FreshTools =
+    Arc<dyn Fn() -> futures_util::future::BoxFuture<'static, Vec<Arc<dyn DynTool>>> + Send + Sync>;
+
 /// An agent provisioned once and shared by all its runs (ADR-0114).
 pub struct ProvisionedAgent {
     executor: Arc<PromptExecutor>,
     decider: Option<Arc<dyn Decider>>,
     /// MCP, knowledge, built-in groups and skills: the same for every run.
     tools: Vec<Arc<dyn DynTool>>,
+    /// Lists the tools of the servers with `"tools": "*"` anew for every run (ADR-0147 Q27).
+    fresh_tools: Vec<FreshTools>,
     memory: Option<Arc<LongTermMemory>>,
     memory_tools: bool,
     automatic_memory: bool,
@@ -330,7 +337,7 @@ impl ProvisionedAgent {
             }
         };
         let decider = decider(spec, options.decider.clone(), &*options.env)?;
-        let mut tools = mcp_tools(spec, &options).await?;
+        let (mut tools, fresh_tools) = mcp_tools(spec, &options).await?;
         // Knowledge is re-indexed on every start; the index lives in memory (ADR-0038).
         if let Some(knowledge) = &spec.knowledge {
             let embedder = options.embedder_for(&knowledge.embedding_model)?;
@@ -394,6 +401,7 @@ impl ProvisionedAgent {
             executor,
             decider,
             tools,
+            fresh_tools,
             memory_tools: long_term.is_some_and(|memory| memory.tools),
             automatic_memory: long_term.is_some_and(|memory| {
                 memory.auto_recall || memory.auto_remember || memory.remember_compressed
@@ -475,6 +483,20 @@ impl ProvisionedAgent {
         Ok(tools)
     }
 
+    /// The handles of a run of generated code with `options` (`run_provisioned`): the price
+    /// table and the tools of the run – those listed now for the run (`"*"` MCP servers), then
+    /// those of `options`.
+    pub async fn run_handles(
+        &self,
+        options: &crate::app::RunOptions,
+    ) -> Result<RunHandles, String> {
+        let mut handles = options.handles(self.prices());
+        let mut tools = self.run(options.user.as_deref())?.run_time_tools().await;
+        tools.append(&mut handles.tools);
+        handles.tools = tools;
+        Ok(handles)
+    }
+
     /// The view of one run for `user` (without: the shared area): memory tools and facts, the
     /// key-value store and the sub-agents of that user, and the tools directory.
     pub fn run(&self, user: Option<&str>) -> Result<ProvisionedRun, String> {
@@ -484,6 +506,7 @@ impl ProvisionedAgent {
         }
         Ok(ProvisionedRun {
             tools,
+            fresh_tools: self.fresh_tools.clone(),
             facts: self
                 .memory
                 .as_ref()
@@ -512,6 +535,7 @@ impl ProvisionedAgent {
 /// What one run of a [`ProvisionedAgent`] brings along for its user (ADR-0114).
 pub struct ProvisionedRun {
     tools: Vec<Arc<dyn DynTool>>,
+    fresh_tools: Vec<FreshTools>,
     facts: Option<Arc<dyn FactMemory>>,
     #[cfg(feature = "sandbox")]
     tools_dir: Option<Arc<crate::tools_dir::ToolsDir>>,
@@ -548,10 +572,30 @@ impl ProvisionedRun {
         Vec::new()
     }
 
-    /// All tools of this run: those of the user and those of the tools directory.
+    /// The tools of the servers with `"tools": "*"`, listed anew; they replace the ones listed
+    /// when the agent started, so a tool the server added since is there, one it removed is not
+    /// offered by a server that answers (ADR-0147 Q27). A server that does not answer keeps its
+    /// tools of the start.
+    pub async fn mcp_tools(&self) -> Vec<Arc<dyn DynTool>> {
+        let mut tools = Vec::new();
+        for fresh in &self.fresh_tools {
+            tools.extend(fresh().await);
+        }
+        tools
+    }
+
+    /// The tools that are looked up for every run: those of `"*"` servers and of the tools
+    /// directory.
+    pub async fn run_time_tools(&self) -> Vec<Arc<dyn DynTool>> {
+        let mut tools = self.mcp_tools().await;
+        tools.extend(self.directory_tools().await);
+        tools
+    }
+
+    /// All tools of this run: those of the user and the ones looked up for the run.
     pub async fn tools(&self) -> Vec<Arc<dyn DynTool>> {
         let mut tools = self.user_tools();
-        tools.extend(self.directory_tools().await);
+        tools.extend(self.run_time_tools().await);
         tools
     }
 
@@ -593,17 +637,17 @@ fn decider(
 async fn mcp_tools(
     spec: &AgentSpec,
     options: &ProvisionOptions,
-) -> Result<Vec<Arc<dyn DynTool>>, String> {
-    crate::mcp::start_servers_with(spec, &*options.env, options.mcp_tools_observer.as_ref()).await
+) -> Result<(Vec<Arc<dyn DynTool>>, Vec<FreshTools>), String> {
+    crate::mcp::start_servers_with(spec, &options.env, options.mcp_tools_observer.as_ref()).await
 }
 
 #[cfg(not(feature = "mcp"))]
 async fn mcp_tools(
     spec: &AgentSpec,
     _: &ProvisionOptions,
-) -> Result<Vec<Arc<dyn DynTool>>, String> {
+) -> Result<(Vec<Arc<dyn DynTool>>, Vec<FreshTools>), String> {
     if spec.mcp_servers.is_empty() {
-        Ok(Vec::new())
+        Ok((Vec::new(), Vec::new()))
     } else {
         Err("this build has no MCP servers (feature `mcp`)".to_owned())
     }
@@ -618,7 +662,7 @@ async fn builtin_tools(
     let Some(builtin) = &spec.builtin_tools else {
         return Ok(Vec::new());
     };
-    let (fetch_auth, git_auth) = crate::builtin::resolve_auth(builtin, &*options.env).await?;
+    let git_auth = crate::builtin::resolve_git_auth(builtin, &*options.env).await?;
     crate::builtin::agent_tools(
         builtin,
         base_dir,
@@ -626,8 +670,6 @@ async fn builtin_tools(
         &crate::builtin::Settings {
             git_env: &crate::config::GitEnvConfig::from_env(&*options.env),
             command_env: &*options.env,
-            fetch_auth,
-            fetch_headers: crate::builtin::resolve_fetch_headers(builtin, &*options.env)?,
             git_auth,
         },
     )

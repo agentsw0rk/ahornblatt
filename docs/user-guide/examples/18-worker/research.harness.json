@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "research",
+  "mode": "worker",
+  "image": "registry.example.com/team/ahornblatt:1.0",
+  "replicas": 2,
+  "egress": true,
+  "worker": {
+    "models": ["ollama:*"],
+    "builtin_tools": ["think", "file"],
+    "credentials": ["GITHUB_TOKEN"],
+    "network": { "allowed_hosts": ["api.github.com"] },
+    "limits": { "max_steps": 20, "max_tool_calls": 20, "max_duration_s": 120 },
+    "concurrency": 2,
+    "queue": 4,
+    "sandbox": { "runtime_class": "gvisor" }
+  }
+}

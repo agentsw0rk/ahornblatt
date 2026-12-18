@@ -1,7 +1,7 @@
 //! Agent storage and the hook that saves progress (ADR-0044, ADR-0052).
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use ahornblatt_graph::NodeError;
 use serde_json::Value;
@@ -11,7 +11,7 @@ use crate::checkpoints::{ContextSnapshot, ProgressSaver};
 /// Named values of the run and the optional save hook of the running checkpoint.
 pub(crate) struct Storage {
     /// Agent storage: named values of the run (ADR-0044).
-    values: Mutex<BTreeMap<String, Value>>,
+    values: Arc<Mutex<BTreeMap<String, Value>>>,
     /// Saves progress under the running checkpoint (ADR-0052).
     progress: Option<ProgressSaver>,
 }
@@ -20,7 +20,7 @@ impl Storage {
     /// Storage with `values` and no save hook.
     pub(crate) fn new(values: BTreeMap<String, Value>) -> Self {
         Self {
-            values: Mutex::new(values),
+            values: Arc::new(Mutex::new(values)),
             progress: None,
         }
     }
@@ -38,14 +38,18 @@ impl Storage {
 
     /// Replaces all values.
     pub(crate) fn replace(&mut self, values: BTreeMap<String, Value>) {
-        *self.values_mut() = values;
+        *self.lock() = values;
     }
 
     /// The values, given up.
     pub(crate) fn into_values(self) -> BTreeMap<String, Value> {
-        self.values
-            .into_inner()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.values()
+    }
+
+    /// The shared values, for a reader that must see later changes (the running status of a
+    /// definition prompt, ADR-0143).
+    pub(crate) fn shared(&self) -> Arc<Mutex<BTreeMap<String, Value>>> {
+        Arc::clone(&self.values)
     }
 
     /// The values under their lock, for a caller that changes them within one operation.
@@ -55,15 +59,9 @@ impl Storage {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn values_mut(&mut self) -> &mut BTreeMap<String, Value> {
-        self.values
-            .get_mut()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
     /// Removes the value under `key`.
     pub(crate) fn remove(&mut self, key: &str) {
-        self.values_mut().remove(key);
+        self.lock().remove(key);
     }
 
     /// Stores `value` under `key` (ADR-0044).
@@ -73,7 +71,7 @@ impl Storage {
         value: &impl serde::Serialize,
     ) -> Result<(), serde_json::Error> {
         let value = serde_json::to_value(value)?;
-        self.values_mut().insert(key.into(), value);
+        self.lock().insert(key.into(), value);
         Ok(())
     }
 

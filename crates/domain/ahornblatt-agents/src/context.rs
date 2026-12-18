@@ -9,6 +9,7 @@ use ahornblatt_prompt::{
     LlModel, Message, Prices, Prompt, Tokenizer, ToolCall, ToolChoice, ToolDescriptor, ToolResult,
     Usage,
 };
+use ahornblatt_tools::DynTool;
 use ahornblatt_tools::ToolRegistry;
 use serde_json::Value;
 
@@ -50,6 +51,8 @@ pub struct AgentContext {
     storage: Storage,
     /// Opaque handle of the runtime that sub-agents of this run adopt (ADR-0101).
     pub(crate) run_handle: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Set when listed tools pause the run instead of asking (ADR-0149).
+    approval_pause: Option<Arc<crate::approval::ApprovalPause>>,
 }
 
 /// Receiver of the frames from streaming nodes (side channel, ADR-0023).
@@ -70,6 +73,7 @@ impl AgentContext {
             accounting: Accounting::new(),
             storage: Storage::new(BTreeMap::new()),
             run_handle: None,
+            approval_pause: None,
         }
     }
 
@@ -89,10 +93,35 @@ impl AgentContext {
         self
     }
 
+    /// Makes the listed tools pause the run (ADR-0149): the nodes that execute tool calls end
+    /// the run, with the pending calls in the storage, when a call has no decision yet.
+    pub fn with_approval_pause(mut self, pause: Arc<crate::approval::ApprovalPause>) -> Self {
+        self.approval_pause = Some(pause);
+        self
+    }
+
+    pub(crate) fn approval_pause(&self) -> Option<Arc<crate::approval::ApprovalPause>> {
+        self.approval_pause.clone()
+    }
+
     /// Installs `feature`; from now on it receives all events.
     pub fn install(mut self, feature: Arc<dyn Feature>) -> Self {
         self.bus.install(feature);
         self
+    }
+
+    /// Makes the run show its running status to the model with every request (ADR-0143 D5,
+    /// section 4): steps, tool calls and tokens used and left, and the open todo items. The
+    /// status is added to each request and never stored in the history; `max_steps` is the
+    /// step limit of the graph.
+    pub(crate) fn show_status(&mut self, max_steps: Option<usize>) {
+        let status = Arc::new(crate::definition_prompt::StatusInterceptor::new(
+            self.accounting.shared(),
+            self.storage.shared(),
+            max_steps,
+        ));
+        self.bus.install(status.clone());
+        self.bus.intercept(status);
     }
 
     /// Installs `interceptor`; from now on it intervenes in LLM and tool calls (ADR-0047).
@@ -147,6 +176,7 @@ impl AgentContext {
             accounting: self.accounting.fork(),
             storage: self.storage.fork(),
             run_handle: self.run_handle.clone(),
+            approval_pause: self.approval_pause.clone(),
         }
     }
 
@@ -348,6 +378,13 @@ impl AgentContext {
     /// Makes `tools` available to the agent.
     pub fn with_tools(mut self, tools: ToolRegistry) -> Self {
         self.tools.set_registry(tools);
+        self
+    }
+
+    /// Adds tools of this run only, e.g. those of an `"*"` MCP server listed for the run: they
+    /// replace same-named tools and stay when [`with_tools`](Self::with_tools) comes later.
+    pub fn with_run_tools(mut self, tools: Vec<Arc<dyn DynTool>>) -> Self {
+        self.tools.set_run_tools(tools);
         self
     }
 

@@ -6,7 +6,7 @@
 Skills (ADR-0103, F14.16): `SkillLibrary::load(&[SkillRoot { dir, names }])` reads and checks the skill folders (`SKILL.md` with front matter `name` = folder name and `description`, unique names across the roots, every file ≤ `MAX_SKILL_FILE_BYTES` = 1 MiB, no symlink leaving the skill folder; errors name the file); `tools()` gives `load_skill { name }` (instructions without front matter plus the list of the other files) and `read_skill_file { name, path }` (text only, path checked against escapes at call time, binary and large files refused, unknown skill → error listing the known ones), read-only, scripts are never run; `prompt_block()` is the system prompt block, which `load_skill` returns as its `DynTool::prompt_addition`.
 
 ## Purpose
-Built-in tools (E03 F03.13, F03.14): files under a root, key-value store, to-do list, think, user input/output. The git tools live in `ahornblatt-tools-git`, the `fetch` tool in `ahornblatt-tools-web` (ADR-0108, stage 3a).
+Built-in tools (E03 F03.13, F03.14): files under a root, key-value store, to-do list, think, user input/output. The git tools live in `ahornblatt-tools-git`, the page loader of knowledge URLs in `ahornblatt-tools-web` (ADR-0108, stage 3a; `fetch` is a tool package since ADR-0141).
 
 ## Features / ADRs
 E03 F03.13–F03.14, ADR-0046; E14 F14.8, ADR-0098; ADR-0108

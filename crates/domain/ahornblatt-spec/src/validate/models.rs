@@ -106,6 +106,56 @@ impl Rules<'_> {
         }
     }
 
+    /// `model.allowed` (ADR-0147 Q26): a non-empty list of `provider/id`, only on the main model.
+    pub(super) fn check_allowed_models(&self, errors: &mut Vec<ValidationError>) {
+        if let Some(allowed) = &self.model.allowed {
+            if allowed.is_empty() {
+                errors.push(ValidationError {
+                    path: "/model/allowed".into(),
+                    kind: ValidationErrorKind::EmptyAllowedModels,
+                });
+            }
+            for (index, entry) in allowed.iter().enumerate() {
+                if ahornblatt_spec_model::split_model(entry).is_none() {
+                    errors.push(ValidationError {
+                        path: format!("/model/allowed/{index}"),
+                        kind: ValidationErrorKind::InvalidAllowedModel {
+                            entry: entry.clone(),
+                        },
+                    });
+                }
+            }
+        }
+        let others = self
+            .subgraphs
+            .iter()
+            .filter_map(|(name, subgraph)| {
+                Some((
+                    format!("/subgraphs/{}/model", escape_pointer_token(name)),
+                    subgraph.model.as_ref()?,
+                ))
+            })
+            .chain(
+                self.knowledge
+                    .iter()
+                    .map(|k| ("/knowledge/embedding_model".to_owned(), &k.embedding_model)),
+            )
+            .chain(self.long_term_memory.iter().map(|m| {
+                (
+                    "/long_term_memory/embedding_model".to_owned(),
+                    &m.embedding_model,
+                )
+            }));
+        for (base, model) in others {
+            if model.allowed.is_some() {
+                errors.push(ValidationError {
+                    path: format!("{base}/allowed"),
+                    kind: ValidationErrorKind::AllowedOnMainModelOnly,
+                });
+            }
+        }
+    }
+
     /// `temperature` (0–2) and `think` (only `ollama`) of every model (ADR-0097): the main model,
     /// subgraph models, their fallbacks, and the models of `set_model`/`llm_moderate` nodes;
     /// embedding models have neither.

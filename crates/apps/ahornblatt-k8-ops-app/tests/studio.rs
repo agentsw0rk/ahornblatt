@@ -420,6 +420,32 @@ async fn secret_set_reads_the_value_from_stdin_and_never_prints_it() {
 }
 
 #[tokio::test]
+async fn setting_the_a2a_token_says_that_the_studio_reads_it_at_its_start() {
+    let env = env();
+    ready(&env);
+    let deployed = env
+        .run(
+            &["studio", "deploy", "--image", IMAGE, "--timeout", "5"],
+            "",
+        )
+        .await;
+    assert_eq!(deployed.code, 0, "{}", deployed.err);
+    let set = env
+        .run(
+            &["studio", "secret", "set", "a2a-token"],
+            "very-secret-a2a\n",
+        )
+        .await;
+    assert_eq!(set.code, 0, "{}", set.err);
+    assert!(
+        set.out.contains("rollout restart deploy/ahornblatt-studio"),
+        "{}",
+        set.out
+    );
+    assert!(!set.out.contains("very-secret-a2a"), "{}", set.out);
+}
+
+#[tokio::test]
 async fn undeploy_keeps_the_data_and_purge_data_removes_it() {
     let env = env();
     ready(&env);
@@ -470,5 +496,434 @@ async fn purge_data_asks_first_and_stops_without_an_answer() {
         env.fake
             .object("/api/v1/namespaces/ahornblatt-studio")
             .is_some()
+    );
+}
+
+const IDENTITY_POLICY: &str = "/apis/networking.k8s.io/v1/namespaces/identity/networkpolicies/identity-from-ahornblatt-studio";
+const STUDIO_DEPLOYMENT: &str =
+    "/apis/apps/v1/namespaces/ahornblatt-studio/deployments/ahornblatt-studio";
+
+fn pod_env(deployment: &serde_json::Value, name: &str) -> Option<String> {
+    deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["name"] == name)
+        .and_then(|entry| entry["value"].as_str().map(str::to_owned))
+}
+
+#[tokio::test]
+async fn deploy_with_identity_refuses_without_the_identity_service_and_names_the_next_step() {
+    let env = env();
+    ready(&env);
+    let run = env
+        .run(&["studio", "deploy", "--image", IMAGE, "--identity"], "")
+        .await;
+    assert_eq!(run.code, 1, "{}", run.all());
+    assert!(run.err.contains("identity install"), "{}", run.err);
+    assert!(env.fake.object(STUDIO_DEPLOYMENT).is_none());
+}
+
+#[tokio::test]
+async fn deploy_with_identity_tells_the_pod_the_service_and_admits_the_studio_namespace_there() {
+    let env = env();
+    env.prepare().await;
+    env.fake
+        .set_deployment_outcome(DeploymentOutcome::Ready(String::new()));
+    env.install_identity(IMAGE).await;
+    ready(&env);
+    let args = [
+        "studio",
+        "deploy",
+        "--image",
+        IMAGE,
+        "--identity",
+        "--timeout",
+        "5",
+    ];
+    let run = env.run(&args, "").await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    let deployment = env.fake.object(STUDIO_DEPLOYMENT).unwrap();
+    assert_eq!(
+        pod_env(&deployment, "AHORNBLATT_IDENTITY_URL").as_deref(),
+        Some("https://ahornblatt-identity.identity.svc:8443")
+    );
+    assert_eq!(
+        pod_env(&deployment, "AHORNBLATT_IDENTITY_SPIFFE_ID").as_deref(),
+        Some("spiffe://agentswork.de/ns/identity/sa/ahornblatt-identity")
+    );
+    let admit = env
+        .fake
+        .object(IDENTITY_POLICY)
+        .expect("identity-from-ahornblatt-studio");
+    let rule = &admit["spec"]["ingress"][0];
+    assert_eq!(
+        rule["from"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"],
+        "ahornblatt-studio"
+    );
+    assert_eq!(rule["ports"][0]["port"], 8443);
+    // The studio's namespace must not look like an agent's.
+    let namespace = env
+        .fake
+        .object("/api/v1/namespaces/ahornblatt-studio")
+        .unwrap();
+    assert!(
+        namespace["metadata"]["labels"]
+            .get("ahornblatt.io/agent")
+            .is_none()
+    );
+
+    let writes = env.fake.writes().len();
+    let again = env.run(&args, "").await;
+    assert_eq!(again.code, 0, "{}", again.all());
+    assert!(
+        !again.out.contains(": created") && !again.out.contains(": updated"),
+        "{}",
+        again.out
+    );
+    assert_eq!(env.fake.writes().len(), writes, "{}", again.out);
+
+    let undeploy = env.run(&["studio", "undeploy"], "").await;
+    assert_eq!(undeploy.code, 0, "{}", undeploy.all());
+    assert!(env.fake.object(IDENTITY_POLICY).is_none());
+}
+
+#[tokio::test]
+async fn deploy_without_identity_sets_no_identity_variables_and_writes_no_policy() {
+    let env = env();
+    env.prepare().await;
+    env.fake
+        .set_deployment_outcome(DeploymentOutcome::Ready(String::new()));
+    env.install_identity(IMAGE).await;
+    ready(&env);
+    let run = env
+        .run(
+            &["studio", "deploy", "--image", IMAGE, "--timeout", "5"],
+            "",
+        )
+        .await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    let deployment = env.fake.object(STUDIO_DEPLOYMENT).unwrap();
+    assert!(pod_env(&deployment, "AHORNBLATT_IDENTITY_URL").is_none());
+    assert!(env.fake.object(IDENTITY_POLICY).is_none());
+}
+
+const ASSISTANT_DEPLOYMENT: &str =
+    "/apis/apps/v1/namespaces/ahornblatt-studio/deployments/ahornblatt-assistant";
+const ASSISTANT_SECRET: &str =
+    "/api/v1/namespaces/ahornblatt-studio/secrets/ahornblatt-assistant-secrets";
+
+#[tokio::test]
+async fn deploy_makes_the_assistant_from_the_image_of_the_same_version_for_the_studio_only() {
+    let env = env();
+    ready(&env);
+    let run = env
+        .run(
+            &["studio", "deploy", "--image", IMAGE, "--timeout", "5"],
+            "",
+        )
+        .await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    for line in [
+        "Deployment ahornblatt-assistant: created",
+        "ConfigMap ahornblatt-callers: created",
+        "ClusterSPIFFEID ahornblatt-assistant: created",
+        "NetworkPolicy ahornblatt-mtls-callers: created",
+        "the assistant is ready",
+        "studio secret set ANTHROPIC_API_KEY",
+    ] {
+        assert!(run.out.contains(line), "missing '{line}' in\n{}", run.out);
+    }
+    let assistant = env
+        .fake
+        .object(ASSISTANT_DEPLOYMENT)
+        .expect("assistant Deployment");
+    assert_eq!(
+        assistant["spec"]["template"]["spec"]["containers"][0]["image"],
+        "registry.example.com/ahornblatt-assistant:0.1.2"
+    );
+    let callers = env
+        .fake
+        .object("/api/v1/namespaces/ahornblatt-studio/configmaps/ahornblatt-callers")
+        .unwrap();
+    assert_eq!(
+        callers["data"]["callers.json"].as_str().unwrap().trim(),
+        "{\n  \"spiffe://agentswork.de/ns/ahornblatt-studio/sa/ahornblatt-studio\": \"studio\"\n}"
+    );
+    let studio = env
+        .fake
+        .object("/apis/apps/v1/namespaces/ahornblatt-studio/deployments/ahornblatt-studio")
+        .unwrap();
+    assert_eq!(
+        pod_env(&studio, "AHORNBLATT_STUDIO_ASSISTANT_SPIFFE_ID").as_deref(),
+        Some("spiffe://agentswork.de/ns/ahornblatt-studio/sa/ahornblatt-assistant")
+    );
+    assert!(
+        !run.all().contains(
+            env.fake.object(ASSISTANT_SECRET).unwrap()["stringData"]["server-token"]
+                .as_str()
+                .unwrap()
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_provider_without_a_key_in_the_secret_is_warned_about_with_the_exact_command() {
+    let env = env();
+    ready(&env);
+    let args = [
+        "studio",
+        "deploy",
+        "--image",
+        IMAGE,
+        "--assistant-provider",
+        "anthropic",
+        "--timeout",
+        "5",
+    ];
+    let first = env.run(&args, "").await;
+    assert_eq!(first.code, 0, "{}", first.all());
+    for part in [
+        "no ANTHROPIC_API_KEY in its Secret",
+        "printf '%s' \"$KEY\" | ahornblatt-k8-ops studio secret set ANTHROPIC_API_KEY",
+        "rollout restart deploy/ahornblatt-assistant",
+    ] {
+        assert!(
+            first.err.contains(part),
+            "missing '{part}' in\n{}",
+            first.err
+        );
+    }
+    env.run(
+        &["studio", "secret", "set", "ANTHROPIC_API_KEY"],
+        "sk-ant\n",
+    )
+    .await;
+    let second = env.run(&args, "").await;
+    assert!(!second.err.contains("ANTHROPIC_API_KEY"), "{}", second.err);
+    let ollama = env
+        .run(
+            &[
+                "studio",
+                "deploy",
+                "--image",
+                IMAGE,
+                "--assistant-provider",
+                "ollama",
+                "--timeout",
+                "5",
+            ],
+            "",
+        )
+        .await;
+    assert!(!ollama.err.contains("API_KEY"), "{}", ollama.err);
+    let unknown = env
+        .run(
+            &[
+                "studio",
+                "deploy",
+                "--image",
+                IMAGE,
+                "--assistant-provider",
+                "nonesuch",
+            ],
+            "",
+        )
+        .await;
+    assert_eq!(unknown.code, 1, "{}", unknown.all());
+}
+
+#[tokio::test]
+async fn a_deploy_with_a_provider_closes_the_assistants_egress_and_without_one_leaves_it() {
+    let env = env();
+    ready(&env);
+    let policy =
+        "/apis/networking.k8s.io/v1/namespaces/ahornblatt-studio/networkpolicies/ahornblatt-egress";
+    let plain = env
+        .run(
+            &["studio", "deploy", "--image", IMAGE, "--timeout", "5"],
+            "",
+        )
+        .await;
+    assert_eq!(plain.code, 0, "{}", plain.all());
+    assert!(env.fake.object(policy).is_none());
+    let run = env
+        .run(
+            &[
+                "studio",
+                "deploy",
+                "--image",
+                IMAGE,
+                "--assistant-provider",
+                "anthropic",
+                "--timeout",
+                "5",
+            ],
+            "",
+        )
+        .await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.out.contains("NetworkPolicy ahornblatt-egress: created"),
+        "{}",
+        run.out
+    );
+    assert!(env.fake.object(policy).is_some());
+    let undeploy = env.run(&["studio", "undeploy"], "").await;
+    assert_eq!(undeploy.code, 0, "{}", undeploy.all());
+    assert!(env.fake.object(policy).is_none());
+}
+
+#[tokio::test]
+async fn no_assistant_deploys_the_studio_alone_and_an_explicit_image_wins() {
+    let env = env();
+    ready(&env);
+    let run = env
+        .run(
+            &[
+                "studio",
+                "deploy",
+                "--image",
+                IMAGE,
+                "--no-assistant",
+                "--timeout",
+                "5",
+            ],
+            "",
+        )
+        .await;
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(env.fake.object(ASSISTANT_DEPLOYMENT).is_none());
+    assert!(!run.out.contains("assistant"), "{}", run.out);
+    let custom = env
+        .run(
+            &[
+                "studio",
+                "deploy",
+                "--image",
+                IMAGE,
+                "--assistant-image",
+                "mirror.example.com/a:9",
+                "--timeout",
+                "5",
+            ],
+            "",
+        )
+        .await;
+    assert_eq!(custom.code, 0, "{}", custom.all());
+    assert_eq!(
+        env.fake.object(ASSISTANT_DEPLOYMENT).unwrap()["spec"]["template"]["spec"]["containers"][0]
+            ["image"],
+        "mirror.example.com/a:9"
+    );
+}
+
+#[tokio::test]
+async fn an_image_that_is_not_named_like_the_studio_needs_an_explicit_assistant_image() {
+    let env = env();
+    let run = env
+        .run(
+            &[
+                "studio",
+                "deploy",
+                "--image",
+                "registry.example.com/mystudio:1",
+            ],
+            "",
+        )
+        .await;
+    assert_eq!(run.code, 1, "{}", run.all());
+    assert!(run.err.contains("--assistant-image"), "{}", run.err);
+    assert!(env.fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn model_keys_of_the_assistant_go_into_its_secret_and_undeploy_removes_the_assistant() {
+    let env = env();
+    ready(&env);
+    env.run(
+        &["studio", "deploy", "--image", IMAGE, "--timeout", "5"],
+        "",
+    )
+    .await;
+    let set = env
+        .run(
+            &["studio", "secret", "set", "ANTHROPIC_API_KEY"],
+            "sk-ant-secret\n",
+        )
+        .await;
+    assert_eq!(set.code, 0, "{}", set.all());
+    assert!(
+        set.out
+            .contains("rollout restart deploy/ahornblatt-assistant"),
+        "{}",
+        set.out
+    );
+    assert!(!set.all().contains("sk-ant-secret"));
+    assert!(
+        env.fake
+            .object(ASSISTANT_SECRET)
+            .unwrap()
+            .to_string()
+            .contains("ANTHROPIC_API_KEY")
+    );
+    let gone = env.run(&["studio", "undeploy"], "").await;
+    assert_eq!(gone.code, 0, "{}", gone.all());
+    for line in [
+        "Deployment ahornblatt-assistant: deleted",
+        "ClusterSPIFFEID ahornblatt-assistant: deleted",
+    ] {
+        assert!(gone.out.contains(line), "missing '{line}' in\n{}", gone.out);
+    }
+    assert!(env.fake.object(ASSISTANT_DEPLOYMENT).is_none());
+    assert!(
+        env.fake.object(ASSISTANT_SECRET).is_some(),
+        "the keys stay without --purge-data"
+    );
+}
+
+#[tokio::test]
+async fn deploy_keeps_an_assistant_image_from_the_workspace_until_asked_to_replace_it() {
+    let env = env();
+    ready(&env);
+    let args = ["studio", "deploy", "--image", IMAGE, "--timeout", "5"];
+    let first = env.run(&args, "").await;
+    assert_eq!(first.code, 0, "{}", first.all());
+    ahornblatt_agent_deploy::studio::set_workspace_image(
+        &env.fake.cluster(),
+        "ahornblatt-studio",
+        "ghcr.io/me/mine:1",
+    )
+    .await
+    .unwrap();
+    let image = || {
+        env.fake.object(ASSISTANT_DEPLOYMENT).unwrap()["spec"]["template"]["spec"]["containers"][0]
+            ["image"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let kept = env.run(&args, "").await;
+    assert_eq!(kept.code, 0, "{}", kept.all());
+    assert_eq!(image(), "ghcr.io/me/mine:1");
+    for part in [
+        "keeps its own image ghcr.io/me/mine:1",
+        "--replace-assistant",
+        "registry.example.com/ahornblatt-assistant:0.1.2",
+    ] {
+        assert!(kept.out.contains(part), "missing '{part}' in\n{}", kept.out);
+    }
+
+    let replaced = env
+        .run(&[&args[..], &["--replace-assistant"]].concat(), "")
+        .await;
+    assert_eq!(replaced.code, 0, "{}", replaced.all());
+    assert_eq!(image(), "registry.example.com/ahornblatt-assistant:0.1.2");
+    assert!(
+        replaced
+            .out
+            .contains("replaces the own image ghcr.io/me/mine:1"),
+        "{}",
+        replaced.out
     );
 }

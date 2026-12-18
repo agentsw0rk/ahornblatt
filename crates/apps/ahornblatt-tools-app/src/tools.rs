@@ -80,6 +80,31 @@ pub enum ToolsCommand {
         #[command(flatten)]
         build: BuildOptions,
     },
+    /// Builds a package folder for a release by signed tag (ADR-0142 stage 4, for workers).
+    ///
+    /// Builds the module exactly like `pack` (same sources and `SOURCE_DATE_EPOCH`, same bytes),
+    /// writes it as the release asset `<package>-<module file>` into `<out>/assets/` and the
+    /// message of the signed tag into `<out>/tag-message.txt`: one line
+    /// `ahornblatt-module: <path>/<module file> sha256:<hex>` per module. Publish the assets, then
+    /// create the annotated tag `<package>-v<version>` with that message and an SSH signature;
+    /// workers verify the signature and the digest. `--workflow` prints a CI workflow that does
+    /// all of this instead.
+    Release {
+        /// The package folder.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// The folder of the package inside the repository (as named in the task's `path`).
+        #[arg(long)]
+        path: Option<String>,
+        /// Output directory [default: <dir>/release].
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Print the CI workflow template for package repositories and do nothing else.
+        #[arg(long)]
+        workflow: bool,
+        #[command(flatten)]
+        build: BuildOptions,
+    },
     /// Pushes a tool package to an OCI registry and prints `<reference>@sha256:…`.
     ///
     /// The source is a package folder (packed first, see `tools pack`) or an image layout
@@ -286,6 +311,56 @@ pub fn run(io: &Io, command: ToolsCommand, locker: Locker<'_>) -> ExitCode {
                         out.display(),
                         packed.digest,
                         packed.blobs.len()
+                    );
+                }
+                ToolsCommand::Release {
+                    dir,
+                    path,
+                    out,
+                    workflow,
+                    build,
+                } => {
+                    if workflow {
+                        outln!(io, "{}", ahornblatt_toolpkg::release::RELEASE_WORKFLOW);
+                        return Ok(());
+                    }
+                    let path = path.ok_or(
+                        "--path is required: the folder of the package inside the repository",
+                    )?;
+                    let packed =
+                        ahornblatt_toolpkg::setup::pack_folder(&dir, &build.tool_builder())?;
+                    let package = packed.package().map_err(|error| error.to_string())?;
+                    let release = ahornblatt_toolpkg::release::release_assets(&package, &path);
+                    let out = out.unwrap_or_else(|| dir.join("release"));
+                    let assets = out.join("assets");
+                    std::fs::create_dir_all(&assets)
+                        .map_err(|error| format!("{}: {error}", assets.display()))?;
+                    let write = |file: PathBuf, bytes: &[u8]| {
+                        std::fs::write(&file, bytes)
+                            .map_err(|error| format!("{}: {error}", file.display()))
+                    };
+                    for (name, bytes) in &release.assets {
+                        write(assets.join(name), bytes)?;
+                    }
+                    let message = format!(
+                        "{} {}\n\n{}\n",
+                        package.manifest.name,
+                        package.manifest.version,
+                        release.annotations.join("\n")
+                    );
+                    write(out.join("tag-message.txt"), message.as_bytes())?;
+                    write(out.join("name"), package.manifest.name.as_bytes())?;
+                    write(out.join("version"), package.manifest.version.as_bytes())?;
+                    for line in &release.annotations {
+                        outln!(io, "{line}");
+                    }
+                    outln!(
+                        io,
+                        "{}: {} asset(s), tag {}-v{}",
+                        out.display(),
+                        release.assets.len(),
+                        package.manifest.name,
+                        package.manifest.version
                     );
                 }
                 ToolsCommand::Push {
@@ -576,7 +651,11 @@ fn print_metadata(io: &Io, package: &ahornblatt_toolpkg::Package) {
 /// `memory 16 MiB, fuel 1000000, time 500 ms`.
 /// One line for a declared network access: `api.miro.com, *.example.com; credentials MIRO_TOKEN; methods GET`.
 pub(crate) fn describe_network(network: &ahornblatt_tools::NetworkDeclaration) -> String {
-    let mut parts = vec![network.hosts.join(", ")];
+    let mut parts = vec![if network.hosts_from_grant {
+        "hosts from the grant".to_owned()
+    } else {
+        network.hosts.join(", ")
+    }];
     if !network.credentials.is_empty() {
         parts.push(format!("credentials {}", network.credentials.join(", ")));
     }

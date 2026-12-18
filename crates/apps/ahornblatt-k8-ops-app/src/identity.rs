@@ -25,6 +25,7 @@ use crate::oidc::SPIFFE_ID_TEMPLATE;
 use crate::report;
 use crate::services::Services;
 use crate::spire;
+pub use ahornblatt_agent_deploy::identity::{destination_of, url_parts};
 use ahornblatt_cluster_setup::workload::env_value;
 pub use ahornblatt_cluster_setup::workload::{
     identity_readiness as readiness, identity_url_of as url_of,
@@ -147,11 +148,13 @@ pub async fn run(
             agent,
             grants,
             trigger,
+            studio,
+            studio_namespace,
             purposes,
         } => allow(
             services,
             io,
-            policy_target(agent, grants, trigger)?,
+            policy_target(agent, grants, trigger, studio.then_some(studio_namespace))?,
             purposes,
         )
         .await
@@ -160,9 +163,15 @@ pub async fn run(
             agent,
             grants,
             trigger,
-        } => deny(services, io, policy_target(agent, grants, trigger)?)
-            .await
-            .map(|()| 0),
+            studio,
+            studio_namespace,
+        } => deny(
+            services,
+            io,
+            policy_target(agent, grants, trigger, studio.then_some(studio_namespace))?,
+        )
+        .await
+        .map(|()| 0),
     }
 }
 
@@ -178,28 +187,6 @@ pub fn mtls_url(mtls_port: u16) -> String {
 
 fn http_url(port: u16) -> String {
     format!("http://{NAME}.{NAMESPACE}.svc:{port}")
-}
-
-/// `(scheme, host, port)` of an `http(s)://` URL; the port defaults to the scheme's.
-pub fn url_parts(url: &str) -> Option<(String, String, u16)> {
-    let (scheme, rest) = url.split_once("://")?;
-    let default = match scheme {
-        "http" => 80,
-        "https" => 443,
-        _ => return None,
-    };
-    let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() || authority.contains(['@', ' ']) {
-        return None;
-    }
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((host, port)) if !host.ends_with(']') || port.parse::<u16>().is_ok() => {
-            (host, port.parse::<u16>().ok()?)
-        }
-        _ => (authority, default),
-    };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    (!host.is_empty()).then(|| (scheme.to_owned(), host.to_lowercase(), port))
 }
 
 fn check_url(option: &str, url: &str) -> Result<(), String> {
@@ -393,12 +380,19 @@ fn cluster_spiffe_id_object() -> Value {
             "namespaceSelector": {"matchLabels": {NAMESPACE_NAME_LABEL: NAMESPACE}}}})
 }
 
-/// An agent (with `--grants` for the grants section) or `--trigger`, never both.
+/// An agent (with `--grants` for the grants section), `--trigger` or `--studio`, never two.
 fn policy_target(
     agent: Option<String>,
     grants: bool,
     trigger: Option<String>,
+    studio: Option<String>,
 ) -> Result<PolicyTarget, String> {
+    if let Some(namespace) = studio {
+        return match (agent, trigger, grants) {
+            (None, None, false) => Ok(PolicyTarget::Studio { namespace }),
+            _ => Err("--studio stands alone: no agent, --trigger or --grants".into()),
+        };
+    }
     match (agent, trigger) {
         (Some(name), None) => Ok(PolicyTarget::Agent { name, grants }),
         (None, Some(trigger)) if !grants => Ok(PolicyTarget::Trigger(trigger)),
@@ -534,11 +528,6 @@ fn destination(url: &str, purpose: &str, pointer: &str) -> Option<Destination> {
         phase: Phase::Run,
         from_env: None,
     })
-}
-
-/// The identity service as a destination of an agent's egress policy.
-pub fn destination_of(url: &str) -> Option<Destination> {
-    destination(url, "the identity service (delegation)", "--identity")
 }
 
 /// What the service reaches: OpenBao and the keys of the people's tokens (the JWKS URL, else the
@@ -821,6 +810,7 @@ async fn install(
     ensure_policy_object(
         cluster,
         io,
+        NAMESPACE,
         &ingress_policy_object(options.port, options.mtls_port),
         &format!(
             "port {} from the agents' namespaces; port {} from anywhere",
@@ -891,21 +881,22 @@ fn read_policy_file(file: &Path) -> Result<Policy, String> {
 }
 
 /// Ensures a NetworkPolicy and patches it back when it was changed by hand.
-async fn ensure_policy_object(
+pub(crate) async fn ensure_policy_object(
     cluster: &Cluster,
     io: &mut Io<'_>,
+    namespace: &str,
     desired: &Value,
     what: &str,
 ) -> Result<(), String> {
     let name = desired["metadata"]["name"].as_str().unwrap_or_default();
     let fail = |error: ahornblatt_k8s::K8sError| format!("NetworkPolicy {name}: {error}");
     let mut outcome = cluster
-        .ensure(&kinds::NETWORK_POLICY, Some(NAMESPACE), desired)
+        .ensure(&kinds::NETWORK_POLICY, Some(namespace), desired)
         .await
         .map_err(fail)?;
     if outcome == ahornblatt_k8s::Outcome::Unchanged
         && cluster
-            .get(&kinds::NETWORK_POLICY, Some(NAMESPACE), name)
+            .get(&kinds::NETWORK_POLICY, Some(namespace), name)
             .await
             .map_err(fail)?
             .is_some_and(|existing| existing["spec"] != desired["spec"])
@@ -913,7 +904,7 @@ async fn ensure_policy_object(
         cluster
             .patch(
                 &kinds::NETWORK_POLICY,
-                Some(NAMESPACE),
+                Some(namespace),
                 name,
                 &json!({"spec": desired["spec"]}),
             )
@@ -922,7 +913,7 @@ async fn ensure_policy_object(
         outcome = ahornblatt_k8s::Outcome::Updated;
     }
     io.line(&format!(
-        "NetworkPolicy {NAMESPACE}/{name} ({what}): {}",
+        "NetworkPolicy {namespace}/{name} ({what}): {}",
         report::k8s(outcome)
     ));
     Ok(())
@@ -931,25 +922,8 @@ async fn ensure_policy_object(
 /// What `agent deploy --identity` needs: `(AHORNBLATT_IDENTITY_URL, AHORNBLATT_IDENTITY_SPIFFE_ID)`,
 /// or what to do first.
 pub async fn for_agents(services: &Services) -> Result<(String, String), String> {
-    let cluster = &services.cluster;
-    let service = cluster
-        .get(&kinds::SERVICE, Some(NAMESPACE), NAME)
+    ahornblatt_cluster_setup::workload::identity_endpoint(&services.cluster, &services.settings)
         .await
-        .map_err(|error| format!("Service {NAMESPACE}/{NAME}: {error}"))?
-        .ok_or_else(|| {
-            "--identity needs the identity service: run `ahornblatt-k8-ops identity install` first"
-                .to_owned()
-        })?;
-    let mtls_port = service["spec"]["ports"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|port| port["name"] == "mtls")
-        .and_then(|port| port["port"].as_u64())
-        .and_then(|port| u16::try_from(port).ok())
-        .unwrap_or(DEFAULT_MTLS_PORT);
-    let trust_domain = spire::trust_domain(cluster, &services.settings).await?;
-    Ok((mtls_url(mtls_port), spiffe_id(&trust_domain)))
 }
 
 async fn status(services: &Services, io: &mut Io<'_>, json: bool) -> Result<(), String> {
@@ -1015,7 +989,9 @@ async fn status(services: &Services, io: &mut Io<'_>, json: bool) -> Result<(), 
                     agent == sa && caller.contains(&format!("/ns/{namespace}/sa/"))
                 })
             });
-            json!({"id": caller, "purposes": purposes, "agent": name})
+            let studio =
+                caller.ends_with(&format!("/sa/{}", ahornblatt_agent_deploy::studio::NAME));
+            json!({"id": caller, "purposes": purposes, "agent": name, "studio": studio})
         })
         .collect();
     let key = config["transit_key"]
@@ -1101,6 +1077,7 @@ async fn status(services: &Services, io: &mut Io<'_>, json: bool) -> Result<(), 
             caller["id"].as_str().unwrap_or(""),
             match caller["agent"].as_str() {
                 Some(name) => format!("agent {name}"),
+                None if caller["studio"] == true => "the studio".to_owned(),
                 None => "no such agent".to_owned(),
             }
         ));
@@ -1438,6 +1415,21 @@ pub enum PolicyTarget {
     Agent { name: String, grants: bool },
     /// A trigger of grant runs (`--trigger`): a schedule's name or a SPIFFE ID (`…/*` a prefix).
     Trigger(String),
+    /// The studio of this namespace (`--studio`, ADR-0144 D9): in `callers` with [`STUDIO_PURPOSE`].
+    Studio { namespace: String },
+}
+
+/// The purpose of the studio's entry in `callers` (ADR-0144 D9): services may refuse chains with it.
+pub const STUDIO_PURPOSE: &str = "studio-run";
+
+/// `spiffe://<trust domain>/ns/<namespace>/sa/ahornblatt-studio`.
+async fn studio_id(services: &Services, namespace: &str) -> Result<String, String> {
+    let domain = spire::trust_domain(&services.cluster, &services.settings).await?;
+    Ok(spire::spiffe_id(
+        &domain,
+        namespace,
+        ahornblatt_agent_deploy::studio::NAME,
+    ))
 }
 
 /// The SPIFFE ID of a trigger: an ID as it is, a name as the schedule of that name.
@@ -1447,7 +1439,9 @@ async fn trigger_id(services: &Services, trigger: &str) -> Result<String, String
     }
     agent::validate_name(trigger)?;
     let domain = spire::trust_domain(&services.cluster, &services.settings).await?;
-    Ok(crate::schedule::spiffe_id(&domain, trigger))
+    Ok(ahornblatt_cluster_setup::schedules::spiffe_id(
+        &domain, trigger,
+    ))
 }
 
 /// `identity allow <agent> [--grants] [--purpose …]` / `identity allow --trigger <name or id>`:
@@ -1474,6 +1468,25 @@ async fn allow(
             };
             io.line(&format!(
                 "identity service lets {id} trigger grant runs: {entry}"
+            ));
+            return write_policy(cluster, io, &policy).await;
+        }
+        PolicyTarget::Studio { namespace } => {
+            if !purposes.is_empty() {
+                return Err(
+                    "--purpose belongs to an agent: the studio's purpose is studio-run".into(),
+                );
+            }
+            let id = studio_id(services, &namespace).await?;
+            let mut policy = installed_policy(cluster).await?;
+            let wanted = Some(vec![STUDIO_PURPOSE.to_owned()]);
+            let entry = match policy.callers.insert(id.clone(), wanted.clone()) {
+                None => "created",
+                Some(old) if old != wanted => "updated",
+                Some(_) => "unchanged",
+            };
+            io.line(&format!(
+                "identity service allows the studio {id} to act on behalf of people (purposes: {STUDIO_PURPOSE}): {entry}"
             ));
             return write_policy(cluster, io, &policy).await;
         }
@@ -1536,6 +1549,19 @@ async fn deny(services: &Services, io: &mut Io<'_>, target: PolicyTarget) -> Res
             };
             io.line(&format!(
                 "identity service no longer lets {id} trigger grant runs: {entry}"
+            ));
+            return write_policy(cluster, io, &policy).await;
+        }
+        PolicyTarget::Studio { namespace } => {
+            let id = studio_id(services, &namespace).await?;
+            let mut policy = installed_policy(cluster).await?;
+            let entry = if policy.callers.remove(&id).is_some() {
+                "removed"
+            } else {
+                "unchanged"
+            };
+            io.line(&format!(
+                "identity service no longer allows the studio {id}: {entry}"
             ));
             return write_policy(cluster, io, &policy).await;
         }
@@ -1602,20 +1628,6 @@ pub async fn hint_for(cluster: &Cluster, namespace: &str, agent: &str) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn urls_are_split_into_scheme_host_and_port() {
-        assert_eq!(
-            url_parts("https://entra.example.com/t/discovery/v2.0/keys"),
-            Some(("https".into(), "entra.example.com".into(), 443))
-        );
-        assert_eq!(
-            url_parts("http://openbao.openbao.svc:8200"),
-            Some(("http".into(), "openbao.openbao.svc".into(), 8200))
-        );
-        assert_eq!(url_parts("ftp://x"), None);
-        assert_eq!(url_parts("https://"), None);
-    }
 
     #[test]
     fn a_policy_round_trips_and_unknown_fields_are_refused() {

@@ -130,6 +130,16 @@ impl Rules {
     }
 }
 
+fn policy_line(level: crate::log::Level, event: &str, text: &str) {
+    let field = if event == "policy_reloaded" {
+        "path"
+    } else {
+        "msg"
+    };
+    let sink = crate::log::stderr_sink();
+    crate::log::log_line(&sink, level, "identity", event, &[(field, text.into())]);
+}
+
 /// The policy, possibly kept up to date from its file.
 pub struct IdentityPolicy {
     rules: Arc<RwLock<Policy>>,
@@ -169,11 +179,15 @@ impl IdentityPolicy {
                 match read(&path) {
                     Ok(fresh) => {
                         *shared.write().unwrap() = fresh;
-                        eprintln!("ahornblatt identity: policy {} reloaded", path.display());
+                        policy_line(
+                            crate::log::Level::Info,
+                            "policy_reloaded",
+                            &path.display().to_string(),
+                        );
                     }
-                    Err(error) => eprintln!(
-                        "ahornblatt identity: policy not reloaded, keeping the old one: {error}"
-                    ),
+                    Err(error) => {
+                        policy_line(crate::log::Level::Error, "policy_not_reloaded", &error)
+                    }
                 }
             }
         });

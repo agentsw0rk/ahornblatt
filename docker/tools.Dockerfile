@@ -12,12 +12,12 @@
 # so that `actions/checkout` keeps the history the package metadata (source, revision) and the
 # CI template of `ahornblatt-tools new` (`SOURCE_DATE_EPOCH` from the commit) read. The
 # Rust version is pinned; keep it in step with docker/cli.Dockerfile.
-FROM rust:1.99-slim-bookworm AS build
+FROM docker.io/library/rust:1.99-slim-bookworm AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p ahornblatt-tools-app
 
-FROM rust:1.99-slim-bookworm AS runtime
+FROM docker.io/library/rust:1.99-slim-bookworm AS runtime
 RUN rustup target add wasm32-unknown-unknown \
     && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git \

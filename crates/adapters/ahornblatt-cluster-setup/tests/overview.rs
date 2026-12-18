@@ -505,6 +505,28 @@ async fn undeploy_removes_what_deploy_made_and_keeps_the_rest() {
 }
 
 #[tokio::test]
+async fn undeploy_removes_the_envelopes_of_a_worker() {
+    let fake = FakeCluster::new();
+    deployed(&fake, "acme");
+    fake.insert(
+        "/api/v1/namespaces/acme/configmaps/ahornblatt-worker",
+        json!({"kind": "ConfigMap", "metadata": {"name": "ahornblatt-worker"}}),
+    );
+
+    let steps = undeploy(&fake.cluster(), "acme", "acme", false)
+        .await
+        .unwrap();
+
+    assert!(steps.iter().any(|step| step.kind == "ConfigMap"
+        && step.name == "ahornblatt-worker"
+        && step.outcome == "deleted"));
+    assert!(
+        fake.object("/api/v1/namespaces/acme/configmaps/ahornblatt-worker")
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn what_is_not_there_is_absent_and_a_second_undeploy_deletes_nothing() {
     let fake = FakeCluster::new();
     deployed(&fake, "acme");

@@ -2602,6 +2602,36 @@ async fn deploy_with_a_harness_adds_the_workspace_s_ollama_host_for_an_ollama_sp
 }
 
 #[tokio::test]
+async fn deploy_with_a_harness_takes_the_workspace_s_trace_default() {
+    let env = added().await;
+    let dir = TestDir::new("deploy-harness-otel-default");
+    std::fs::write(
+        dir.join("reviewer.json"),
+        r#"{ "spec_version": 1, "name": "reviewer", "model": { "provider": "anthropic", "id": "m" },
+            "strategy": { "kind": "single_run" } }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("ahornblatt.toml"),
+        "[harness]\notel = true\notel_endpoint = \"http://collector.obs.svc:4318\"\n",
+    )
+    .unwrap();
+    let harness = write_harness(&dir, json!({"image": IMAGE}));
+
+    let run = env
+        .run(&["agent", "deploy", "--harness", &harness, "--render"], "")
+        .await;
+
+    assert_eq!(run.code, 0, "{}", run.all());
+    assert!(
+        run.out.contains("http://collector.obs.svc:4318"),
+        "{}",
+        run.all()
+    );
+    assert!(run.out.contains("AHORNBLATT_OTEL"), "{}", run.all());
+}
+
+#[tokio::test]
 async fn deploy_with_a_harness_warns_when_ollama_is_used_without_an_address() {
     let env = added().await;
     let dir = TestDir::new("deploy-harness-ollama-missing");

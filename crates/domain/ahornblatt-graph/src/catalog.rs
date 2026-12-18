@@ -411,6 +411,34 @@ impl NodeCatalog {
             },
         });
         catalog.insert(NodeKindDescriptor {
+            kind: "report_result",
+            description: "Asks the model for the result of the run, checks it against the result contract and fails if it stays invalid.",
+            // The result of a run with `definition.result`: asked as `type`, checked against
+            // `allowed_statuses`, the acceptance criteria and the tool ledger (ADR-0143 D6).
+            signature: |params| {
+                let name = params["type"]
+                    .as_str()
+                    .ok_or_else(|| CatalogError::InvalidParams {
+                        kind: "report_result".into(),
+                        reason: "missing \"type\" with the name of the result type from `types`"
+                            .into(),
+                    })?;
+                Ok((DataType::String, DataType::Named(name.into())))
+            },
+            example_params: || serde_json::json!({ "type": "Example", "allowed_statuses": ["completed", "blocked"] }),
+            params_schema: || {
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "type": { "type": "string" },
+                        "allowed_statuses": { "type": "array", "items": { "type": "string" } }
+                    },
+                    "required": ["type", "allowed_statuses"],
+                    "additionalProperties": false
+                })
+            },
+        });
+        catalog.insert(NodeKindDescriptor {
             kind: "llm_moderate",
             description: "Has the model moderate the text; the verdict holds `harmful`, `categories`, `text` and `message`.",
             // Checks text for harmful content; verdict with `harmful`, `categories`, `text`,

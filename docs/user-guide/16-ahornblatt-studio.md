@@ -27,7 +27,11 @@ Open <http://127.0.0.1:8090>. The studio listens only on your own machine; it ha
 It keeps its workspaces in `~/ahornblatt-studio/workspaces` (`--root <dir>` for another folder);
 `--workspace <dir>` works on that one folder only, `--addr` picks another address, `--config-dir`
 another folder for your API keys (default `~/.config/ahornblatt/studio`), `--mcp-token` a fixed
-token for coding agents (see [Drawing together with a coding agent](#drawing-together-with-a-coding-agent)).
+token for coding agents (see [Drawing together with a coding agent](#drawing-together-with-a-coding-agent)),
+`--a2a-token` the token of [other A2A clients](#other-a2a-clients-a-desktop-app),
+`--assistant-token` and `--assistant-spiffe-id` the identity of the assistant (see
+[The studio's own assistant over MCP](#the-studios-own-assistant-over-mcp)), `--mtls-addr` the mTLS port of `/mcp` in the cluster (see
+[The assistant in the cluster](#the-assistant-in-the-cluster-how-the-studio-and-the-agent-trust-each-other)).
 
 The script `scripts/studio.sh` does all of this in one go: it installs the frontend's packages,
 builds backend and frontend and starts the studio on `~/ahornblatt-studio/workspaces`. The first time,
@@ -248,7 +252,7 @@ Deployment setup…**, the **Harness** menu, the command *Deployment setup…* a
 link of a refused build or deploy open it at any time. **Close** (**Not now** while incomplete) keeps what you saved; reopening
 shows the current state.
 
-1. **Kubernetes** – pick a kubeconfig the studio already stores or paste a new one (it is sent once
+1. **Kubernetes** – (the optional *schedule image* is the CLI image of [schedules](#schedules)) pick a kubeconfig the studio already stores or paste a new one (it is sent once
    and never shown again), choose the context, **Save & check** (server, version, whether a build
    may run).
 2. **Git** – the GitHub token and the project repository, the same sections as the *GitHub…*
@@ -256,7 +260,7 @@ shows the current state.
 3. **Registry and builder image** – registry server, user and token (sent once), where harness
    images go, the builder image and an optional name prefix. When the builder image's tag is
    another version than the studio generates for (`…/ahornblatt-builder:0.1.3` in a studio 0.1.4),
-   an amber warning says so and **Use ahornblatt-builder:0.3.4** writes the right tag (registry and
+   an amber warning says so and **Use ahornblatt-builder:0.3.5** writes the right tag (registry and
    repository stay). A build is refused before it starts in that case: the generated Dockerfile
    would fail the same check only after the whole Kaniko run. Digests and tags that are no version
    (`latest`) are not checked. **Save & check** looks the builder
@@ -593,6 +597,8 @@ cannot start – `ImagePullBackOff`, `CrashLoopBackOff` – or `/health` is not 
 The **detail** of the selected agent has, from the top: its name with the **owner chip** (*ours*, *ours, via <repository>*, *owned by <repository>*, *unmarked*, the owner in the tooltip) and the harness path; **exactly one primary button** by state – **Prepare** (the agent is not prepared and Deploy cannot start yet), **Deploy** or **Redeploy**, **Take over** for an agent of another project – and the **…** menu; when nothing is possible the reason is shown as text instead of a disabled button (for example *build & push first*, *a deploy is running*, *This workspace has no harness for this agent.*); **banners** for what matters now (a take over is needed, *OpenBao token missing* with **Open deployment setup**, *builder version mismatch* with the one-click **Use ahornblatt-builder:x.y.z**, a refused deploy with its actions, a pod that is pending or crashing, *Memory limit 256Mi reached - raise resources.memory in the harness* when a container was OOMKilled in the last 24 hours or uses 95 percent of its memory limit, an agent of a previous repository); the **pipeline** ⓪ Prepare (only while needed) → ① Generate → ② Build & push → ③ Deploy of its harness, clickable as on the BUILD tab; and the tabs **Overview** (image, namespace, ready, the ingress link – `https` when it has TLS –, whether the egress NetworkPolicy exists, and the pods with phase, ready, **CPU** and **Memory** (usage / request / limit – `3m / 50m / no limit`, `40Mi / 64Mi / 256Mi` – with a small bar of the usage against the limit, or against the request when there is no limit; yellow from 80 percent, red from 95 percent), restarts and the **last termination** of a container such as `OOMKilled 1 h ago`, the waiting reason such as `CrashLoopBackOff` in red), **Callers**, **Test call**, **Logs** and **Activity**. The chips *traces* and *events* next to the name show what the Deployment has switched on – also for an agent deployed with the CLI. **Activity** holds the deploy log of the harness (the *Last deploy*: objects, rollout, call grants and the log) and opens by itself when a deploy starts; the agent's own pod log is in **Logs**. The **Logs** tab shows the last 500 lines of a pod (a select when there are several), *Follow* streams new lines, *Previous container* shows the log before a restart. A select above the log filters the JSON event lines of an agent deployed with events (`agent logs --events-only`): *all lines*, *events only* or *hide events*; events show as one line with the name and the key fields (path, tool, input or output, tokens), a click shows the whole event. The title of a chip names the collector and whether contents are recorded. The pipeline's Deploy selects the harness's agent and opens **Activity**. The **…** menu has **Check credentials**; the destructive entries (**Undeploy**, **Undeploy and delete data**, **Remove agent**) come last, in red. The actions have distinct meanings: **Undeploy** removes what Deploy made (Deployment, Service, Ingress, configuration file, egress policy) and keeps the identity, the OpenBao role and secrets, the namespace, the callers and the data volume, so Deploy brings the agent back (`ahornblatt-k8-ops agent undeploy`); its confirmation has the checkbox *Also delete the data volume (conversations, checkpoints, memory) - cannot be undone* – ticked, the button reads **Undeploy and delete data** and is red (`--purge-data`), and the result line names the deleted data volume. **Remove agent** is `ahornblatt-k8-ops agent remove`: the namespace with everything in it (also the data volume), the agent's entry in the callers of other agents, its OpenBao role and policy, and with the checkbox *Also delete the agent's secrets in OpenBao* the secrets too; the confirmation lists exactly what goes and what stays (the secrets, and the harness files in this workspace – Prepare makes the agent again). It needs the OpenBao token of the setup (step 4) and is disabled with the reason without one; the same button is in the setup table's Prepare step for a prepared agent. **Check credentials** runs the credentials check as a Job with the agent's own image and shows, per credential source, *ok, read from …* or *failed* with the reason (and a hint for a denied secret) in the detail, above the pipeline; it needs a deployed agent. **Take over** only changes the owner mark of an agent that belongs to another project to this workspace (nothing is removed; it needs a harness of this workspace that defines the agent, otherwise the button is disabled and says so). Undeploy and Remove agent on an agent of another project open the same confirmation with a warning that names the owner. When you change the project repository, the old one is remembered as a *previous repository* of the workspace: its agents show as *ours (previous repository)*, and Deploy and Prepare take them over by themselves (the log says `took over <agent> from <repository> (a previous repository of this workspace)`). Taking an agent over from a repository also makes that repository a previous one, so its other agents follow. For agents left behind by an older move a banner above the list asks once per repository whether to take over all agents your harnesses define. The tab label has a blue dot while a deploy runs and a red one when an agent of this workspace is not ready
 or crashes.
 
+**Cancelling.** `CancelTask` (`{ "id": "<task id>" }`) stops the turn like **Stop** in the web chat; what waits for an approval is refused. A task that has ended cannot be cancelled.
+
 **Secrets.** Below *Environment* the Container group has **Secrets (OpenBao)**: the agent's secrets with their key, the variable they are mapped to, the version and the time of the last write – never a value. **Add secret** takes a key, a variable (suggested from the key, `jira-token` → `JIRA_TOKEN`; empty stores the secret without mapping it) and the value in a password field; the value is sent once, the field is cleared and the studio never shows, logs or stores it. **Replace value** writes a new version, **Delete** (after a confirmation) removes all versions and the mapping. It is `ahornblatt-k8-ops secret set --variable`, `list` and `delete` with the OpenBao token stored in the deployment setup (step 4); there is no way to read a value back in the studio (`secret get --reveal` stays in the command line). Variables mapped to secrets also appear in *Environment* as read-only rows *from OpenBao*, so you see the whole environment of the pod. The variable field offers the variables your spec names itself (`${MIRO_TOKEN}` in a header, the names of `command.env`) that no secret is mapped to yet; a variable must be one of ahornblatt's configuration variables or be named by the harness's spec (the studio refuses `<NAME> is used neither by ahornblatt nor by the spec of <harness>: the agent would refuse to start`), and not also a plain entry of *Environment*: the agent refuses to start when a variable from OpenBao is set in its environment as well, so the inspector warns and the studio refuses the save. Saving changes the agent's configuration, not the running pod: a new variable takes effect with the next **Deploy**, exactly as after `secret set --variable`. Without a stored token, with an agent that is not prepared, or with an agent of another project the section says why it is unavailable. Unlike the command line, deleting a secret in the studio also removes the variable mapped to it, so nothing points at a missing secret.
 
 **Callers by hand (F14.38).** The **Callers** tab of an agent shows every entry with its caller, its SPIFFE ID (cut, the whole ID in the tooltip), its user and its
@@ -608,7 +614,7 @@ project (a previous repository counts); for another owner the confirmation names
 
 **Access.** Below *Secrets* the **Access** section works with the agent's tokens, with the same OpenBao token and the same rules (an agent that is not prepared or belongs to another project is refused). The *server token* is shown masked with its version and time; **Copy** reads it from OpenBao only on that click and puts it on the clipboard (the studio shows, logs and stores nothing), **Rotate** asks first (callers with the old token break) and writes a new version; the agent uses it after its next restart or deploy (`ahornblatt-k8-ops agent token rotate`). **Users** lists the people who have a token of their own (the ConfigMap `ahornblatt-users`, names only): **Add user** makes a token, shows it **once** in a box with *Copy* (`Cache-Control: no-store`; the cluster keeps only its hash, the studio keeps nothing) and **Remove** (after a confirmation) takes the user away – `agent user add | list | remove` of the command line. A running agent of a release that watches its users file takes the change within seconds; an agent on an older image after its next restart or deploy.
 
-**Test call.** The *Test call* box of the Access section (and the **Test call** tab of an agent on the KUBERNETES tab) runs the deployed agent once: type an input, optionally a user (the run then acts as that user, like `user_id` in the request), press **Run**. The answer appears as markdown while it streams, below it the agent's events as compact lines (a click unfolds one), **Stop** ends the call. The studio opens a port-forward through the Kubernetes API to the agent's newest ready pod and calls `/run/stream` with the agent's server token, which it reads from OpenBao for this call only – the token never reaches the browser and is not kept or logged. It needs the same OpenBao token, an agent of your project that is deployed and ready (`no ready pod` otherwise) and the right to port-forward in the agent's namespace (`pods/portforward` for the kubeconfig's user). If the agent answers `401`, its running token is not the one in OpenBao (it uses a rotated token only after a restart or deploy).
+**Test call.** The *Test call* box of the Access section (and the **Test call** tab of an agent on the KUBERNETES tab) runs the deployed agent once: type an input, optionally a user (the run then acts as that user, like `user_id` in the request), press **Run**. The answer appears as markdown while it streams, below it the agent's events as compact lines (a click unfolds one), **Stop** ends the call. The studio opens a port-forward through the Kubernetes API to the agent's newest ready pod and calls `/run/stream` with the agent's server token, which it reads from OpenBao for this call only – the token never reaches the browser and is not kept or logged. It needs the same OpenBao token, an agent of your project that is deployed and ready (`no ready pod` otherwise) and the right to port-forward in the agent's namespace (`pods/portforward` for the kubeconfig's user). If the agent answers `401`, its running token is not the one in OpenBao (it uses a rotated token only after a restart or deploy). **Agents with tool approvals (`approval.tools`).** If the harness's spec lists tools that need an approval (chapter 17, *Tools that need an approval*), the test call talks to the agent over A2A instead of `/run/stream`: the answer streams as text, and when the run reaches such a tool it **pauses** and the box shows a card *The agent waits for your approval* with each pending call – the tool name and its arguments as plain text – an optional *reason* and **Approve** / **Reject**. The decision continues the run (a rejection tells the model why, if you gave a reason); the result then appears in the same box and may pause again at the next call. The same box is on the light agent card. A deploy gives such an agent a checkpoint directory, so the pause is kept in the agent: with a data volume (`data_size`, chapter 13) it also survives a pod restart, without one it is lost with the pod. Limits: this studio decides only a task it started in this test call (after a studio restart or in another browser the card is gone; an A2A client can still decide the task, chapter 17), the *user* field is refused (A2A has no user; use the server token's run or *Run as you*), and the agent's event lines are not shown for such an agent. **Run as you:** after *Settings > Entra sign-in…* a checkbox *Run as <your name>* sends your Entra access token instead of the server token, so the agent exchanges it for a Txn-Token and the run is on your behalf (needs an agent deployed with identity; the sign-in is per studio and kept in memory only; see chapter 14, *Signing in in ahornblatt studio*). **When the call fails**, the box shows the error as `code: message` (for `agent_refused` with the agent's status and the first 500 characters of its answer, which usually explains a 401, 403 or 503), and an answer that is not the studio's own (an HTML page of a proxy) as `HTTP <status> from the studio's proxy (<text>)`. The studio answers these failures with `424`, not `502`, so a proxy such as Cloudflare passes the message through, and the studio writes one log line per failed call (see *Error lines and the request id*).
 
 **Ollama.** A harness whose spec tree uses the Ollama provider needs `OLLAMA_HOST` in its pod, or the agent reaches `localhost:11434` inside the pod. Enter the address of your Ollama server (`http://ollama.ollama.svc:11434`, not localhost) once in *Settings > Deployment setup* (the Kubernetes step, field *ollama host*; it is `[harness] ollama_host` of the workspace's `ahornblatt.toml`, so `ahornblatt-k8-ops` uses it as well). The harness inspector then lists `OLLAMA_HOST` under *Environment* in muted type with the note *default from workspace* – Deploy and the `k8s/` objects set it. *Override* turns the row into an entry of the harness's own `env` (one undo step) with the default as its value to edit; removing that entry returns to the default. If the spec uses Ollama and there is no address at all, the inspector shows *the spec uses Ollama but OLLAMA_HOST is not set for the cluster: the agent would reach localhost inside its pod* with a link to the setup, and the build and deploy logs repeat it as a warning; Deploy is not blocked. The inspector reads the status when the harness is selected, so select it again after changing the spec's provider. *The studio itself uses it too (2026-12-04):* when its own process has no `OLLAMA_HOST` (and, in chat API mode, no `OLLAMA_BASE_URL`), *List models*, test runs, runs and the assistant reach Ollama at the workspace's address; an `OLLAMA_HOST` in the studio's environment wins.
 
@@ -673,6 +679,73 @@ the studio stopped shows as **! interrupted**: the Kaniko Job or the rollout may
 studio does not follow it any more – build or deploy again to get a result. The history belongs to the harness file's
 path (renaming the file starts a new one) and is deleted with the workspace.
 
+### Schedules
+
+A schedule makes a deployed agent run by itself at times of its own. The studio edits the
+[`schedules` of the harness file](14-acting-on-behalf-of-people.md#schedules-in-the-harness-file),
+which stays the only source of truth: nothing is a schedule that is not written there (or, made with
+`ahornblatt-k8-ops schedule add`, listed as made by hand). The Expert mode shows them on the canvas;
+the Light mode has them on the agent card and in the chat (below).
+
+- **On the workspace canvas** every schedule is a node of its own inside the frame of its harness,
+  with a line to the agent. It says when it runs and whether the cluster has it. It is not part of
+  the spec: a schedule starts a run and is no step of one. Drag it where you want it; right-click
+  for *Run now* and *Delete*.
+- **Create one** with *Add schedule* in the **Schedules** section of the harness inspector (click a
+  frame's title). A click on a schedule node, or on a row of that list, opens its form: name, when it
+  runs (presets such as *every day* at a time, or a cron expression of your own), time zone, input,
+  an optional grant ID and *Suspended*.
+- **Save & apply** writes the harness file and changes the cluster at once, without a build; **Delete**
+  does the same without the entry. A studio **Deploy** applies the schedules too, after the rollout
+  (a failure there is a warning line of the deploy). When applying fails, the entry stays in the file,
+  the schedule says *not applied* with the reason, and **Apply to the cluster** tries again.
+- **What the list shows:** *applied* or *not applied*, the last run and the last success as the
+  CronJob reports them, and the CronJobs of the agent that are no entry of the file (made by hand, or
+  no longer listed). The next run is not shown.
+- **Run now** starts one run of an applied schedule. It is off while the schedule is not applied or
+  the agent is paused.
+- **Without a grant a run acts for no person and costs model tokens unattended.** Whoever may edit the
+  harness may make the agent run this way. A grant is entered as its ID (`grt_…`, from
+  `ahornblatt identity grant create`); the studio does not create grants.
+- **Pausing an agent suspends its schedules**, so that no run meets a stopped agent; **Resume** sets
+  each one back to what the file says, also if it was changed in the cluster meanwhile.
+- **Without a cluster** (no kubeconfig, or not reachable) you can still create and edit schedules:
+  they are saved in the harness file, and the form says why they are not applied.
+
+**The definition in both modes.** The expert inspector has a group **Definition** for the agent's spec and the light card a **Definition** section: role, goal, working context, principles, autonomy rules and the result contract as a form, see [chapter 17](17-agent-definitions.md#entering-it-in-ahornblatt-studio). The assistant reads and sets it with `get_definition` and `set_definition` (light mode; every change is asked first).
+
+**Schedules in the Light mode.** The card of the selected agent has a **Schedules** section: each
+schedule in words (*every day at 06:00 (Europe/Berlin)*), what it asks, its state in the cluster and
+whom it runs for, with *Run now* and *Delete*, and **Add a schedule** (a preset such as every day,
+Monday to Friday, every week, every hour or every 15 minutes, the time and time zone, *What should it
+ask?*, a name and an optional grant ID). You can also ask the assistant (*every morning at 6, ask the
+agent for a report of the open tickets*); it lists, sets, runs and deletes schedules with the tools
+`list_schedules`, `set_schedule`, `run_schedule` and `delete_schedule`.
+
+- **Every change and every run is asked first**, on the card and in the chat, and the question says
+  what then runs by itself: *the agent is asked ... on its own, without a person watching*, and for
+  whom: **without a grant the run acts for nobody** (tools that need a person's rights are refused);
+  with a grant it acts *on behalf of the person who created the grant*. The chat's approval also shows
+  the estimated cost of a run, where the studio knows one. A schedule saved as *suspended* says that it
+  does not run until you turn it on.
+- A change takes effect **at once** for a deployed agent, without a build. For an agent that is not
+  deployed (or while the cluster is not reachable) the schedule is only saved in the agent's file and
+  starts with the deploy; the question says so.
+- **Run now** is offered only for a schedule the cluster has, on an agent that is not paused; the
+  assistant refuses before it asks otherwise. A name is unique in the cluster, so a name another agent
+  uses is refused before you are asked.
+- The input is kept in the agent's file, which is versioned: never write a password or key into it.
+  The assistant never invents or asks for a grant ID; it passes one only when you give it. The studio
+  does not create grants.
+- The changes show in the history like any change of the agent's file; the agent then reads
+  *Changes not published* although the schedule is already in the cluster (a schedule needs no build).
+
+**The image of the CronJobs.** Each run is a pod of the ahornblatt CLI image. It is the setting
+*schedule image* of the deployment setup (step Kubernetes; `[harness] schedule_image`). Without it, a
+released studio uses the published image of its own version (`ghcr.io/agentsw0rk/ahornblatt:<version>`);
+a development build has none and asks for the setting. The studio gives the CronJobs no pull secret,
+so the cluster's nodes have to be able to pull the image.
+
 ## The screen
 
 The studio is laid out like a code editor (ADR-0126 decision 16):
@@ -714,7 +787,9 @@ first* until you have):
   critic) or **GOAP** (a `goap` node with two actions) – then the name, a path in the workspace such
   as `agents/support`, `.json` optional; it refuses a name whose file already exists). Every template
   validates and can be run right away. The model is the studio's default – the assistant's
-  provider and model (*Settings → Assistant…*) – and `ollama/qwen3.5:9b` while none is set. *A2A agent*, and
+  provider and model (*Settings → Assistant…*) – and `ollama/qwen3.5:9b` while none is set. The last kind, **Worker**,
+  writes no spec but `harnesses/<name>.harness.json` (mode `worker`, a starter envelope; the name is a DNS label)
+  and opens it in the file editor with the worker panel ([chapter 18](18-worker-agents.md#in-the-studio)). *A2A agent*, and
   every other spec of the workspace as a local sub-agent.
 - **+ Tools** – *Tool*, *Tool file*, every built-in tool group (all its tools) and the **Tool packages** of the catalog: one entry per package with its newest version, a line of description and the badges (*signed* / *unsigned*, *blocked by policy* – such an entry is disabled, the reason is its tooltip). Over eight packages the group gets a search field. A click adds the package to the open spec exactly like *Add to spec* in the Tool packages view (the confirmation with the lockfile diff, one undo step); a package the spec already uses shows *in use (version x)* and offers *Update to &lt;newest&gt;* when there is a newer one. The catalog is read when the menu is first opened (the Tool packages view's list is reused). If it is empty or cannot be read, the group says so and links to the Tool packages view. *Other package (by reference)…* adds the empty template for a package outside the catalog.
 - **+ Resources** – *MCP server*, *Knowledge (RAG)*, *Long-term memory* and *Skills*.
@@ -937,6 +1012,7 @@ and edits it there.
   dimmed, and hides them again; the choice is remembered in the browser. Internal files still open
   from elsewhere (for example *Open README* of a build). Icons tell specs, tool code, skills and knowledge apart; files a spec refers to get the role of the reference (a knowledge source and the
   documents in it, a skill folder).
+- **Worker harnesses** (`mode: "worker"`) are listed in the Harness menu and open in the file editor, not on the canvas: they have no spec, so *Generate*, *Build & push* and *Release* refuse them (`worker_has_no_project`) and nothing is published for them. The light shell lists no workers and has no worker creation. See [chapter 18](18-worker-agents.md#in-the-studio). A caller's `agent_tools` entry with `worker_spec` is drawn on the Workspace canvas as a dashed edge to a worker node and listed in the *Files* tab as the task spec for that worker; renaming or deleting the task spec file or the worker harness reports the entries that used it ([chapter 18](18-worker-agents.md#in-the-studio)).
 - **New spec, new file, new folder** – the three buttons above the tree; the new entry goes into the
   selected folder (or beside the selected file). A name under *New spec* gets a simple agent (the *Simple*
   template of the dialog above). All three refuse a name that is already a
@@ -998,6 +1074,15 @@ The section **Local packages** at the top of the Tool packages view lists the pa
 not import ahornblatt::http_request* – show in amber under the errors and as `warning:` lines in the output. One tool that does not compile does not hide the others. The tests run natively in the studio's container with an own target folder (`.ahornblatt/tool-tests`); if they cannot run – switched off, no cargo there, or the test crate's dependencies are not available offline – the line says **tests skipped** and why, and the build and the validation stand alone. The answer appears when the build is done; it is not streamed while it runs. The list shows the result as *built*, *build failed* or *not built* (since the studio started).
 - **Publish…** asks for the version (prefilled from the manifest; another one is written into `ahornblatt-tools.json` so manifest, tag and catalog agree) and a confirmation. The package is mirrored into the project repository first, packed (the metadata of the manifest, the repository's address and commit as source and revision), **signed with the tool signing key of OpenBao** when there is one, pushed to `<registry>/tools/<name>:<version>` with the registry credentials of the deployment setup, and added to the catalog, whose index is signed again. Afterwards the package appears in the catalog list. Rules: **without a signing key the package is pushed unsigned only if the workspace's tool policy does not require signatures** – otherwise publishing is refused and points to the setup step *Tool signing key*; **a version that exists in the registry with other content is refused** (bump the version), the same content is not pushed twice; a read-only registry token is refused with that reason. The private key is read into memory for the signing and never shown.
 - **Make a package from these tools** (the button appears while a spec with `tool_files` or a `tools_dir` is open; [chapter 3](03-tools.md)) copies the tools of those files into a new package `tools/<spec name>-tools/`: a manifest entry per tool with its description and arguments, the code in `src/<tool>.rs`. **The original files are not changed.** After you built and published the package, the row offers **Switch <spec>**: a second confirmation with the lockfile diff replaces those `tool_files` (and the `tools_dir`) of the spec by a `tool_packages` entry, as one undo step; other tool files stay. You keep or delete the old files yourself.
+
+### Git catalogs and studio-wide keys
+
+Below the registry's catalogs the view has the section **Git catalogs**: repositories with one folder per package (`<package>/ahornblatt-tools.json`) and the tags `<package>-vX.Y.Z`. A new workspace starts with the public package repository `https://github.com/agentsw0rk/ahornblatt-tool-packages`; you can add other repositories, **Remove** one (also the default) and go **Back to the default**. The list shows each package at its newest tag with description, tools, the network each tool declares, whether it can be configured, and the signature of the tag (*tag signed*, *tag not signed* with a warning, or *not checked* while no git signer is trusted). A private repository on GitHub is read with the studio's GitHub token (Settings > GitHub…), which is offered to the GitHub host only.
+
+- **Add to spec** adds the package to the open spec: `git`, `path`, `tag`, `tools`, a grant for every tool that declares hosts (with one declared credential the header `Authorization: Bearer ${CREDENTIAL}`; set the variable in the Secrets of the harness) and an empty `config` filled from the package's schema. The same confirmation with the lockfile diff as for registry packages follows, and one undo step.
+- **Version X available:** a git entry whose catalog has a newer tag shows this hint in the view and in the inspector of the spec. **Update** changes only the `tag` (one undo step); `ahornblatt.lock` follows the next time the spec is resolved.
+- **Copy to workspace** copies each package at its newest tag read-only to `.ahornblatt-studio/tool-packages/<repository>/`, so the explorer, the search and the assistant can read the code. The studio never writes there; changes go to the package repository by pull request. The folder is added to the workspace's `.gitignore`.
+- **Trusted keys:** Settings > Trusted keys… keeps **studio-wide** public keys – SSH keys for the tags of git packages (the owner's key that signs the package repository) and cosign keys for registry packages. Every workspace's tool policy inherits them: a workspace may add keys, but an inherited key stays (the policy shows each key as *studio* or *workspace*). Only public keys are accepted; a private key is refused. Tags are signed where they are made (`git tag -s`).
 
 ## Drawing a flow
 
@@ -1105,6 +1190,157 @@ it gets `401`. Started with `--mcp-token <token>` (or `AHORNBLATT_STUDIO_MCP_TOK
 that token, so you do not have to add the server again after a restart.
 
 While an agent is connected, the status bar says **MCP: connected (claude-code)**.
+
+### The studio's own assistant over MCP
+
+The assistant of the studio is moving into an agent of its own that uses these same tools over `/mcp`
+(ADR-0147). The first step is in place: `/mcp` knows the **assistant's identity** and offers it,
+and only it, the tools that belong to the assistant's chat: proposing a tool package for publishing and,
+in light mode, `create_agent`, `ask_choice`, `request_secret`, `run_test`, `deploy` and `rollback`. A
+coding agent with the MCP token sees exactly the tools described below, nothing else.
+
+The assistant's calls carry the id of the chat turn they belong to in `params._meta`
+(`ahornblatt.io/turn`). The studio asks for approvals, shows the secure field of `request_secret` and
+puts the cards in **that turn's chat**; the call waits until you decide, and stopping the turn ends it with
+the refusal. A call without a turn, or for a turn that is unknown or has ended, is refused.
+
+How the assistant proves who it is:
+
+- **Without a cluster:** `--assistant-token <token>` (or `AHORNBLATT_STUDIO_ASSISTANT_TOKEN`) as the bearer
+  token of the local assistant process, accepted only from a connection on the same machine. Without it
+  the studio makes a random token per start and prints it once at the start (only when it listens on a
+  loopback address).
+- **In the cluster:** `--assistant-spiffe-id <id>` (or `AHORNBLATT_STUDIO_ASSISTANT_SPIFFE_ID`), the SPIFFE
+  ID of the assistant agent, as authenticated by the mTLS connection. Whoever holds this ID may
+  start the assistant's requests, so nobody else may run workloads in the agent's namespace. Even then
+  every change still waits for your card.
+
+### Running the assistant as an agent (local)
+
+The chat is answered by the **assistant agent** (ADR-0147): an ordinary ahornblatt agent that answers over A2A and calls the studio's tools over `/mcp`. On its first start with a root folder the studio makes the workspace **ahornblatt-assistant** with the agent's spec (`assistant.json`: the studio's instruction as its prompt, the studio's assistant model as its model with the other models of that provider as `model.allowed`, all the studio's tools as an MCP server with a 30 minute `timeout`) and a harness. The workspace is yours from then on: the studio never overwrites it (it keeps the template version it was made from), and the assistant's own tools may only read it – changes go through expert mode.
+
+```bash
+# 1. the studio; the token is shown once at the start, or name it yourself
+AHORNBLATT_STUDIO_ASSISTANT_TOKEN=local-secret \
+  ahornblatt-studio serve --assistant-url http://127.0.0.1:8080
+# 2. the agent, from the workspace the studio made (the model key as for any agent)
+cd ~/ahornblatt-studio/workspaces/ahornblatt-assistant
+AHORNBLATT_STUDIO_URL=http://127.0.0.1:8090/mcp \
+  AHORNBLATT_ASSISTANT_TOKEN=local-secret AHORNBLATT_SERVER_TOKEN=local-secret \
+  ahornblatt spec serve assistant.json --addr 127.0.0.1:8080
+```
+
+One token serves both directions: the agent sends it to `/mcp` (header of the MCP entry) and the studio sends it to the agent's A2A port. The studio must be running first (the agent lists its tools at start); the studio's address is not written into the spec: `mcp_servers.studio.url` is `${AHORNBLATT_STUDIO_URL}`, the studio's `/mcp` address (the studio prints it at its start; in the cluster the deploy sets it), and the agent lists the studio's tools afresh on every turn, so a new studio tool needs no new agent. The model (`model`) is the studio's assistant default when the workspace was made; edit it in the workspace. The URL can also be set in *Settings → Assistant… → Agent URL*; `--assistant-url` / `AHORNBLATT_STUDIO_ASSISTANT_URL` wins and shows read-only there. Without a URL the chat says that no assistant agent is configured, shows this command and points to expert mode, which works without it. The studio keeps the model keys and the provider and model choice: preview runs need them, and the choice you make in the chat is sent to the agent.
+
+Each message goes to the agent with its history and the turn's context (palette, schema, workspace, the open spec) in the text and, as `ahornblatt.io/…` metadata, the turn id, workspace, mode, spec, harness and the model you chose. The agent's text streams into the chat; approvals, the secure field and cards come over the MCP path of the turn, and the turn stays running while the agent works. If the agent cannot be reached the chat says *the assistant at <url> is not reachable* and points to expert mode.
+
+The model you choose in the chat travels as `ahornblatt.io/model`; the agent runs it when it is the spec's model or one of `model.allowed` (chapter 2), otherwise the turn fails naming the allowed models. A workspace made before this change keeps its old spec (fixed model and tool list, the studio address in the file). When the studio's template is newer than the one the workspace was made from, the chat shows **New template available** with a diff of `assistant.json` and the harness and a button *Use the new template*, which asks first; the workspace stays yours until you confirm. The agent's tool calls show as activity lines in the chat.
+
+### The assistant in the cluster: how the studio and the agent trust each other
+
+In the cluster there is no shared token; the studio and the assistant agent authenticate each other with their SPIFFE identities (mutual TLS), in both directions. This needs the studio's workload identity (`SPIFFE_ENDPOINT_SOCKET`, see chapter 14) and two settings that say who the assistant is and where it is:
+
+- `--assistant-spiffe-id <id>` (`AHORNBLATT_STUDIO_ASSISTANT_SPIFFE_ID`): the assistant agent's SPIFFE ID, `spiffe://<trust domain>/ns/<namespace>/sa/<service account>`.
+- `--assistant-url <url>` (`AHORNBLATT_STUDIO_ASSISTANT_URL`): the agent's A2A address on its **mTLS port**, `https://<service>.<namespace>.svc:8443`.
+
+**Agent to studio.** With a workload identity and an assistant ID the studio serves `/mcp` – and nothing else – a second time on the **mTLS port** `--mtls-addr` (`AHORNBLATT_STUDIO_MTLS_ADDR`, default `0.0.0.0:8443`). The certificate of the connection is the caller: the assistant's ID is the assistant (its tools, the approvals in the chat of its turn), every other certificate is refused with `403` – even one that sends the MCP token. A plain http connection to that port does not get through. The UI, the API and the coding agents' port are unchanged. The agent's MCP entry carries the studio's side of it: the address `AHORNBLATT_STUDIO_URL` is `https://<studio service>.<namespace>.svc:8443/mcp`, and the entry has `auth.spiffe` with the studio's SPIFFE ID, so the agent talks to nothing else.
+
+**Studio to agent.** When the assistant URL is `https://` and the studio has a workload identity, the studio calls the agent with its certificate and checks that the agent's ID is the configured assistant ID; no token is sent. With `http://` (locally) nothing changes: the token as before.
+
+**One template, two variants.** `auth.spiffe` and an `Authorization` header exclude each other in a spec, so the MCP entry has one or the other, chosen when the studio makes the workspace **ahornblatt-assistant**: a studio with a workload identity writes `"auth": { "spiffe": { "id": "<the studio's own SPIFFE ID>" } }`, any other studio writes the token header of the local variant. The address stays the variable `${AHORNBLATT_STUDIO_URL}` in both. A workspace that exists is never rewritten: if you move the studio to another namespace, change the `id` in `assistant.json` by hand.
+
+**The agent accepts only the studio.** The agent's mTLS port admits the callers of its `ahornblatt-callers` ConfigMap (`callers.json`, mounted for `AHORNBLATT_SPIFFE_USERS`) and nobody else; for the assistant it must hold exactly the studio:
+
+```json
+{ "spiffe://<trust domain>/ns/<studio namespace>/sa/ahornblatt-studio": "studio" }
+```
+
+Its NetworkPolicy `ahornblatt-mtls-callers` admits the studio's namespace on the mTLS port. Why it matters: the turn id travels in the message metadata, and any caller of the agent could invent one. `ahornblatt-k8-ops agent allow <agent> --from <agent>` takes an agent as the caller, not the studio, so until the deploy of the assistant does this itself (a later part of ADR-0147) write the entry and the policy by hand. Keep the agent's plain port closed: its `AHORNBLATT_SERVER_TOKEN` must stay a secret nobody uses.
+
+### Deploying your own assistant
+
+You do not need this to chat. To change the assistant itself (prompt, model, tools), work in the workspace
+`ahornblatt-assistant` in expert mode: it needs your own private project repository and the deployment setup, like
+any workspace you build. Then *Build & push* and *Deploy* the harness `assistant.harness.json`.
+
+Deploy does **not** make a new agent there. The studio asks first and names both images; after you confirm it changes
+only the container image of the running Deployment `ahornblatt-assistant` in its own namespace and marks it
+(`ahornblatt.io/assistant-image-source: workspace`). Callers, network policies, secrets, environment and service
+account stay as they are. Know before you confirm:
+
+- The assistant's pod holds your model keys: the new image gets them.
+- Egress rules and model keys are not adapted to your spec. A spec with another provider needs its key
+  (`studio secret set`) and its egress set up separately; the confirmation warns when the key is missing.
+- The built spec must call the studio with the workload identity: `mcp_servers.studio` with url
+  `${AHORNBLATT_STUDIO_URL}` and `auth.spiffe` naming this studio (the template of a studio in the cluster has it).
+  A workspace made without an identity has a token header instead: change it, then build again.
+- The cluster must be able to pull the image. The assistant's pod has the pull secret of `studio deploy
+  --pull-secret`; an image it cannot pull shows in the deploy log, and the previous assistant keeps serving.
+- Only you, with this Deploy in the web UI, can do it: not the assistant, not another client (MCP, A2A), not light
+  mode, not *go back* in the history. A studio outside the cluster cannot.
+
+Back to the release image: `ahornblatt-k8-ops studio deploy … --replace-assistant` (the private repository's
+`scripts/studio-update.sh --replace-assistant` does the same).
+
+### Other A2A clients (a desktop app)
+
+Another A2A client, such as a desktop app, can use the studio's assistant (ADR-0147). It talks to the **studio**, not to the assistant agent: the studio is the A2A server, the agent behind it is unchanged. The endpoint exists only when the studio has a token for such clients:
+
+```bash
+AHORNBLATT_STUDIO_A2A_TOKEN=<a long random token> ahornblatt-studio serve --assistant-url http://127.0.0.1:8080
+```
+
+(`--a2a-token` does the same.) In the cluster, store it in the studio's Secret and restart the studio, which reads it at its start; `studio deploy` hands it to the studio pod only, never to the assistant:
+
+```bash
+printf '%s' "$A2A_TOKEN" | ahornblatt-k8-ops studio secret set a2a-token
+kubectl -n ahornblatt-studio rollout restart deploy/ahornblatt-studio
+```
+
+A studio deployed before this existed needs one more `studio deploy`. It is the client's own token: the studio refuses to start when it equals the MCP token or the assistant token. The client sends it as `Authorization: Bearer <token>` with `A2A-Version: 1.0` to `POST /a2a`; the agent card is `GET /.well-known/agent-card.json`. Without a token both addresses answer *not found*.
+
+**A message** names the workspace in its metadata; a *task* is one turn of a conversation:
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": { "message": {
+    "messageId": "m1", "role": "ROLE_USER",
+    "parts": [ { "text": "Build me an agent that reviews pull requests" } ],
+    "metadata": { "ahornblatt.io/workspace": "my-workspace" } } } }
+```
+
+| Metadata | Meaning |
+|---|---|
+| `ahornblatt.io/workspace` | required: the id of the workspace |
+| `ahornblatt.io/mode` | `expert` (default) or `light` |
+| `ahornblatt.io/spec` or `ahornblatt.io/open-file` | the spec or other file the assistant works on |
+| `ahornblatt.io/harness` | the agent (harness file) the message is about |
+| `ahornblatt.io/model` | `provider:model` for this turn |
+
+The values are checked like those of the web chat. A message without `contextId` starts a new conversation; the answer's `contextId` continues it. The conversations are those of the web chat, which shows them with every message. `SendMessage` answers when the turn is over with the task (`TASK_STATE_COMPLETED`, the answer as artifact `answer`; `TASK_STATE_FAILED` with the reason in `status.message`). `GetTask` (`{ "id": "<task id>" }`) reads a task again; the studio keeps the last 1000 in memory, until it restarts.
+
+`SendStreamingMessage` takes the same message and answers with server-sent events: the task in `TASK_STATE_WORKING`, then `artifactUpdate`s – the text of the answer as artifact `answer` (append it; an update with `append: false` replaces it) and the cards of the web chat as data parts in artifact `cards` – and at the end a `statusUpdate`. A card is `{ "data": { "ahornblatt.io/card": { "kind": "edit" | "file" | "saved" | "notice" | "agent_card" | "test_result" | "progress" | "choice" | "validation", … } } }`; the finished task holds them as well. A `choice` card (a question with answers) does not wait: the turn ends and the answer is the next message in the same context.
+
+**Approvals.** When a tool waits for your approval, the task is `TASK_STATE_INPUT_REQUIRED` and the stream (or the `SendMessage` answer) ends there. `status.message` has a text part with the question and one data part per pending approval:
+
+```json
+{ "data": { "ahornblatt.io/approval": {
+    "id": "…", "tool": "write_file", "kind": "file", "title": "Replace a file",
+    "effects": ["The existing file is replaced with the new text.", "…"],
+    "before": "old text", "after": "new text", "path": "notes.txt" } } }
+```
+
+(`effect_line`, `cost`, `label`, `replaces` and `not_shown` appear where they apply.) The client decides with `SendMessage` or `SendStreamingMessage`, carrying the task's `taskId` and exactly one data part; the answer continues the same task until it waits again or ends:
+
+```json
+{ "message": { "messageId": "m2", "role": "ROLE_USER", "taskId": "<task id>",
+    "parts": [ { "data": { "ahornblatt.io/decision": { "id": "<approval id>", "approved": true } } } ] } }
+```
+
+Text is never taken as consent. An unknown task or approval, and an approval that is decided already (in the web chat, for example: the task goes on, read it with `GetTask`), are errors.
+
+**Secrets.** No secret value travels over A2A. When the assistant needs one (`request_secret`) on a turn of a client, the tool tells it that this client cannot enter secrets and that you store the value in the studio's web UI.
+
+The token protects `/a2a` only. The studio has no sign-in of its own: whoever reaches its port can use its API as well. Keep it on your machine, or behind the same sign-in that protects the web UI.
 
 ### What the agent can do
 
@@ -1319,6 +1555,9 @@ Light mode (ADR-0140, F14.47) is a second way to use the same studio for people 
 - **The screen.** Three columns: *My agents* on the left, the chat with the assistant in the middle, the history on the right (under 1024 px wide the history is a drawer; the header's *History* button opens it). The gear in the header opens the deployment setup. Under 800 px wide the agent list becomes a select above the chat.
 - **The look (redesign, 2026-12).** Light mode has its own dark look: a cyan-to-indigo accent for everything you can act on, cards with a rounded border, and a status that always shows an icon, a word and a colour. The selected agent has a softly glowing border; with "reduce motion" set in your system, the glow, the shimmer and the spinning ring stand still. Expert mode looks as before. Expert mode uses the same look (header, menus, canvas, panels, dialogs), so switching the mode never changes the colours or fonts.
 - **Quick actions on the selected agent.** Its card has **Test**, **Publish** and **Pause** or **Resume**. Test and Publish send that request to the assistant as a message, so the usual question (the approval card) comes first; Pause and Resume ask before they act. The other cards have a small pause or resume icon.
+- **Status bar (2026-12-08).** The bottom bar of Expert mode is also at the bottom of the light shell: the tool policy and lockfile of the workspace, *Setup incomplete*, whether the model of the assistant is reachable (*anthropic reachable*), *MCP: connected*, and three chips for both shells: *signed in: <name>* or *Entra: signed out* (only when Entra is set up; a click opens the sign-in), *cluster reachable* or *cluster not reachable* (light shell, a click opens the deployment setup) and *OpenBao token: stored* or *missing* (only when the workspace has agents; a click opens the setup at that step). The validation chip and the run chips stay Expert-only.
+- **Entra sign-in in the header (2026-12-08).** The person icon in the light header opens the same *Entra sign-in* dialog as Expert mode (*Settings > Entra sign-in*) and shows the name once you are signed in.
+- **Test in the cluster (2026-12-08).** The card of a selected agent that is deployed has **Test in cluster**: the same *Test call* as in Expert mode (input, answer, events, errors with their code), with the checkbox **Run as <your name>** when you are signed in. The chat can do the same: ask the assistant to try the deployed agent; `test_deployed` asks first (it acts on your behalf), calls the agent in the cluster and reports the answer or the error code. `run_test` stays the test inside the studio.
 - **Find an agent or action (Ctrl+K or ⌘K).** The search field in the header, or the shortcut, opens a list: *Publish <agent>*, *Test the selected agent*, your agents, *History* and *New agent*. Type to filter, use the arrow keys and Enter to run, Esc to close. Actions go to the assistant as messages and still ask before they change anything.
 - **History by day.** The history is grouped by day (Today, Yesterday, the weekday), each entry has an icon for what happened; *Show what changed* shows removed lines in red and added lines in green, and *Roll back to here* lists the changes it takes back before you confirm. Under 1024 px the history is a panel the **History** button in the header opens; the rest of the page is dimmed behind it.
 - **My agents.** Each harness of the workspace is an agent (its root spec is what the agent does; a spec without a harness is only visible in Expert mode). A card shows the name, what it is for (the `description` of its harness file, which the assistant fills in when it creates the agent; older agents show the first sentence of their instructions unless that only says "You are …", and then no line at all), a traffic light and a note: *Running*, *Changes not published*, *Not published*, *Paused* or *Needs attention*. The status comes from the harness file, the last deploy and the cluster; when the cluster does not answer, the list says so and shows what the files and the history know. The list refreshes by itself every 15 seconds.
@@ -1334,7 +1573,8 @@ Light mode (ADR-0140, F14.47) is a second way to use the same studio for people 
 - **Deploy from the chat.** Ask the assistant to put the agent to work: it asks first (*Put "…" to work*, what happens, *Runs when called* and the cost per run) and, after *Yes*, publishes, builds and starts the agent. A **progress card** shows the three steps (getting your changes ready, building, putting the agent to work) and ends with *Done* or the reason. Until an admin finished the deployment setup nothing is asked and you are told that your admin needs to finish the setup. Going back works the same way: *go back to the previous version* asks first and deploys the earlier version again.
 - **Templates.** A workspace without agents, and *New agent*, start with a gallery: *Ticket summary*, *FAQ bot from help pages*, *Meeting notes to tasks* and *Weekly report*. A click sends the template to the assistant, which asks its few questions with buttons, builds the agent and then asks for the keys it needs. You can also just describe what you need.
 - **Keys.** When an agent needs a key (a token, a password) the assistant shows a **secure field** in the chat. The value you type there is stored as a run variable of the workspace; it never appears in the chat, the history or the model's context, and the assistant only hears "stored". A message you type that looks like a key is not sent. When you put the agent to work, the approval says that the keys it uses are copied to the cluster for this agent.
-- **Pause and resume.** The agent card has *Pause* (the agent stops, nothing is deleted) and, for a paused agent, *Resume*; both ask first. The assistant can do the same when you ask.
+- **Schedules.** The agent card lists the agent's [schedules](#schedules), adds, runs and deletes them, asked first; so does the assistant.
+- **Pause and resume.** The agent card has *Pause* (the agent stops, its [schedules](#schedules) are suspended, nothing is deleted) and, for a paused agent, *Resume*; both ask first. The assistant can do the same when you ask.
 - **Suggestions.** Below the cards the studio lists what you could do next: *Key missing - set it up* (opens the secure field), changes that are not live yet, or an agent that never ran. A click on the last two asks the assistant.
 - **Errors.** A failure is shown in plain words (no codes or paths) on an **error card** with **Fix it**, which asks the assistant to repair it.
 
@@ -1346,29 +1586,41 @@ sign-in, so put a login in front of it (for example a Cloudflare tunnel with its
 studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 
 1. **Build the image** in the repository that holds the studio (it is not in the open source tree),
-   with Docker on your machine, and push it to your registry:
+   with Docker (buildx) or Podman on your machine, and push it to your registry:
 
    ```bash
    docker login registry.example.com
-   scripts/build-studio-image.sh local --image registry.example.com/ahornblatt-studio:0.3.4
+   scripts/build-studio-image.sh local --image registry.example.com/ahornblatt-studio:0.3.5
    ```
 
-   The platform defaults to the architecture of the cluster's nodes (`--platform` overrides it),
-   `--dry-run` prints the command. The build uses the committed HEAD; an in-cluster build is not
+   The scripts take Docker when it has buildx, else Podman; `CONTAINER_ENGINE=docker|podman` (also in
+   `scripts/release.env`) decides it. With Podman, log in with `podman login`. The platform defaults to the architecture of the cluster's nodes (`--platform` overrides it),
+   `--dry-run` prints the commands. The build uses the committed HEAD; an in-cluster build is not
    offered because the cluster cannot fetch a private repository. The image holds the backend, the
    frontend, the examples and the Rust toolchain with `wasm32-unknown-unknown` for code nodes and
    self-made tools; it runs as a non-root user with a read-only root file system.
 
+   The assistant is a second image of the same version (it holds the assistant's spec, which the
+   studio exports from its own template, so the two cannot drift):
+
+   ```bash
+   scripts/build-studio-image.sh local --assistant --image registry.example.com/ahornblatt-assistant:0.3.4
+   ```
+
+   `--studio-namespace <ns>` (default `ahornblatt-studio`) names the namespace of the studio, which the
+   assistant trusts as the one caller of its tools; `--model provider/id` sets its default model.
+   `scripts/release.sh` builds both images in step 9, `scripts/studio-update.sh` builds both between releases. The update script takes the assistant's model from `--assistant-model <provider/id>` or `ASSISTANT_MODEL` in `scripts/release.env` (default `anthropic/claude-sonnet-5-5`), builds the image with it and passes its provider as `--assistant-provider` (key check and egress policy); `--otel` or `STUDIO_OTEL=1` adds `--otel`.
+
 2. **Install it:**
 
    ```bash
-   ahornblatt-k8-ops studio deploy --image registry.example.com/ahornblatt-studio:0.3.4 \
+   ahornblatt-k8-ops studio deploy --image registry.example.com/ahornblatt-studio:0.3.5 \
      --storage-class local-path --storage-size 10Gi [--pull-secret regcred]
    ```
 
    This makes the namespace `ahornblatt-studio`, the service account with its rights, a volume for the
    workspaces and the configuration, the Secret, the Deployment, a Service and a NetworkPolicy, and
-   waits until `/health` answers. `--render` prints the YAML first and changes nothing. Running it
+   waits until `/health` answers. The assistant is deployed with it (step 3a). `--render` prints the YAML first and changes nothing. Running it
    again with a new image updates the studio; the volume and the Secret are kept. The volume is
    ReadWriteOnce, so a rollout stops the old pod before the new one starts (a short gap).
 
@@ -1387,13 +1639,57 @@ studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 
    The other names are `registry-server`, `registry-username`, `registry-token` (the registry that
    builds push to) and `openbao-token`. A change reaches the studio within about a minute, without a
-   restart. The settings that would store one of these (GitHub token, registry, OpenBao token, a
+   restart. (`a2a-token`, for [other A2A clients](#other-a2a-clients-a-desktop-app), is read at the
+   start of the studio instead.) The settings that would store one of these (GitHub token, registry, OpenBao token, a
    kubeconfig) answer `409 cluster_secret` and name the Secret; the studio uses its own service
    account for the cluster, so no kubeconfig is needed, and the volume never holds a token.
 
    **The setup dialog in the cluster.** The fields that would store a token (GitHub token, registry server, user and token, OpenBao token) and the kubeconfig are read-only there. Each shows the note *In the cluster this comes from the Secret ahornblatt-studio-secrets*, per key whether it is *set* or *not set* (never the value) and a command to copy, for example `printf '%s' "$TOKEN" | ahornblatt-k8-ops studio secret set registry-token` (for a value that is no token, such as `registry-server`, the command has a placeholder in quotes). The steps GitHub, Registry and OpenBao token turn complete when their keys are set (`github-token`; `registry-server`, `registry-username`, `registry-token`; `openbao-token`); the Kubernetes step says that the studio uses its service account. The status comes from `GET /api/v1/kubernetes` (`cluster_mode`: the Secret's name and the key names with `set`). Outside the cluster nothing changes.
 
-4. **The tunnel is yours.** The NetworkPolicy lets only the tunnel reach the studio. By default that
+3a. **The assistant (default, `--no-assistant` skips it).** `studio deploy` also deploys the assistant
+   agent (ADR-0147) **in the studio's namespace**, from the image
+   of the same version: by default the studio image's name with `ahornblatt-assistant` in place of
+   `ahornblatt-studio` (same registry, same tag); `--assistant-image <ref>` names another one, and
+   an image that is not called `…/ahornblatt-studio:…` needs it. The two talk over mTLS only, both ways, on
+   port 8443: the studio serves `/mcp` there for the assistant's SPIFFE ID alone, and the assistant's
+   callers list holds exactly the studio's SPIFFE ID (written by every deploy; nobody can add another).
+   The assistant's plain port is closed by a NetworkPolicy and needs a token that is generated, never
+   shown and kept in the Secret `ahornblatt-assistant-secrets`. So only the studio calls the assistant,
+   and the exclusive tools (publish proposals, secret requests) are offered to nobody else.
+
+   The assistant needs the key of its model. They are part of the same Secret and are set like the
+   studio's tokens (from stdin, never an argument); the assistant reads them at its start, so restart it:
+
+   ```bash
+   printf '%s' "$ANTHROPIC_API_KEY" | ahornblatt-k8-ops studio secret set ANTHROPIC_API_KEY
+   kubectl -n ahornblatt-studio rollout restart deploy/ahornblatt-assistant
+   ```
+
+   (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY` and `GROQ_API_KEY` work the
+   same way; the studio itself needs no model key.) The image knows the studio's namespace: with
+   `--namespace` other than `ahornblatt-studio` build it with `--studio-namespace`, the deploy warns about it.
+   The deploy waits for the assistant too; `studio undeploy` removes it and keeps its Secret unless
+   `--purge-data`.
+
+   **Updating it.** A new release brings a new assistant image next to the new studio image; deploy both.
+   Changes of your own (prompt, model, tools) are made in the workspace `ahornblatt-assistant` that the
+   studio creates at its first start (it is yours; the studio never overwrites it) and go through the
+   normal pipeline: build, publish and deploy it (see *Deploying your own assistant* below). `--no-assistant`
+   on a later deploy leaves the assistant running but takes the studio's variables away, so the studio no
+   longer knows it.
+
+   An image of your own stays: when the running assistant has one (the Deployment carries the annotation
+   `ahornblatt.io/assistant-image-source: workspace`), `studio deploy` keeps it and says so, also when the
+   release brings a newer assistant image. **Rollback to the release image:** the same command with
+   `--replace-assistant` gives the assistant the `--assistant-image` again and removes the mark.
+
+4. **Run as a person (optional).** `studio deploy` always gives the studio its own SPIFFE ID (a ClusterSPIFFEID and the
+   CSI volume, so specs with `auth` load in the pod). With `--identity` it also points the studio at the identity
+   service (`AHORNBLATT_IDENTITY_URL`) and admits it through a NetworkPolicy `identity-from-<namespace>`; then
+   `ahornblatt-k8-ops identity allow --studio` lets it exchange a person's token. See chapter 14, *Signing in in
+   ahornblatt studio*.
+
+5. **The tunnel is yours.** The NetworkPolicy lets only the tunnel reach the studio. By default that
    is every pod of the namespace `cloudflared`. If your tunnel runs elsewhere, name it:
 
    ```sh
@@ -1417,13 +1713,30 @@ studio's code is private; `ahornblatt-k8-ops` only knows an image name.
 
 The studio's rights are a `ClusterRole` for the objects of agents (namespaces, service accounts,
 config maps, services, volume claims, Secrets, Deployments, Ingresses, NetworkPolicies and
-`ClusterSPIFFEID`s), the build Jobs and the pods' logs and port-forward (for the test call), the
+`ClusterSPIFFEID`s), the CronJobs of schedules (`batch/cronjobs`: get, list, create, patch, delete;
+a studio installed before this needs `studio deploy` once more), the build Jobs and the pods' logs and port-forward (for the test call), the
 service proxy (OpenBao) and some reads (nodes, CSI drivers, CRDs) – `ahornblatt-k8-ops studio deploy
 --render` shows them. Everything that `ahornblatt-k8-ops doctor` checks (the `rights on …` lines) is granted: both use one table of rights (`ahornblatt_agent_deploy::rights`), so the studio's own cluster check passes in the cluster. Tool builds run inside the pod, limited by its resources (`--memory-limit`);
 their cache is on the volume.
 
 To remove it: `ahornblatt-k8-ops studio undeploy` keeps the volume and the Secret; `--purge-data`
 deletes them too.
+
+## Error lines and the request id
+
+Every API request gets an id (`r-` and 8 hex characters). It is the `x-request-id` header of the answer, `error.request_id` in the body of an error, and it is shown in the UI after the message, for example `agent_refused: the agent answered 401 (request r-7f3a9c)`. For every answer of status 400 or more the studio writes **one JSON line to stderr** (`kubectl logs` shows it):
+
+```json
+{"ts":"2026-12-08T14:25:04.123Z","level":"error","component":"studio","event":"api_error","method":"POST","route":"/api/v1/workspaces/{id}/harnesses/{path}/test-call","status":424,"code":"agent_refused","workspace":"notes","cf_ray":"8f1c…-FRA","request_id":"r-7f3a9c","msg":"the agent answered 401 Unauthorized: …"}
+```
+
+`route` is the template, not the path. `level` is `error` for 5xx and 424, `warn` for 401, 403 and 409, `info` otherwise. `cf_ray` is Cloudflare's Ray ID (shown on its error pages) when the request came through it. Tokens, `Authorization`/`Cookie` headers and JWT-shaped text are masked before a line is written; names and UPNs are never in it. Failures of upstream systems (cluster, agent, registry, GitHub) are answered as **424**, not 502, 503 or 504, because Cloudflare replaces the body of some 5xx answers with its own page; `500` stays for bugs of the studio.
+
+**Spans of the API requests (optional).** When the studio starts with the standard variable `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`; `OTEL_SERVICE_NAME=ahornblatt-studio` names the service), it exports one span per API request via OTLP/HTTP, for example to the LGTM stack (`http://lgtm.lgtm.svc:4318`): name `<method> <route template>`, attributes `http.request.method`, `http.route`, `http.response.status_code` and `ahornblatt.request_id` (the id above), status error for 5xx and 424. Never the path, a body or a header. Without the variable nothing is exported. Runs started in the studio do not export spans yet.
+
+**Logs of an assistant turn.** When a chat turn ends the studio writes one more JSON line, `event: assistant_turn` (level `info`, `error` when the turn failed), with `path` (`agent` or `built-in`), `workspace`, `mode`, `duration_ms`, `tool_calls`, `approvals`, `outcome` (`answered`, `failed`, `stopped`), `error_code` for a failed turn and the `request_id` of the message request. It holds no message text and no tokens. In the LGTM stack the LogQL is `{k8s_namespace_name="ahornblatt-studio"} | json | event="assistant_turn"`.
+
+**Traces, the model key and the egress of the assistant.** `studio deploy --otel [--otel-endpoint URL]` sends the spans of the studio and of the assistant agent to one collector and makes the assistant write its events to its pod log; the studio does not pass a trace context to the assistant yet, so the two are separate traces. `--assistant-provider <name>` (the provider of the assistant image's model, for example `anthropic`) makes the deploy warn when the Secret `ahornblatt-assistant-secrets` has no key for it, naming the command `printf '%s' "$KEY" | ahornblatt-k8-ops studio secret set ANTHROPIC_API_KEY` and the restart of the pod, and writes a NetworkPolicy `ahornblatt-egress` for the assistant: DNS, the studio on port 8443 and the provider's address (by port, as for `agent deploy --egress`). `studio undeploy` removes it.
 
 ## Limits
 

@@ -48,6 +48,7 @@ fn parses_long_term_memory_with_defaults_and_offers_both_tools() {
             fallbacks: Vec::new(),
             temperature: None,
             think: None,
+            allowed: None,
         }
     );
     assert_eq!(memory.remember_tool, "remember");

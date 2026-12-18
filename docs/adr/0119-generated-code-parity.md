@@ -91,3 +91,16 @@ deltas on `/run/stream`. The server already hands every served agent the same `R
   request without the ID did not know the name. `/run/stream` of a service from `streaming_echo.json`
   (model changed to `qwen3.5:9b`) sent `event: text` deltas ("Hello", ",", " how", …); a spec with
   plain `llm_request` nodes sends none, as with `spec serve`.
+
+## Addendum 2026-12-11: tools of `"*"` MCP servers (ADR-0147 Q27)
+
+A generated service offered the model no tool of an MCP server with `"tools": "*"` (or without
+`tools`); the assistant image is such a service. Three places dropped them: the generated `tools()`
+takes only `EXTERNAL_TOOLS` (an `"*"` server has no names there), `GeneratedAgent` discarded
+`RunExtras.tools`, and the generated service has no `run_tools` that would look them up. A
+generated app without `--service` did not even compile `mcp` in. Now `RunHandles.tools` carries the
+tools of a run like `RunExtras.tools`, `run_provisioned` fills it with
+`ProvisionedAgent::run_handles` (listed anew per run), and `GeneratedAgent` maps every field of
+`RunExtras` by name. The loader gives local sub-agents without a user these tools too. Guard: the
+slow equivalence test `generated_agents_offer_all_tools_of_a_server_listed_for_every_run` compares
+what the model receives, for the app and the service.

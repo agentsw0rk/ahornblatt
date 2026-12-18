@@ -245,6 +245,11 @@ pub struct ServiceConfig {
     /// `AHORNBLATT_CONVERSATIONS_DB`: URL of the database of the conversation histories
     /// (`sqlite://…`, `postgres://…`); a secret, never printed. Excludes the directory.
     pub conversations_db: Option<String>,
+    /// `AHORNBLATT_RUNS_DIR`: directory of the checkpoints of A2A tasks, relative to `data_dir`;
+    /// with it a task of an agent with `approval.tools` or a result contract can wait in
+    /// `INPUT_REQUIRED` and survive a restart (ADR-0149); without it such a task is not
+    /// checkpointed and tools that need an approval are rejected.
+    pub runs_dir: Option<PathBuf>,
     /// `AHORNBLATT_OTEL` (`1`/`true` on, `0`/`false` off): export the spans of the service
     /// (ADR-0123).
     pub otel: bool,
@@ -311,6 +316,7 @@ impl ServiceConfig {
             public_url: non_empty(get, "AHORNBLATT_PUBLIC_URL"),
             conversations_dir,
             conversations_db,
+            runs_dir: non_empty(get, "AHORNBLATT_RUNS_DIR").map(PathBuf::from),
             otel: switch("AHORNBLATT_OTEL")?,
             otel_content: switch("AHORNBLATT_OTEL_CONTENT")?,
             events: switch("AHORNBLATT_EVENTS")?,

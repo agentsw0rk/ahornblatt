@@ -6,7 +6,9 @@ use futures_util::future::{BoxFuture, join_all};
 
 use ahornblatt_llm::StructuredOutput;
 
-use crate::structured::Structured;
+use crate::events::{AgentEvent, ResultSource};
+use crate::result_contract::{CRITERIA_KEY, RESULT_STATUS_KEY, TOOL_LEDGER_KEY, check_result};
+use crate::structured::{AnswerError, Structured};
 use crate::{AgentContext, HistoryCompression};
 
 /// `llm_request`: sends `input` as a user message and returns the LLM's answer.
@@ -38,7 +40,10 @@ pub fn execute_tool(
     ctx: &mut AgentContext,
     call: ToolCall,
 ) -> BoxFuture<'_, Result<ToolResult, NodeError>> {
-    Box::pin(async move { Ok(ctx.execute_tool(&call).await) })
+    Box::pin(async move {
+        crate::approval::require_approvals(ctx, std::slice::from_ref(&call)).await?;
+        Ok(ctx.execute_tool(&call).await)
+    })
 }
 
 /// `get_field`: returns the field `field` of a structured value as text; other values as JSON
@@ -460,6 +465,7 @@ pub fn execute_multiple_tools(
     calls: Vec<ToolCall>,
 ) -> BoxFuture<'_, Result<Vec<ToolResult>, NodeError>> {
     Box::pin(async move {
+        crate::approval::require_approvals(ctx, &calls).await?;
         let ctx = &*ctx;
         Ok(join_all(calls.iter().map(|call| ctx.execute_tool(call))).await)
     })
@@ -473,6 +479,7 @@ pub fn execute_tools_in_order(
     calls: Vec<ToolCall>,
 ) -> BoxFuture<'_, Result<Vec<ToolResult>, NodeError>> {
     Box::pin(async move {
+        crate::approval::require_approvals(ctx, &calls).await?;
         let ctx = &*ctx;
         let mut results = Vec::with_capacity(calls.len());
         for call in &calls {
@@ -556,4 +563,92 @@ pub fn compress_history_keep_last<T: NodeData, const KEEP: usize>(
             .await?;
         Ok(value)
     })
+}
+
+/// Instruction of `report_result`. Built-in model text.
+pub const REPORT_RESULT_PROMPT: &str = "Report the result of your work now. Answer with nothing but a JSON value of the result type. \
+    Use the status \"completed\" only if every acceptance criterion is met: list the numbers of the met criteria in criteria_met \
+    and the IDs of the tool calls that verified your work in verification_calls. Use \"blocked\" with an escalation report \
+    if you cannot continue.";
+
+/// Retries of `report_result` after a result that fails the contract.
+const REPORT_RETRIES: usize = 2;
+
+/// `report_result` (ADR-0143 D6, F13.19): asks for the result of the run as `T` (an `AgentResult`
+/// type), checks it against the contract – the schema, the statuses in `allowed`, the acceptance
+/// criteria and the tool ledger of the run – and reports every check as `result_checked`. A
+/// result that fails is sent back with its problems, up to twice; after that the node fails.
+pub fn report_result<T: Structured>(
+    allowed: &[&str],
+) -> impl for<'a> Fn(&'a mut AgentContext, String) -> BoxFuture<'a, Result<T, NodeError>>
++ Send
++ Sync
++ 'static {
+    let allowed: Vec<String> = allowed.iter().map(|status| (*status).to_owned()).collect();
+    move |ctx, answer| {
+        let allowed = allowed.clone();
+        Box::pin(async move {
+            let value = report(ctx, &T::structured_output(), &allowed, answer).await?;
+            Ok(serde_json::from_value(value)?)
+        })
+    }
+}
+
+/// Core of `report_result` on `Value`, also used by the interpreter.
+pub(crate) async fn report(
+    ctx: &mut AgentContext,
+    output: &StructuredOutput,
+    allowed: &[String],
+    _answer: String,
+) -> Result<serde_json::Value, NodeError> {
+    ctx.append(Message::user(REPORT_RESULT_PROMPT));
+    let mut attempt = 0;
+    loop {
+        let (status, problems, value) = match ctx.request_llm_structured(output, 0).await {
+            Ok(value) => {
+                let criteria = ctx.load::<usize>(CRITERIA_KEY).ok().flatten().unwrap_or(0);
+                let ledger = ctx
+                    .load::<serde_json::Value>(TOOL_LEDGER_KEY)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                let problems = check_result(&value, allowed, criteria, &ledger);
+                let status = value["status"].as_str().map(str::to_owned);
+                (status, problems, Some(value))
+            }
+            Err(error) => match error.downcast_ref::<AnswerError>() {
+                Some(answer_error) => (None, vec![answer_error.to_string()], None),
+                None => return Err(error),
+            },
+        };
+        ctx.emit(AgentEvent::ResultChecked {
+            status,
+            source: ResultSource::Model,
+            problems: problems.clone(),
+        });
+        match value {
+            Some(value) if problems.is_empty() => {
+                if let Some(status) = value["status"].as_str() {
+                    let _ = ctx.store(RESULT_STATUS_KEY, &status);
+                    if status == "blocked" {
+                        // The run waits for a decision: the history now ends with the report,
+                        // and the last checkpoint is where `continue_with` starts (ADR-0143 D8).
+                        ctx.save_progress().await?;
+                    }
+                }
+                return Ok(value);
+            }
+            _ if attempt >= REPORT_RETRIES => {
+                return Err(format!("result contract: {}", problems.join("; ")).into());
+            }
+            _ => {
+                attempt += 1;
+                ctx.append(Message::user(format!(
+                    "Your result is rejected:\n- {}\nAnswer again with nothing but a JSON value of type {} according to the schema.",
+                    problems.join("\n- "),
+                    output.name
+                )));
+            }
+        }
+    }
 }

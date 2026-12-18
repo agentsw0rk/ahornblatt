@@ -8,6 +8,7 @@ use crate::callers::{CALLERS_DIR, CALLERS_KEY, CALLERS_MAP};
 use crate::names::*;
 use crate::render::DeploySettings;
 use crate::users::{USERS_DIR, USERS_KEY, USERS_MAP};
+use crate::worker::{WORK_DIR, WORK_SIZE_LIMIT, WORKER_MAP, WORKER_VOLUME, WorkerDeploy};
 
 /// The agent's service account; `pull_secret` names an image pull Secret of the namespace.
 pub fn service_account_object(agent: &str, namespace: &str, pull_secret: Option<&str>) -> Value {
@@ -36,7 +37,10 @@ pub(crate) struct Plan<'a> {
     pub mounts: Vec<Value>,
     /// The writable folders of the spec tree: directories of the data volume.
     pub writable: Vec<Writable>,
+    /// The command takes flags (a tree or a worker): no `SERVER_PORT`, no switches by variable.
     pub has_agent_map: bool,
+    /// The envelopes of a worker harness (ADR-0142).
+    pub worker: Option<&'a WorkerDeploy>,
     /// `(AHORNBLATT_IDENTITY_URL, AHORNBLATT_IDENTITY_SPIFFE_ID)` with `--identity`.
     pub identity: Option<(String, String)>,
 }
@@ -77,6 +81,9 @@ fn resources_block(cpu: Option<&str>, memory: Option<&str>) -> Value {
     json!({"requests": requests, "limits": limits})
 }
 
+/// The checkpoint store of an agent with `approval.tools`: a directory of the data volume.
+pub const RUNS_DIR: &str = "/data/runs";
+
 pub(crate) fn pod_spec(plan: &Plan) -> Value {
     let options = plan.settings;
     let mut env = vec![
@@ -100,6 +107,10 @@ pub(crate) fn pod_spec(plan: &Plan) -> Value {
         if options.data_size.is_some() {
             env.push(json!({"name": "AHORNBLATT_CONVERSATIONS_DIR", "value": format!("{DATA_DIR}/conversations")}));
         }
+    }
+    if options.checkpoints && !plan.has_agent_map {
+        // Paused runs of an agent with `approval.tools` (ADR-0149); `spec serve` has `--runs-dir`.
+        env.push(json!({"name": "AHORNBLATT_RUNS_DIR", "value": RUNS_DIR}));
     }
     if let Some(otel) = &options.otel {
         // The OpenTelemetry SDK reads both from the environment (ADR-0049).
@@ -137,6 +148,10 @@ pub(crate) fn pod_spec(plan: &Plan) -> Value {
         json!({"name": "users", "mountPath": USERS_DIR, "readOnly": true}),
     ];
     mounts.extend(plan.mounts.iter().cloned());
+    if let Some(worker) = plan.worker {
+        mounts.extend(worker.mounts.iter().cloned());
+        mounts.push(json!({"name": "work", "mountPath": WORK_DIR}));
+    }
     // The folders the agent writes: directories of the data volume at their place in the tree.
     mounts.extend(plan.writable.iter().map(
         |dir| json!({"name": "data", "mountPath": dir.mount_path(), "subPath": dir.sub_path()}),
@@ -196,8 +211,13 @@ pub(crate) fn pod_spec(plan: &Plan) -> Value {
         json!({"name": "users", "configMap": {"name": USERS_MAP}}),
         data,
     ];
-    if plan.has_agent_map {
+    if plan.has_agent_map && plan.worker.is_none() {
         volumes.push(json!({"name": "agent", "configMap": {"name": AGENT_MAP}}));
+    }
+    if plan.worker.is_some() {
+        volumes.push(json!({"name": WORKER_VOLUME, "configMap": {"name": WORKER_MAP}}));
+        // The task directories: gone with the pod, and the pod is evicted before it fills the node.
+        volumes.push(json!({"name": "work", "emptyDir": {"sizeLimit": WORK_SIZE_LIMIT}}));
     }
     let mut pod = json!({
         "serviceAccountName": plan.agent,
@@ -213,6 +233,9 @@ pub(crate) fn pod_spec(plan: &Plan) -> Value {
     });
     if let Some(init) = init {
         pod["initContainers"] = json!([init]);
+    }
+    if let Some(class) = plan.worker.and_then(|worker| worker.runtime_class.as_ref()) {
+        pod["runtimeClassName"] = json!(class);
     }
     pod
 }

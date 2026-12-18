@@ -121,15 +121,27 @@ tokens carry no name, so `name` and `upn` are missing; a real Entra ID fills the
 
 ## With a real Entra ID
 
-Register the same three applications in the Azure portal (or with `az ad app create`):
+Run the script with the Azure CLI, signed in (`az login`) as someone who may register applications and
+grant admin consent:
 
-- **ahornblatt identity API**: "Expose an API", application ID URI (for example
-  `api://ahornblatt-identity`), scope `access_as_user`, `accessTokenAcceptedVersion` 2 in the manifest
-  (so the tokens are v2.0 and `iss` is `https://login.microsoftonline.com/<tenant>/v2.0`);
-- **ahornblatt CLI**: "Allow public client flows" on, API permission on `access_as_user` (with admin
-  consent, or each person consents at the first sign-in);
-- **ahornblatt identity service**: a client secret (stage 3; OBO and federated credentials are checked
-  in a later stage).
+```sh
+./entra-id-apps.sh [--tenant <tenant id>] [--dry-run]
+```
+
+It never asks for or stores a token and prints no secret. Like the Entra Local script it is idempotent
+(applications are found by display name and completed, not duplicated); `--dry-run` only reads and says
+what it would create. It registers **ahornblatt identity API** (identifier URI `api://ahornblatt-identity`,
+delegated scope `access_as_user`, access token version 2, one tenant) and **ahornblatt CLI** (public client
+flows on, permission on the scope, admin consent). If you lack the right to consent, it prints the admin
+consent URL for an admin and goes on. There is no application for the identity service in this stage.
+At the end it prints the tenant, both IDs, the `identity install` and `ahornblatt login` commands, the
+four values of the studio's Entra sign-in dialog and a `kubectl run jwks-probe` command. Your tenant may
+refuse the identifier URI `api://ahornblatt-identity` (a policy that allows only `api://<application ID>` or
+verified domains); then relax the policy or set `API_URI`.
+
+By hand (fallback), in the Azure portal: the API with "Expose an API", the URI and the scope, and
+`accessTokenAcceptedVersion` 2 in the manifest (so `iss` is `https://login.microsoftonline.com/<tenant>/v2.0`);
+the CLI with "Allow public client flows" and the API permission on `access_as_user`.
 
 Then `identity install --tenant <tenant> --issuer https://login.microsoftonline.com/<tenant>/v2.0
 --audience <application ID of the API> --audience api://ahornblatt-identity` (without `--jwks-url`, the keys come from the issuer's

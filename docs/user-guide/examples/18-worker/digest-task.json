@@ -1,0 +1,9 @@
+{
+  "spec_version": 1,
+  "name": "digest_task",
+  "model": { "provider": "ollama", "id": "qwen3.5:9b" },
+  "system_prompt": "Summarize the text in two sentences.",
+  "builtin_tools": { "tools": ["think"] },
+  "limits": { "max_steps": 10 },
+  "strategy": { "kind": "single_run" }
+}

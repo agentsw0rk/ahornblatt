@@ -717,9 +717,21 @@ pub fn commit_files_signed(
 /// Tags `commit` with an annotated tag that carries an SSH signature of `signer` (namespace
 /// `git`, appended to the tag message as git does).
 pub fn tag_signed(path: &Path, name: &str, commit: Oid, signer: &TestSigner) {
+    tag_signed_with_message(path, name, commit, signer, name);
+}
+
+/// Like [`tag_signed`] with the tag's `message` (what a release tool writes, for example the
+/// module digest lines).
+pub fn tag_signed_with_message(
+    path: &Path,
+    name: &str,
+    commit: Oid,
+    signer: &TestSigner,
+    message: &str,
+) {
     let repository = Repository::open_bare(path).unwrap();
     let content = format!(
-        "object {commit}\ntype commit\ntag {name}\ntagger test <test@example.com> 1700000000 +0000\n\n{name}\n"
+        "object {commit}\ntype commit\ntag {name}\ntagger test <test@example.com> 1700000000 +0000\n\n{message}\n"
     );
     let signature = signer.sign("git", content.as_bytes());
     let signed = format!("{content}{signature}");

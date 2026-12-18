@@ -104,7 +104,15 @@ async fn token(State(identity): State<Identity>, request: axum::extract::Request
         )
             .into_response(),
         Err(error) => {
-            eprintln!("ahornblatt identity: token for {caller} refused: {error}");
+            identity.service.log(
+                ahornblatt_identity::log::Level::Warn,
+                "token_refused",
+                &[
+                    ("caller", caller.to_string().into()),
+                    ("status", error.status().into()),
+                    ("msg", error.to_string().into()),
+                ],
+            );
             refuse(&error)
         }
     }
@@ -154,7 +162,14 @@ async fn create_grant(
         )
             .into_response(),
         Err(error) => {
-            eprintln!("ahornblatt identity: grant refused: {error}");
+            identity.service.log(
+                ahornblatt_identity::log::Level::Warn,
+                "grant_refused",
+                &[
+                    ("status", error.status().into()),
+                    ("msg", error.to_string().into()),
+                ],
+            );
             refuse(&error)
         }
     }

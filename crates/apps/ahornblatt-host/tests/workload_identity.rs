@@ -1,4 +1,4 @@
-//! Provisioning of the identity-aware tools (ADR-0110, stage 1): `fetch.auth`, `git.auth`,
+//! Provisioning of the identity-aware tools (ADR-0110, stage 1): `git.auth`,
 //! `workload_api` of stdio MCP servers and of `run_command`. The tools themselves are tested in
 //! their crates; here: what provisioning hands them and the errors it gives.
 
@@ -31,21 +31,6 @@ async fn error_of(spec: &AgentSpec, env: MapEnv) -> String {
         .await
         .err()
         .expect("provisioning should fail")
-}
-
-#[tokio::test]
-async fn fetch_auth_without_a_socket_names_the_host_entry() {
-    let spec = spec(
-        json!({ "tools": ["fetch"], "fetch": {
-            "allowed_hosts": ["git.svc"], "auth": { "git.svc": { "spiffe": { "id": ID } } } } }),
-        json!({}),
-    );
-    let error = error_of(&spec, MapEnv::new([])).await;
-    assert!(
-        error.contains("builtin_tools.fetch.auth.git.svc"),
-        "{error}"
-    );
-    assert!(error.contains("SPIFFE_ENDPOINT_SOCKET"), "{error}");
 }
 
 #[tokio::test]

@@ -23,6 +23,14 @@ pub enum HarnessCommand {
         #[command(flatten)]
         build: BuildOptions,
     },
+    /// Checks a harness file with every rule of the format. For a worker harness (ADR-0142) also
+    /// what it serves: a pool's named harnesses must exist in the workspace, be worker harnesses
+    /// and ask for one sandbox class (a difference in `credentials` is a warning). Exit code 1
+    /// on an error.
+    Validate {
+        /// Path to the harness file (`<name>.harness.json`).
+        file: PathBuf,
+    },
 }
 
 pub fn run(io: &Io, command: HarnessCommand) -> ExitCode {
@@ -32,6 +40,7 @@ pub fn run(io: &Io, command: HarnessCommand) -> ExitCode {
             out_dir,
             build,
         } => generate_project(io, &file, &out_dir, &build),
+        HarnessCommand::Validate { file } => validate(io, &file),
     }
 }
 
@@ -59,5 +68,17 @@ fn generate_project(io: &Io, file: &Path, out_dir: &Path, build: &BuildOptions) 
             );
             Ok(())
         })(),
+    )
+}
+
+fn validate(io: &Io, file: &Path) -> ExitCode {
+    report(
+        io,
+        ahornblatt_host::project::check_harness(file).map(|checked| {
+            for warning in &checked.warnings {
+                errln!(io, "warning: {warning}");
+            }
+            outln!(io, "{}", checked.summary);
+        }),
     )
 }

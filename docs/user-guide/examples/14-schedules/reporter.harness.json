@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "reporter",
+  "spec": "../01-hello.json",
+  "schedules": [
+    {
+      "name": "reporter-morning",
+      "cron": "0 6 * * 1-5",
+      "time_zone": "Europe/Berlin",
+      "input": "Summarize what happened since yesterday."
+    },
+    {
+      "name": "reporter-weekly",
+      "cron": "0 8 * * mon",
+      "time_zone": "Europe/Berlin",
+      "input": "Write the report of the week.",
+      "grant": "grt_0123456789abcdef0123456789abcdef",
+      "suspend": true
+    }
+  ]
+}

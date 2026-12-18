@@ -15,11 +15,13 @@ mod doctor;
 mod egress;
 mod grants;
 mod harness;
+mod harness_schedules;
 mod hcl;
 mod identity;
 mod io;
 mod oidc;
 mod openbao_setup;
+mod probe;
 mod report;
 mod restore;
 mod schedule;
@@ -33,9 +35,9 @@ mod x509;
 use ahornblatt_cluster_setup::netpol_check::LiveOptions;
 
 pub use cli::{
-    AgentCommand, BuildCommand, BuildSecretCommand, Cli, Command, IdentityCommand, OidcCommand,
-    OpenbaoCommand, SecretCommand, Settings, StudioCommand, StudioSecretCommand,
-    TrustDomainCommand,
+    AgentCommand, BuildCommand, BuildSecretCommand, Cli, Command, DelegationProbeCommand,
+    IdentityCommand, OidcCommand, OpenbaoCommand, SecretCommand, Settings, StudioCommand,
+    StudioSecretCommand, TrustDomainCommand,
 };
 pub use egress::Resolver;
 pub use hcl::{trust_domain_of_hcl, trust_domain_of_yaml};
@@ -108,6 +110,7 @@ pub async fn execute(command: Command, services: &Services, io: &mut Io<'_>) -> 
         Command::Studio { command } => studio::run(services, io, command).await,
         Command::TrustDomain { command } => trust_domain::run(services, io, command).await,
         Command::Identity { command } => identity::run(services, io, command).await,
+        Command::DelegationProbe { command } => probe::run(services, io, command).await,
         Command::Schedule { command } => schedule::run(services, io, command).await,
     };
     match result {

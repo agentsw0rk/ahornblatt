@@ -95,6 +95,26 @@ pub fn node(
                 })
             }))
         }
+        "report_result" => {
+            let name = params.get("type")?.as_str()?;
+            let output = StructuredOutput {
+                name: name.to_owned(),
+                schema: types.get(name)?.clone(),
+            };
+            let allowed: Vec<String> = params
+                .get("allowed_statuses")?
+                .as_array()?
+                .iter()
+                .map(|status| status.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?;
+            Some(Box::new(move |ctx: &mut AgentContext, input: Value| {
+                let (output, allowed) = (output.clone(), allowed.clone());
+                Box::pin(async move {
+                    let answer: String = serde_json::from_value(input)?;
+                    nodes::report(ctx, &output, &allowed, answer).await
+                })
+            }))
+        }
         "llm_moderate" => {
             let model = match (params.get("provider"), params.get("id")) {
                 (Some(_), Some(_)) => Some(model_from_params(params)?),

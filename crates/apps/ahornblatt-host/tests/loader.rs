@@ -336,3 +336,114 @@ async fn a_harness_reference_outside_a_workspace_is_refused_and_names_the_local_
         "{error}"
     );
 }
+
+/// A local sub-agent called without a user still gets the tools of its `"*"` MCP server, listed
+/// for the call (ADR-0147 Q27) – not only when the caller has a user.
+#[tokio::test]
+async fn a_sub_agent_without_a_user_gets_the_tools_of_its_star_server() {
+    use ahornblatt_host::config::MapEnv;
+    use ahornblatt_mcp::testing::SseTestServer;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mcp = SseTestServer::start().await;
+    let ollama = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "message": { "role": "assistant", "content": "done" }, "done": true
+        })))
+        .mount(&ollama)
+        .await;
+    let dir = ahornblatt_test::TestDir::new("sub-star");
+    let model = serde_json::json!({ "provider": "ollama", "id": "m" });
+    std::fs::write(
+        dir.join("helper.json"),
+        serde_json::json!({
+            "spec_version": 1, "name": "helper", "model": model,
+            "mcp_servers": { "s": { "url": mcp.url(), "transport": "sse", "tools": "*" } },
+            "strategy": { "kind": "single_run" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.json"),
+        serde_json::json!({
+            "spec_version": 1, "name": "main", "model": model,
+            "agent_tools": { "helper": { "spec": "helper.json", "description": "Helps" } },
+            "strategy": { "kind": "single_run" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let loader = AgentLoader::new(ToolBuilder::new(dir.join("tools"))).with_env(
+        std::sync::Arc::new(MapEnv::new([("OLLAMA_HOST", ollama.uri().as_str())])),
+    );
+    let (_, _agent, provisioned) = loader
+        .load_provisioned(&dir.join("main.json"), None)
+        .await
+        .unwrap();
+
+    let tools = provisioned.tools();
+    let helper = tools.iter().find(|tool| tool.name() == "helper").unwrap();
+    helper
+        .call_json(serde_json::json!({ "request": "hi" }))
+        .await
+        .unwrap();
+
+    let request = &ollama.received_requests().await.unwrap()[0];
+    let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+    assert!(
+        body["tools"]
+            .as_array()
+            .is_some_and(|tools| !tools.is_empty()),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn loads_a_spec_that_exists_only_in_memory_and_runs_it() {
+    use std::sync::Arc;
+
+    use ahornblatt_host::config::MapEnv;
+    use ahornblatt_interpreter::RunExtras;
+    use ahornblatt_spec::AgentSpecExt as _;
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let llm = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "message": { "role": "assistant", "content": "from memory" }, "done": true
+        })))
+        .expect(1)
+        .mount(&llm)
+        .await;
+    let dir = ahornblatt_test::TestDir::new("in-memory");
+    let spec = ahornblatt_spec::AgentSpec::from_json(
+        &json!({
+            "spec_version": 1, "name": "task",
+            "model": { "provider": "ollama", "id": "m" },
+            "strategy": { "kind": "single_run" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let loader = AgentLoader::new(ToolBuilder::new(dir.path()))
+        .with_env(Arc::new(MapEnv::new([("OLLAMA_HOST", llm.uri().as_str())])));
+
+    let (_, agent, _) = loader.load_in_memory(spec, dir.path(), None).await.unwrap();
+    let output = agent
+        .run_with(json!("hi"), RunExtras::default())
+        .await
+        .unwrap();
+
+    assert_eq!(output, json!("from memory"));
+    assert!(
+        !dir.join("task.json").exists(),
+        "no file was written for the spec"
+    );
+}

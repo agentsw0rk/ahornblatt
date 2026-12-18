@@ -79,6 +79,15 @@ pub struct RegistryConfig {
     pub helper_dirs: Vec<PathBuf>,
     /// `GIT_TOKEN`, for tool packages from git repositories (blank counts as unset).
     pub git_token: Option<String>,
+    /// `host[:port]` the `git_token` is bound to (the studio's GitHub token); none: any host, as
+    /// for `GIT_TOKEN`.
+    pub git_token_host: Option<String>,
+    /// Studio-wide trusted cosign public keys (PEM), added to every tool policy (ADR-0141
+    /// stage 3; never read from the environment).
+    pub inherited_oci_keys: Vec<String>,
+    /// Studio-wide trusted git signers, lines of an allowed-signers file, added to every tool
+    /// policy.
+    pub inherited_git_signers: Vec<String>,
     /// `AHORNBLATT_TOOL_POLICY`: the policy file for tool packages (ADR-0107); it wins over a
     /// `ahornblatt.toml` next to the spec (blank counts as unset).
     pub tool_policy: Option<PathBuf>,
@@ -108,6 +117,9 @@ impl RegistryConfig {
                 .map(|path| std::env::split_paths(&path).collect())
                 .unwrap_or_default(),
             git_token: non_blank(get, "GIT_TOKEN"),
+            git_token_host: None,
+            inherited_oci_keys: Vec::new(),
+            inherited_git_signers: Vec::new(),
             tool_policy: non_blank(get, "AHORNBLATT_TOOL_POLICY").map(PathBuf::from),
             tools_catalog: non_blank(get, "AHORNBLATT_TOOLS_CATALOG"),
         }
@@ -561,6 +573,11 @@ pub const VARIABLES: &[Variable] = &[
         "AHORNBLATT_CONVERSATIONS_DIR",
         "service",
         "Directory of the conversation histories, relative to the base directory (default: in memory)",
+    ),
+    variable(
+        "AHORNBLATT_RUNS_DIR",
+        "service",
+        "Directory of the checkpoints of A2A tasks, relative to the base directory; with it a task can wait for an approval or a decision (default: not checkpointed)",
     ),
     variable(
         "AHORNBLATT_CONVERSATIONS_DB",

@@ -20,7 +20,8 @@ impl Rules<'_> {
         };
         for (index, name) in builtin.tools.iter().enumerate() {
             if !is_known_builtin(name) {
-                let removed = name.starts_with("jira_") || name.starts_with("confluence_");
+                let removed =
+                    name == "fetch" || name.starts_with("jira_") || name.starts_with("confluence_");
                 errors.push(ValidationError {
                     path: format!("/builtin_tools/tools/{index}"),
                     kind: if removed {
@@ -47,7 +48,7 @@ impl Rules<'_> {
     }
 }
 
-/// Sections of the git, fetch and command tools (ADR-0104).
+/// Sections of the git and command tools (ADR-0104).
 pub(super) fn check_atlassian_git(
     builtin: &crate::BuiltinToolsSpec,
     errors: &mut Vec<ValidationError>,
@@ -68,22 +69,6 @@ pub(super) fn check_atlassian_git(
                     group: section.to_owned(),
                 },
             );
-        }
-    }
-    if let Some(fetch) = &builtin.fetch {
-        if fetch.allowed_hosts.is_empty() {
-            push(
-                "/builtin_tools/fetch/allowed_hosts",
-                ValidationErrorKind::EmptyAllowedHosts,
-            );
-        }
-        for (index, host) in fetch.allowed_hosts.iter().enumerate() {
-            if is_invalid_host(host) {
-                push(
-                    &format!("/builtin_tools/fetch/allowed_hosts/{index}"),
-                    ValidationErrorKind::InvalidAllowedHost { host: host.clone() },
-                );
-            }
         }
     }
     if let Some(git) = &builtin.git {
@@ -137,43 +122,7 @@ pub(super) fn is_header_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c))
 }
 
-/// `fetch.headers`: every key an allowed host, valid names, no `Authorization` next to `auth`.
-fn check_fetch_headers(fetch: &crate::FetchSpec, push: &mut impl FnMut(&str, ValidationErrorKind)) {
-    for (host, headers) in &fetch.headers {
-        let key = escape_pointer_token(host);
-        if !fetch
-            .allowed_hosts
-            .iter()
-            .any(|entry| entry.trim().eq_ignore_ascii_case(host.trim()))
-        {
-            push(
-                &format!("/builtin_tools/fetch/headers/{key}"),
-                ValidationErrorKind::HeadersHostNotAllowed { host: host.clone() },
-            );
-        }
-        for name in headers.keys() {
-            let path = format!(
-                "/builtin_tools/fetch/headers/{key}/{}",
-                escape_pointer_token(name)
-            );
-            if !is_header_name(name) {
-                push(
-                    &path,
-                    ValidationErrorKind::InvalidHeaderName { name: name.clone() },
-                );
-            } else if name.eq_ignore_ascii_case("authorization")
-                && fetch.auth.keys().any(|auth| patterns_overlap(auth, host))
-            {
-                push(
-                    &path,
-                    ValidationErrorKind::AuthorizationHeaderWithAuth { host: host.clone() },
-                );
-            }
-        }
-    }
-}
-
-/// `auth` tables of `fetch` and the git tools, and `workload_api` (ADR-0110).
+/// `auth` tables of the git tools, and `workload_api` (ADR-0110).
 fn check_auth_tables(builtin: &crate::BuiltinToolsSpec, errors: &mut Vec<ValidationError>) {
     let mut push = |path: &str, kind| {
         errors.push(ValidationError {
@@ -182,26 +131,6 @@ fn check_auth_tables(builtin: &crate::BuiltinToolsSpec, errors: &mut Vec<Validat
         });
     };
     let mut specs: Vec<(String, &crate::SpiffeAuthSpec)> = Vec::new();
-    if let Some(fetch) = &builtin.fetch {
-        for (host, auth) in &fetch.auth {
-            let key = escape_pointer_token(host);
-            let base = format!("/builtin_tools/fetch/auth/{key}");
-            if !fetch
-                .allowed_hosts
-                .iter()
-                .any(|entry| entry.trim().eq_ignore_ascii_case(host.trim()))
-            {
-                push(
-                    &base,
-                    ValidationErrorKind::AuthHostNotAllowed { host: host.clone() },
-                );
-            }
-            specs.push((base, &auth.spiffe));
-        }
-    }
-    if let Some(fetch) = &builtin.fetch {
-        check_fetch_headers(fetch, &mut push);
-    }
     if let Some(git) = &builtin.git {
         if git.use_token && !git.auth.is_empty() {
             push(

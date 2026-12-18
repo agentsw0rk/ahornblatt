@@ -29,3 +29,7 @@ Other dependencies only after checking against [ADR-0016](../../../docs/adr/0016
 - Update this file when purpose, API, dependencies, or invariants change.
 
 `agent_starting.on_behalf_of` (ADR-0111) becomes `ahornblatt.on_behalf_of.oid`, `.name`, `.upn`, `ahornblatt.txn` and, for a grant run, `ahornblatt.grant` on the `invoke_agent` span; the Txn-Token itself never reaches the feature.
+
+`result_checked` (ADR-0143 D6) becomes a span event on the innermost open span with `ahornblatt.result.status`, `.source` (`model`/`runtime`) and `.problems` (the number); the `invoke_agent` span of a run that completes gets `ahornblatt.result.status` = the status of the last valid (no problems) check (ADR-0143 D9, stage 4; a failed run has none), and `agent_starting.definition` becomes `ahornblatt.definition.id`, `.version` and `.sha256` on it. Test `tests/definition_span.rs`.
+
+Worker tasks (ADR-0142 stage 2, F09.13): the `invoke_agent` span gets `worker.task_id`, `worker.envelope` and `worker.spec_sha256` from `agent_starting.worker`; the caller's `traceparent` is continued as for every run. Test `events_and_spans_carry_the_task_the_envelope_the_spec_hash_and_the_callers_trace` in `ahornblatt-server/tests/worker.rs`.

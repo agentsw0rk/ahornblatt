@@ -41,7 +41,9 @@ pub struct RunOptions {
     /// the provider (ADR-0086).
     #[arg(long, value_name = "DIR")]
     pub llm_cache: Option<PathBuf>,
-    /// Directory of the checkpoints [default: .ahornblatt/runs].
+    /// Directory of the checkpoints [default: .ahornblatt/runs]. With `spec serve` it switches on
+    /// checkpoints for A2A tasks of an agent with `definition.result`: a task that ends `blocked`
+    /// waits in `TASK_STATE_INPUT_REQUIRED` and a message with its `taskId` continues it.
     #[arg(long)]
     pub runs_dir: Option<PathBuf>,
     /// Database of the checkpoints instead of the directory, e.g. `sqlite://runs.db` (ADR-0048).
@@ -146,7 +148,8 @@ impl RunOptions {
         let (checkpointed, hint) = match usage {
             Usage::Run { checkpointed } => (checkpointed, Some("only with --run-id")),
             Usage::Resume => (true, None),
-            Usage::Chat | Usage::Serve | Usage::Mcp => (false, None),
+            Usage::Serve => (true, None),
+            Usage::Chat | Usage::Mcp => (false, None),
         };
         flag(!checkpointed && self.runs_dir.is_some(), "--runs-dir", hint);
         flag(!checkpointed && self.runs_db.is_some(), "--runs-db", hint);

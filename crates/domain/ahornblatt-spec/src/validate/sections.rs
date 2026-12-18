@@ -52,6 +52,7 @@ impl Rules<'_> {
                     kind: ValidationErrorKind::WorkloadApiWithoutStdio,
                 });
             }
+            check_timeout(&path, server.timeout.as_deref(), errors);
             if server.transport.is_some() && server.url.is_none() {
                 errors.push(ValidationError {
                     path: format!("{path}/transport"),
@@ -75,7 +76,9 @@ impl Rules<'_> {
                     path: path.clone(),
                     kind: ValidationErrorKind::AgentToolSource,
                 });
-            } else if agent_tool.spec.is_some() && agent_tool.description.is_none() {
+            } else if (agent_tool.spec.is_some() || agent_tool.worker_spec.is_some())
+                && agent_tool.description.is_none()
+            {
                 errors.push(ValidationError {
                     path: format!("{path}/description"),
                     kind: ValidationErrorKind::MissingAgentDescription,
@@ -89,6 +92,8 @@ impl Rules<'_> {
                 errors,
             );
             check_harness_reference(&path, agent_tool, errors);
+            check_worker_spec(&path, agent_tool, errors);
+            check_timeout(&path, agent_tool.timeout.as_deref(), errors);
             if !is_snake_case_identifier(name) {
                 errors.push(ValidationError {
                     path,
@@ -248,6 +253,34 @@ impl Rules<'_> {
     }
 
     /// Steps and tokens at least 1, cost above 0 (ADR-0078).
+    /// `approval.tools`: no empty entry, and an exact name must be a tool of the spec unless
+    /// the tools are only known at run time (ADR-0149).
+    pub(super) fn check_approval(&self, errors: &mut Vec<ValidationError>) {
+        let Some(approval) = &self.approval else {
+            return;
+        };
+        let namespace = self.tool_namespace();
+        let unknowable = self.mcp_servers.values().any(|server| server.all_tools())
+            || self
+                .tool_packages
+                .iter()
+                .any(|package| package.tools.is_none());
+        for (index, name) in approval.tools.iter().enumerate() {
+            let path = format!("/approval/tools/{index}");
+            if name.trim().is_empty() {
+                errors.push(ValidationError {
+                    path,
+                    kind: ValidationErrorKind::EmptyApprovalTool,
+                });
+            } else if !name.contains('*') && !unknowable && !namespace.is_taken(name) {
+                errors.push(ValidationError {
+                    path,
+                    kind: ValidationErrorKind::UnknownApprovalTool { name: name.clone() },
+                });
+            }
+        }
+    }
+
     pub(super) fn check_limits(&self, errors: &mut Vec<ValidationError>) {
         let Some(limits) = &self.limits else {
             return;
@@ -395,6 +428,42 @@ fn spiffe_id_problem(id: &str) -> Option<String> {
 /// `auth` of a server or sub-agent (ADR-0109): only with `url`, not with an `Authorization`
 /// header, and a complete, valid `spiffe` section.
 /// The rules of `url: "harness:<name>"` that the spec alone can check (ADR-0128 H13).
+/// `worker_spec` and `envelope` of an entry (ADR-0142 stage 5).
+fn check_worker_spec(
+    path: &str,
+    agent_tool: &crate::AgentToolSpec,
+    errors: &mut Vec<ValidationError>,
+) {
+    let mut add = |pointer: &str, kind: ValidationErrorKind| {
+        errors.push(ValidationError {
+            path: format!("{path}/{pointer}"),
+            kind,
+        });
+    };
+    if let Some(file) = &agent_tool.worker_spec {
+        // A `harness:` reference, or the worker's address once the reference is resolved (an
+        // image's copy of the spec) or written out for a worker outside the workspace.
+        if agent_tool.url.is_none() || agent_tool.spec.is_some() {
+            add("worker_spec", ValidationErrorKind::WorkerSpecNeedsWorkerUrl);
+        } else if file.trim().is_empty() {
+            add("worker_spec", ValidationErrorKind::InvalidWorkerSpecPath);
+        }
+    }
+    if let Some(envelope) = &agent_tool.envelope {
+        if agent_tool.worker_spec.is_none() {
+            add("envelope", ValidationErrorKind::EnvelopeWithoutWorkerSpec);
+        } else if let Some(Err(reason)) = crate::parse_harness_reference(&format!(
+            "{}{envelope}",
+            crate::HARNESS_REFERENCE_PREFIX
+        )) {
+            add(
+                "envelope",
+                ValidationErrorKind::InvalidEnvelopeName { reason },
+            );
+        }
+    }
+}
+
 fn check_harness_reference(
     path: &str,
     agent_tool: &crate::AgentToolSpec,
@@ -534,5 +603,15 @@ pub(super) fn check_spiffe(
             format!("{spiffe_path}/trust_domain"),
             trust_domain_problem(domain),
         );
+    }
+}
+
+/// A `timeout` must be a duration of at most two hours (ADR-0147).
+fn check_timeout(path: &str, timeout: Option<&str>, errors: &mut Vec<ValidationError>) {
+    if let Some(Err(reason)) = timeout.map(ahornblatt_spec_model::parse_timeout) {
+        errors.push(ValidationError {
+            path: format!("{path}/timeout"),
+            kind: ValidationErrorKind::InvalidTimeout { reason },
+        });
     }
 }

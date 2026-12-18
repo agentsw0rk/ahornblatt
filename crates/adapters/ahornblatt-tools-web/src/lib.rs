@@ -1,11 +1,8 @@
-//! The `fetch` tool: HTTP requests to allow-listed hosts (ADR-0098, ADR-0108).
+//! Knowledge pages: `fetch_page` and `html_to_text` (ADR-0113). The `fetch` tool is the tool
+//! package `fetch` since ADR-0141.
 
-mod fetch;
 mod html;
 mod page;
 
-pub use fetch::{
-    FETCH_TOOLS, FetchConfig, HostHeaders, Resolver, SystemResolver, fetch_tool, fetch_tool_with,
-};
 pub use html::html_to_text;
 pub use page::{MAX_PAGE_BYTES, Page, Validators, fetch_page};

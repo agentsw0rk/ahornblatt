@@ -21,6 +21,8 @@ async fn exports_spans_over_otlp_http() {
         caller: None,
         trace_parent: None,
         on_behalf_of: None,
+        definition: None,
+        worker: None,
     });
     feature.on_event(&AgentEvent::AgentCompleted {
         output: json!("Hello"),

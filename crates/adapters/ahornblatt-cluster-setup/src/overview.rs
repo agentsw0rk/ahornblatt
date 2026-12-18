@@ -4,6 +4,7 @@
 //! [`logs_stream`] read a pod's log; [`plan_undeploy`] and [`undeploy`] remove what `agent
 //! deploy` made. Nothing here prints and nothing here writes except `undeploy`.
 
+use crate::schedules;
 use ahornblatt_agent_deploy::agent_files::AGENT_MAP;
 use ahornblatt_agent_deploy::egress::EGRESS_POLICY;
 use ahornblatt_agent_deploy::names::data_claim;
@@ -492,6 +493,10 @@ pub struct UndeployPlan {
     pub claim_exists: bool,
     /// The claim exists and stays (no `purge_data`).
     pub kept_claim: bool,
+    /// The schedules the agent's harness made: they go with it, or they would call nothing.
+    pub schedules: Vec<String>,
+    /// Schedules calling the agent that somebody made by hand; they stay.
+    pub kept_schedules: Vec<String>,
 }
 
 /// One step of an undeploy.
@@ -504,8 +509,8 @@ pub struct UndeployStep {
 }
 
 /// Reads which of the objects of `agent deploy` exist in `namespace`: Deployment, Service, Ingress,
-/// the ConfigMap `ahornblatt-agent`, the NetworkPolicy `ahornblatt-egress` and, with `purge_data`,
-/// the claim. The identity, the OpenBao role and secrets, the namespace and the callers are never
+/// the ConfigMaps `ahornblatt-agent` and `ahornblatt-worker`, the NetworkPolicy `ahornblatt-egress` and, with `purge_data`,
+/// the claim, and the schedules of the harness. The identity, the OpenBao role and secrets, the namespace and the callers are never
 /// part of it.
 pub async fn plan_undeploy(
     cluster: &Cluster,
@@ -513,10 +518,11 @@ pub async fn plan_undeploy(
     namespace: &str,
     purge_data: bool,
 ) -> Result<UndeployPlan, String> {
-    const KINDS: [(&str, &Kind); 5] = [
+    const KINDS: [(&str, &Kind); 6] = [
         ("Deployment", &kinds::DEPLOYMENT),
         ("Service", &kinds::SERVICE),
         ("Ingress", &kinds::INGRESS),
+        ("ConfigMap", &kinds::CONFIG_MAP),
         ("ConfigMap", &kinds::CONFIG_MAP),
         ("NetworkPolicy", &kinds::NETWORK_POLICY),
     ];
@@ -528,12 +534,20 @@ pub async fn plan_undeploy(
         claim: claim.clone(),
         claim_exists: false,
         kept_claim: false,
+        schedules: schedules::of_harness(cluster, agent).await?,
+        kept_schedules: Vec::new(),
     };
+    plan.kept_schedules = schedules::of_agent(cluster, agent)
+        .await?
+        .into_iter()
+        .filter(|name| !plan.schedules.contains(name))
+        .collect();
     let names = [
         agent.to_owned(),
         agent.to_owned(),
         agent.to_owned(),
         AGENT_MAP.to_owned(),
+        ahornblatt_agent_deploy::worker::WORKER_MAP.to_owned(),
         EGRESS_POLICY.to_owned(),
     ];
     let mut targets: Vec<Target> = KINDS
@@ -580,6 +594,15 @@ pub async fn execute_undeploy(
         on_step(&step);
         steps.push(step);
     };
+    // First, so none fires at an agent that is going.
+    for name in &plan.schedules {
+        schedules::remove(cluster, name, &mut |_| {}).await?;
+        report(UndeployStep {
+            kind: "Schedule".to_owned(),
+            name: name.clone(),
+            outcome: "deleted",
+        });
+    }
     for target in &plan.absent {
         report(UndeployStep {
             kind: target.label.to_owned(),

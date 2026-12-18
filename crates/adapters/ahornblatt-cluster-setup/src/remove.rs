@@ -1,4 +1,5 @@
-//! `agent remove` as library code (F14.43): what is removed with an agent – its namespace with
+//! `agent remove` as library code (F14.43): what is removed with an agent – the schedules that
+//! call it, its namespace with
 //! everything in it, its entry in the callers of the agents that allow it, its OpenBao role and
 //! policy and, on request, its secrets – read first by [`plan`], done by [`execute`]. The
 //! CLI prints and asks, the studio shows the plan as a confirmation.
@@ -10,6 +11,7 @@ use crate::callers::{
     CALLERS_MAP, NETWORK_POLICY, describe_namespaces, ensure_policy, ports_of, read_callers,
     read_marks, write_callers,
 };
+use crate::schedules;
 use crate::services::Services;
 
 /// What removing an agent would delete and keep.
@@ -32,12 +34,14 @@ pub struct RemovePlan {
     /// The other agents (`(agent, namespace)`) that allow this one to call them: they keep an
     /// entry that would dangle.
     pub allowing: Vec<(String, String)>,
+    /// The schedules that call the agent, from its harness or made by hand: they go with it.
+    pub schedules: Vec<String>,
 }
 
 /// One thing `execute` did; `line` is what the CLI prints.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoveStep {
-    /// `Namespace`, `ConfigMap`, `NetworkPolicy`, `OpenBao role`, `OpenBao policy` or
+    /// `Schedule`, `Namespace`, `ConfigMap`, `NetworkPolicy`, `OpenBao role`, `OpenBao policy` or
     /// `OpenBao secrets`.
     pub kind: String,
     pub name: String,
@@ -69,7 +73,13 @@ pub async fn plan(services: &Services, agent: &str) -> Result<RemovePlan, String
         Some(namespace) => allowing(&services.cluster, agent, namespace).await?,
         None => Vec::new(),
     };
-    if namespace.is_none() && !role_exists && !policy_exists && secrets.is_empty() {
+    let schedules = schedules::of_agent(&services.cluster, agent).await?;
+    if namespace.is_none()
+        && !role_exists
+        && !policy_exists
+        && secrets.is_empty()
+        && schedules.is_empty()
+    {
         return Err(format!("agent {agent} not found"));
     }
     let deployed = match &namespace {
@@ -93,6 +103,7 @@ pub async fn plan(services: &Services, agent: &str) -> Result<RemovePlan, String
         secrets_path: format!("{}/{}/", settings.kv_mount, kv_prefix(agent)),
         secrets,
         allowing,
+        schedules,
     })
 }
 
@@ -116,6 +127,15 @@ pub async fn execute(
         steps.push(step);
     };
     let agent = plan.agent.as_str();
+    // Before the namespace: releasing a schedule's caller entry needs it.
+    for name in &plan.schedules {
+        schedules::remove(&services.cluster, name, &mut |_| {}).await?;
+        report(
+            "Schedule",
+            name.clone(),
+            format!("schedule {name}: deleted"),
+        );
+    }
     if let Some(namespace) = &plan.namespace {
         services
             .cluster

@@ -154,6 +154,12 @@ impl Cluster {
     }
 
     /// The API server's URL, if known.
+    /// The namespace calls without one would use; in a pod, the pod's own (from the service
+    /// account's files).
+    pub fn default_namespace(&self) -> &str {
+        self.client.default_namespace()
+    }
+
     pub fn server(&self) -> Option<&str> {
         self.server.as_deref()
     }
@@ -373,12 +379,39 @@ impl Cluster {
         name: &str,
         patch: &Value,
     ) -> Result<(), K8sError> {
+        self.patch_as("application/merge-patch+json", kind, namespace, name, patch)
+            .await
+    }
+
+    /// A strategic merge patch of a built-in object: like [`Cluster::patch`], but lists that the
+    /// API merges by key (the containers of a pod template, by `name`) keep their other entries
+    /// and fields.
+    pub async fn patch_strategic(
+        &self,
+        kind: &Kind,
+        namespace: Option<&str>,
+        name: &str,
+        patch: &Value,
+    ) -> Result<(), K8sError> {
+        let content_type = "application/strategic-merge-patch+json";
+        self.patch_as(content_type, kind, namespace, name, patch)
+            .await
+    }
+
+    async fn patch_as(
+        &self,
+        content_type: &str,
+        kind: &Kind,
+        namespace: Option<&str>,
+        name: &str,
+        patch: &Value,
+    ) -> Result<(), K8sError> {
         let path = kind.object(namespace, name);
         let (status, _) = self
             .call(
                 "PATCH",
                 &path,
-                &[("content-type", "application/merge-patch+json")],
+                &[("content-type", content_type)],
                 Some(patch.to_string().into_bytes()),
             )
             .await?;

@@ -8,6 +8,7 @@ mod fetch;
 mod project;
 mod repository;
 mod sshsig;
+mod tags;
 #[cfg(feature = "test-git-server")]
 pub mod testing;
 mod transport;
@@ -20,10 +21,11 @@ pub use project::{
     ensure_project_clone, last_commit_of_folder, local_work, push,
 };
 pub use repository::normalized_repository;
+pub use tags::list_tags;
 
 pub use sshsig::{
-    AllowedSigners, GIT_NAMESPACE, SignatureError, Signed, SignedObjects, Verified,
-    commit_signature, tag_signature, verify_objects,
+    AllowedSigners, GIT_NAMESPACE, SignatureError, Signed, SignedObjects, Verified, VerifiedTag,
+    commit_signature, tag_signature, verify_objects, verify_tag,
 };
 pub use transport::{Settings, origin_of, register, with_settings};
 

@@ -17,8 +17,8 @@ use serde_json::Value;
 
 use super::handles::{console_approver, parse_input};
 use super::loader::agent_loader;
-use crate::options::{RunOptions, Usage};
-use crate::output::{Io, out, outln, report};
+use crate::options::{DEFAULT_RUNS, RunOptions, Usage};
+use crate::output::{Io, errln, out, outln, report};
 
 /// How a run starts: fresh (optionally with checkpoints) or at the last checkpoint.
 pub enum Start {
@@ -32,6 +32,19 @@ pub enum Start {
         run_id: String,
         user: Option<String>,
     },
+    /// A run that paused at tools that need an approval, continued with the decision
+    /// (ADR-0149).
+    Approve {
+        run_id: String,
+        answer: ahornblatt_agents::approval::ApprovalAnswer,
+        user: Option<String>,
+    },
+    /// A run that ended `blocked`, continued with a decision (ADR-0143).
+    Continue {
+        run_id: String,
+        decision: String,
+        user: Option<String>,
+    },
 }
 
 /// `ahornblatt spec run <file> <input> [--run-id <id>]` and
@@ -42,6 +55,7 @@ pub fn run(io: &Io, file: &Path, start: Start, options: &RunOptions) -> ExitCode
             checkpointed: run_id.is_some(),
         },
         Start::Resume { .. } => Usage::Resume,
+        Start::Continue { .. } | Start::Approve { .. } => Usage::Run { checkpointed: true },
     };
     if let Err(error) = options.check_effect(usage) {
         return report(io, Err(error));
@@ -97,6 +111,17 @@ fn run_agent(
                 runtime.block_on(ahornblatt_host::checkpoints::sql_checkpoint_store(url))?
             }
             None => Arc::new(FileCheckpointStore::new(options.runs_dir())),
+        };
+        let fresh_run_id = match &start {
+            Start::Fresh { run_id, .. } => Some(run_id.clone()),
+            _ => None,
+        };
+        // The run that a pause at an approval can be continued under (ADR-0149).
+        let paused_run_id = match &start {
+            Start::Fresh { run_id, .. } => run_id.clone(),
+            Start::Resume { run_id, .. }
+            | Start::Continue { run_id, .. }
+            | Start::Approve { run_id, .. } => Some(run_id.clone()),
         };
         let output = match start {
             Start::Fresh {
@@ -172,8 +197,46 @@ fn run_agent(
                 };
                 runtime.block_on(agent.resume_with(store, &run_id, extras))
             }
+            Start::Approve {
+                run_id,
+                answer,
+                user,
+            } => {
+                if user.is_some() && !provisioned.has_memory() {
+                    return Err("--user needs a long_term_memory in the spec".to_owned());
+                }
+                let base = runtime.block_on(provisioned.run(user.as_deref())?.extras());
+                let extras = RunExtras {
+                    approver: console_approver(&spec),
+                    ..base
+                };
+                runtime.block_on(agent.approve_with(store, &run_id, answer, extras))
+            }
+            Start::Continue {
+                run_id,
+                decision,
+                user,
+            } => {
+                if user.is_some() && !provisioned.has_memory() {
+                    return Err("--user needs a long_term_memory in the spec".to_owned());
+                }
+                let base = runtime.block_on(provisioned.run(user.as_deref())?.extras());
+                let extras = RunExtras {
+                    approver: console_approver(&spec),
+                    ..base
+                };
+                runtime.block_on(agent.continue_with_extras(store, &run_id, &decision, extras))
+            }
         }
-        .map_err(|error| fail(&error))?;
+        .map_err(|error| match (&error, &paused_run_id) {
+            (ahornblatt_interpreter::InterpreterError::ApprovalPending(pending), Some(run_id)) => {
+                fail(&pause_message(file, run_id, pending, options))
+            }
+            _ => fail(&error),
+        })?;
+        if fresh_run_id.is_some() {
+            blocked_hint(io, file, &spec, &output, fresh_run_id.flatten(), options);
+        }
         match output {
             Value::String(_) if streamed.load(Ordering::Relaxed) => outln!(io),
             Value::String(text) => outln!(io, "{text}"),
@@ -181,4 +244,77 @@ fn run_agent(
         }
         Ok(())
     })()
+}
+
+/// The flags that name the checkpoint store of a run, for the command that continues it.
+fn store_flags(options: &RunOptions) -> String {
+    match (&options.runs_db, &options.runs_dir) {
+        (Some(url), _) => format!(" --runs-db {url}"),
+        (None, Some(dir)) => format!(" --runs-dir {}", dir.display()),
+        (None, None) => String::new(),
+    }
+}
+
+/// What a run that paused at tools that need an approval tells (ADR-0149): the calls and the
+/// command that continues it.
+fn pause_message(
+    file: &Path,
+    run_id: &str,
+    pending: &ahornblatt_agents::approval::ApprovalPending,
+    options: &RunOptions,
+) -> String {
+    let calls: Vec<String> = pending
+        .calls
+        .iter()
+        .map(|call| format!("  {} {}", call.tool, call.args))
+        .collect();
+    format!(
+        "the run waits for an approval (run {run_id}):\n{}\nContinue it with:\n  \
+         ahornblatt spec run {} --continue-approval {run_id} --approve{store}\n\
+         or --reject [--reason \"<text>\"] [--call-id <id>] to refuse",
+        calls.join("\n"),
+        file.display(),
+        store = store_flags(options),
+    )
+}
+
+/// After a fresh run of an agent with `definition.result` that ended `blocked`: the run ID and
+/// the exact command that continues it, or how to get a checkpoint store to be able to
+/// (ADR-0143 stage 5).
+fn blocked_hint(
+    io: &Io,
+    file: &Path,
+    spec: &ahornblatt_spec::AgentSpec,
+    output: &Value,
+    run_id: Option<String>,
+    options: &RunOptions,
+) {
+    let has_contract = spec
+        .definition
+        .as_ref()
+        .is_some_and(|definition| definition.result.is_some());
+    if !has_contract || output.get("status").and_then(Value::as_str) != Some("blocked") {
+        return;
+    }
+    match run_id {
+        Some(run_id) => {
+            let store = match (&options.runs_db, &options.runs_dir) {
+                (Some(url), _) => format!(" --runs-db {url}"),
+                (None, Some(dir)) => format!(" --runs-dir {}", dir.display()),
+                (None, None) => String::new(),
+            };
+            errln!(
+                io,
+                "blocked: run {run_id} waits for a decision. Continue it with:\n  \
+                 ahornblatt spec run {} --continue {run_id} --decision \"<decision>\"{store}",
+                file.display()
+            );
+        }
+        None => errln!(
+            io,
+            "blocked: this run was not checkpointed, so it cannot be continued. Run it again \
+             with --run-id <id> (checkpoints in --runs-dir, default {DEFAULT_RUNS}, or \
+             --runs-db <url>) to continue it with --continue <id> --decision <text>."
+        ),
+    }
 }

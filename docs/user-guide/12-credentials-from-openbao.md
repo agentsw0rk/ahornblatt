@@ -158,7 +158,7 @@ Rules:
 
 - You may map the variables from the [table of environment variables](reference-cli.md#environment-variables)
   and every variable **your spec names itself**: a `${NAME}` placeholder in the `headers` of an
-  `mcp_servers` or `agent_tools` entry or of `builtin_tools.fetch.headers`, a `${NAME}` or `${basic:USER:PASSWORD}` placeholder in the `headers` of a tool's
+  `mcp_servers` or `agent_tools` entry or of a `${NAME}` or `${basic:USER:PASSWORD}` placeholder in the `headers` of a tool's
   [network grant](03-tools.md#network-access-for-tools) (`tools[].network`, `self_tools.network`), or a name in
   `builtin_tools.command.env`. For `"Authorization": "Bearer ${MIRO_TOKEN}"` map
   `MIRO_TOKEN = "openbao:kv/agents/bot/miro#value"`. Variables that are read from the process
@@ -218,7 +218,7 @@ mocked over HTTP.
 
 - SPIFFE is used to log in to the broker. mTLS between agents and towards MCP servers, and
   validating the identity of callers, are in [ADR-0109](../adr/0109-workload-identity-with-spiffe.md);
-  the tools that can use the identity (`fetch`, the git tools, stdio MCP servers, `run_command`)
+  the tools that can use the identity (the package tools with `auth`, the git tools, stdio MCP servers, `run_command`)
   are described in [chapter 3](03-tools.md#fetch-with-spiffe-fetchauth) and
   [chapter 8](08-external-tools-and-agents.md#giving-a-local-server-the-agents-identity-workload_api) (ADR-0110).
 - Only KV v2 reads. Dynamic secrets engines (for example short-lived GitHub tokens) are not read yet.
